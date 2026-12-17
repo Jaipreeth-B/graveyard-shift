@@ -11,3 +11,5 @@ Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality g
 Tirion built the SonarQube layer (API client + scanner runner) with tests.
 
 npm dependencies (@sonar/scan, @future-agi/omega-core) were installed by the operator because Tirion's sandbox has no network; Tirion wrote and tested the code.
+
+Tirion built Scout (Sonar MCP, read-only, API fallback) and Surgeon (Tirion as an Omega worker under setpriv).

@@ -14,6 +14,14 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.stagingBranch, 'night-shift/staging');
   assert.equal(c.tokenFile, '/home/x/.config/night-shift/sonar-token');
   assert.match(c.runsDir, /runs$/);
+  assert.equal(c.sonarMcpUrl, 'https://api.sonarcloud.io/mcp');
+  assert.deepEqual(c.allowedRules, ['javascript:S7773']);
+  assert.equal(c.tirionBin, '/home/x/.local/bin/tirion');
+  assert.equal(c.tirionModel, 'claude-opus-5-5');
+  assert.equal(c.tirionProviderProfile, 'claude_code');
+  assert.equal(c.tirionMaxRequests, 15);
+  assert.equal(c.tirionTimeoutMs, 300000);
+  assert.equal(c.maxChangedLines, 20);
   assert.ok(Object.isFrozen(c));
 });
 
@@ -21,10 +29,15 @@ test('loadConfig() honours overrides', () => {
   const c = loadConfig({
     SONAR_HOST: 'h', SONAR_ORG: 'o', TARGET_PROJECT_KEY: 'k', TARGET_DIR: 'd',
     STAGING_BRANCH: 's', SONAR_TOKEN_FILE: 'f', RUNS_DIR: 'r',
+    SONAR_MCP_URL: 'm', ALLOWED_RULES: ' js:S1, js:S2 ,', TIRION_BIN: 't', TIRION_MODEL: 'mo',
+    TIRION_BUILD_PROVIDER_PROFILE: 'p', TIRION_MAX_REQUESTS: '3', TIRION_TIMEOUT_MS: '1000',
+    MAX_CHANGED_LINES: 'nope',
   });
   assert.deepEqual({ ...c }, {
     sonarHost: 'h', sonarOrg: 'o', targetProjectKey: 'k', targetDir: 'd',
     stagingBranch: 's', tokenFile: 'f', runsDir: 'r',
+    sonarMcpUrl: 'm', allowedRules: ['js:S1', 'js:S2'], tirionBin: 't', tirionModel: 'mo',
+    tirionProviderProfile: 'p', tirionMaxRequests: 3, tirionTimeoutMs: 1000, maxChangedLines: 20,
   });
 });
 

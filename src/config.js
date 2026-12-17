@@ -9,10 +9,14 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
  * Builds the crew configuration from environment variables.
  * @param {Record<string, string | undefined>} [env]
  * @returns {Readonly<{sonarHost: string, sonarOrg: string, targetProjectKey: string,
- *   targetDir: string, stagingBranch: string, tokenFile: string, runsDir: string}>}
+ *   targetDir: string, stagingBranch: string, tokenFile: string, runsDir: string,
+ *   sonarMcpUrl: string, allowedRules: readonly string[], tirionBin: string, tirionModel: string,
+ *   tirionProviderProfile: string, tirionMaxRequests: number, tirionTimeoutMs: number,
+ *   maxChangedLines: number}>}
  */
 export function loadConfig(env = process.env) {
   const home = env.HOME || homedir();
+  const rules = (env.ALLOWED_RULES ?? '').split(',').map((r) => r.trim()).filter(Boolean);
   return Object.freeze({
     sonarHost: env.SONAR_HOST || 'https://sonarcloud.io',
     sonarOrg: env.SONAR_ORG || 'mohanakrishna090033',
@@ -21,7 +25,20 @@ export function loadConfig(env = process.env) {
     stagingBranch: env.STAGING_BRANCH || 'night-shift/staging',
     tokenFile: env.SONAR_TOKEN_FILE || `${home}/.config/night-shift/sonar-token`,
     runsDir: env.RUNS_DIR || join(REPO_ROOT, 'runs'),
+    sonarMcpUrl: env.SONAR_MCP_URL || 'https://api.sonarcloud.io/mcp',
+    allowedRules: Object.freeze(rules.length ? rules : ['javascript:S7773']),
+    tirionBin: env.TIRION_BIN || `${home}/.local/bin/tirion`,
+    tirionModel: env.TIRION_MODEL || 'claude-opus-5-5',
+    tirionProviderProfile: env.TIRION_BUILD_PROVIDER_PROFILE || 'claude_code',
+    tirionMaxRequests: positiveInt(env.TIRION_MAX_REQUESTS, 15),
+    tirionTimeoutMs: positiveInt(env.TIRION_TIMEOUT_MS, 300000),
+    maxChangedLines: positiveInt(env.MAX_CHANGED_LINES, 20),
   });
+}
+
+function positiveInt(value, fallback) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
 /**
