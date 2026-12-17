@@ -16,7 +16,7 @@ Built for the Night Shift hackathon (Sonar + Future AGI).
 
 ## Status
 
-Day 1: project skeleton. Nothing runs yet.
+Day 2: one-fix pipeline (Scout -> Surgeon/Tirion -> Prover -> staging) built; first real run pending.
 
 ## How it is built
 
