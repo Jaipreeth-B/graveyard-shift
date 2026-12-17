@@ -15,7 +15,7 @@ const DEFAULT_TEST_COMMAND = [
  * @param {Record<string, string | undefined>} [env]
  * @returns {Readonly<{sonarHost: string, sonarOrg: string, targetProjectKey: string,
  *   targetDir: string, stagingBranch: string, tokenFile: string, runsDir: string,
- *   sonarMcpUrl: string, allowedRules: readonly string[], tirionBin: string, tirionModel: string,
+ *   sonarMcpUrl: string, allowedRules: readonly string[], tirionBin: string, gitBin: string, tirionModel: string,
  *   tirionProviderProfile: string, tirionMaxRequests: number, tirionTimeoutMs: number,
  *   maxChangedLines: number, targetTestCommand: readonly string[], strykerConfigPath: string,
  *   minMutationScore: number, pushStaging: boolean}>}
@@ -34,6 +34,7 @@ export function loadConfig(env = process.env) {
     sonarMcpUrl: env.SONAR_MCP_URL || 'https://api.sonarcloud.io/mcp',
     allowedRules: Object.freeze(rules.length ? rules : ['javascript:S7773']),
     tirionBin: env.TIRION_BIN || `${home}/.local/bin/tirion`,
+    gitBin: env.GIT_BIN || '/usr/bin/git',
     tirionModel: env.TIRION_MODEL || 'claude-opus-5-5',
     tirionProviderProfile: env.TIRION_BUILD_PROVIDER_PROFILE || 'claude_code',
     tirionMaxRequests: positiveInt(env.TIRION_MAX_REQUESTS, 15),

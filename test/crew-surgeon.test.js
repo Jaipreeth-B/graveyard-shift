@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
-import { buildTirionPrompt, changedRange, surgeon, tirionProfile } from '../src/crew/surgeon.js';
+import { buildTirionPrompt, changedRange, defaultGit, surgeon, tirionProfile } from '../src/crew/surgeon.js';
 
 const issue = {
   key: 'AZabcdef-0123456789', rule: 'javascript:S7773', file: 'src/a.js', line: 3,
@@ -118,6 +118,17 @@ test('surgeon refuses no change, too many lines, a failed run and a dirty tree',
     await writeFile(file, 'dirty\n');
     out = await surgeon({ issue, config, git, runner: fakeRunner(async () => assert.fail('must not run')), sandbox });
     assert.deepEqual(out, { ok: false, reason: 'working tree is not clean' });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('defaultGit runs config.gitBin by absolute path in targetDir', async () => {
+  assert.equal(loadConfig({}).gitBin, '/usr/bin/git');
+  const dir = await mkdtemp(join(tmpdir(), 'gs-git-'));
+  try {
+    const run = defaultGit({ gitBin: process.execPath, targetDir: dir });
+    assert.equal(run(['-e', 'console.log(process.cwd() + "|" + process.argv.length)']).trim(), `${dir}|1`);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

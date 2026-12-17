@@ -79,9 +79,24 @@ export function summarizeMutationReport(report) {
   return { killed, survived, noCoverage, total, score: total ? killed / total : null, survivors };
 }
 
-function passingCount(text) {
-  const m = /(\d+)\s+passing/.exec(text);
-  return m ? Number(m[1]) : null;
+const isDigit = (ch) => ch >= '0' && ch <= '9';
+const isSpace = (ch) => ch !== '' && ch.trim() === '';
+
+/**
+ * The N of the first "N passing" (digits, whitespace, "passing") in text, or null.
+ * Linear-time string scan; same result as /(\d+)\s+passing/.
+ */
+export function passingCount(text) {
+  const s = String(text);
+  for (let at = s.indexOf('passing'); at !== -1; at = s.indexOf('passing', at + 1)) {
+    let i = at;
+    while (i > 0 && isSpace(s[i - 1])) i--;
+    if (i === at) continue;
+    const end = i;
+    while (i > 0 && isDigit(s[i - 1])) i--;
+    if (i < end) return Number(s.slice(i, end));
+  }
+  return null;
 }
 
 function lastLines(text, n = 20) {

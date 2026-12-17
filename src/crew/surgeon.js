@@ -99,10 +99,17 @@ function checkChange(git, issue, maxChangedLines) {
 }
 
 /**
+ * Runs git by its absolute path (config.gitBin), never by PATH lookup, in the target repo.
+ */
+export function defaultGit(config) {
+  return (args) => execFileSync(config.gitBin, args, { cwd: config.targetDir, encoding: 'utf8' });
+}
+
+/**
  * Lets Tirion fix one issue on a fresh fix branch off staging, checks the change and commits it.
  */
 export async function surgeon({ issue, config, git, runner, trace, sandbox }) {
-  const run = git ?? ((args) => execFileSync('git', args, { cwd: config.targetDir, encoding: 'utf8' }));
+  const run = git ?? defaultGit(config);
   const agentRunner = runner ?? new CommandSubagentRunner();
   const box = sandbox ?? new LocalSandbox({ mode: 'local', root: config.targetDir, inheritEnv: false });
 

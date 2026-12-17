@@ -24,7 +24,8 @@ function buildQuery(params, keepEmpty) {
  * @param {{host: string, token: string, fetchImpl?: typeof fetch}} options
  */
 export function createSonarClient({ host, token, fetchImpl = fetch }) {
-  const base = host.replace(/\/+$/, '');
+  let base = host;
+  while (base.endsWith('/')) base = base.slice(0, -1);
 
   async function request(method, path, params = {}) {
     const qs = buildQuery(params, method !== 'GET');

@@ -131,6 +131,17 @@ test('deleteBranch POSTs project and branch', async () => {
   assert.deepEqual(Object.fromEntries(calls[0].body), { project: 'p', branch: 'night-shift/x' });
 });
 
+test('host trailing slashes are stripped and the token is masked everywhere', async () => {
+  const f = fakeFetch([{ status: 401, body: `${TOKEN}${TOKEN} bad ${TOKEN}` }]);
+  const c = createSonarClient({ host: `${HOST}///`, token: TOKEN, fetchImpl: f.impl });
+  const err = await c.searchIssues({ projectKey: 'p' }).catch((e) => e);
+  assert.equal(f.calls[0].url.origin + f.calls[0].url.pathname, `${HOST}/api/issues/search`);
+  assert.match(err.message, /HTTP 401: \*\*\*\*\*\* bad \*\*\*$/);
+  const f2 = fakeFetch([{ body: { paging: { total: 0 }, issues: [] } }]);
+  await createSonarClient({ host: 'https://h/x/', token: TOKEN, fetchImpl: f2.impl }).searchIssues({ projectKey: 'p' });
+  assert.equal(f2.calls[0].url.pathname, '/x/api/issues/search');
+});
+
 test('HTTP errors never leak the token or query string', async () => {
   const longBody = `oops ${TOKEN} ` + 'x'.repeat(500);
   const { c } = client([{ status: 500, body: longBody }]);

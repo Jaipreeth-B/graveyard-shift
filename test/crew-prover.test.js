@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import {
-  findNewIssues, isIssueGone, land, mutateRange, prove, pullRequestKey, redact, spawnExec, summarizeMutationReport,
+  findNewIssues, isIssueGone, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeMutationReport,
 } from '../src/crew/prover.js';
 
 const TOKEN = 'squ_secret_token_123';
@@ -281,7 +281,20 @@ test('mutateRange widens by 2 lines and never starts below 1', () => {
   assert.deepEqual(mutateRange([1, 1]), [1, 3]);
 });
 
+test('passingCount matches the old /(\\d+)\\s+passing/ regex', () => {
+  const old = (t) => { const m = /(\d+)\s+passing/.exec(t); return m ? Number(m[1]) : null; };
+  const samples = [
+    '  412 passing (3s)\n', '1 failing', '', 'passing', '5passing', ' 7 passing', '12\t\n passing',
+    'x passing 3 passing', 'a9  passing', '0 passing', '3 \u00a0passing', 'passing 4 passing 5 passing',
+    'v1.2 3 passing', '99 pass passing', '8 passing\n9 passing', `${' '.repeat(5000)}passing`,
+  ];
+  for (const s of samples) assert.equal(passingCount(s), old(s), JSON.stringify(s.slice(0, 40)));
+  assert.equal(passingCount('  412 passing (3s)\n'), 412);
+  assert.equal(passingCount('nothing here'), null);
+});
+
 test('redact and spawnExec', async () => {
+  assert.equal(redact(`x${TOKEN}${TOKEN}y ${TOKEN}`, TOKEN), 'x******y ***');
   assert.equal(redact(`a ${TOKEN} b`, TOKEN), 'a *** b');
   assert.equal(redact('plain'), 'plain');
   const ok = await spawnExec(process.execPath, ['-e', 'console.log("3 passing"); console.error("e")']);
