@@ -22,6 +22,13 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.tirionMaxRequests, 15);
   assert.equal(c.tirionTimeoutMs, 300000);
   assert.equal(c.maxChangedLines, 20);
+  assert.deepEqual(c.targetTestCommand, [
+    'node_modules/.bin/nyc', '--reporter=lcov', '--reporter=text-summary',
+    'node_modules/.bin/mocha', '--require', '@babel/register', '--reporter', 'dot', '--recursive',
+  ]);
+  assert.match(c.strykerConfigPath, /config[\\/]stryker\.validator\.json$/);
+  assert.equal(c.minMutationScore, 0.8);
+  assert.equal(c.pushStaging, true);
   assert.ok(Object.isFrozen(c));
 });
 
@@ -31,14 +38,17 @@ test('loadConfig() honours overrides', () => {
     STAGING_BRANCH: 's', SONAR_TOKEN_FILE: 'f', RUNS_DIR: 'r',
     SONAR_MCP_URL: 'm', ALLOWED_RULES: ' js:S1, js:S2 ,', TIRION_BIN: 't', TIRION_MODEL: 'mo',
     TIRION_BUILD_PROVIDER_PROFILE: 'p', TIRION_MAX_REQUESTS: '3', TIRION_TIMEOUT_MS: '1000',
-    MAX_CHANGED_LINES: 'nope',
+    MAX_CHANGED_LINES: 'nope', STRYKER_CONFIG_PATH: 'sc', MIN_MUTATION_SCORE: '0.9', PUSH_STAGING: '0',
   });
   assert.deepEqual({ ...c }, {
     sonarHost: 'h', sonarOrg: 'o', targetProjectKey: 'k', targetDir: 'd',
     stagingBranch: 's', tokenFile: 'f', runsDir: 'r',
     sonarMcpUrl: 'm', allowedRules: ['js:S1', 'js:S2'], tirionBin: 't', tirionModel: 'mo',
     tirionProviderProfile: 'p', tirionMaxRequests: 3, tirionTimeoutMs: 1000, maxChangedLines: 20,
+    targetTestCommand: c.targetTestCommand, strykerConfigPath: 'sc', minMutationScore: 0.9, pushStaging: false,
   });
+  assert.equal(loadConfig({ MIN_MUTATION_SCORE: '2' }).minMutationScore, 0.8);
+  assert.equal(loadConfig({ MIN_MUTATION_SCORE: '0' }).minMutationScore, 0);
 });
 
 test('readToken() prefers SONAR_TOKEN, then the trimmed file, else throws', async () => {

@@ -1,0 +1,338 @@
+import { spawn } from 'node:child_process';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readToken } from '../config.js';
+import { runScan } from '../sonar/scan.js';
+
+const MAX_SAMPLES = 5;
+const MUTATION_REPORT = join('reports', 'mutation.json');
+const WIDEN_LINES = 2;
+const MESSAGE_LINE_SLACK = 3;
+const KILLED = new Set(['Killed', 'Timeout']);
+
+/**
+ * Default command runner: spawns without a shell and resolves on close.
+ * @returns {Promise<{code: number, stdout: string, stderr: string, seconds: number}>}
+ */
+export function spawnExec(cmd, args, { cwd } = {}) {
+  return new Promise((resolvePromise) => {
+    const started = Date.now();
+    let stdout = '';
+    let stderr = '';
+    const done = (code, extra = '') =>
+      resolvePromise({ code, stdout, stderr: stderr + extra, seconds: elapsed(started) });
+    let child;
+    try {
+      child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      done(127, String(err?.message ?? err));
+      return;
+    }
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', (err) => done(127, String(err?.message ?? err)));
+    child.on('close', (code) => done(code ?? 1));
+  });
+}
+
+function elapsed(startedMs) {
+  return Math.round((Date.now() - startedMs) / 100) / 10;
+}
+
+/** Replaces every occurrence of the token with ***. */
+export function redact(text, token) {
+  const s = String(text ?? '');
+  return token ? s.split(token).join('***') : s;
+}
+
+/** Lines changed by the fix, widened by 2 lines each side (start at least 1). */
+export function mutateRange([start, end]) {
+  return [Math.max(1, start - WIDEN_LINES), end + WIDEN_LINES];
+}
+
+/**
+ * Counts mutants in a mutation-testing-report-schema report.
+ * killed = Killed + Timeout; total = killed + Survived + NoCoverage (other statuses are ignored).
+ */
+export function summarizeMutationReport(report) {
+  let killed = 0;
+  let survived = 0;
+  let noCoverage = 0;
+  const survivors = [];
+  for (const [path, file] of Object.entries(report?.files ?? {})) {
+    for (const m of file?.mutants ?? []) {
+      if (KILLED.has(m.status)) killed++;
+      else if (m.status === 'NoCoverage') noCoverage++;
+      else if (m.status === 'Survived') {
+        survived++;
+        if (survivors.length < MAX_SAMPLES) {
+          survivors.push({
+            file: path,
+            line: m.location?.start?.line ?? null,
+            replacement: m.replacement ?? m.mutatorName ?? null,
+          });
+        }
+      }
+    }
+  }
+  const total = killed + survived + noCoverage;
+  return { killed, survived, noCoverage, total, score: total ? killed / total : null, survivors };
+}
+
+function passingCount(text) {
+  const m = /(\d+)\s+passing/.exec(text);
+  return m ? Number(m[1]) : null;
+}
+
+function lastLines(text, n = 20) {
+  return String(text ?? '').trimEnd().split(/\r?\n/).slice(-n).join('\n');
+}
+
+async function runTests({ fix, config, exec }) {
+  const cwd = config.targetDir;
+  const co = await exec('git', ['checkout', fix.branch], { cwd });
+  if (co.code !== 0) {
+    return { pass: false, reason: `could not check out ${fix.branch}: ${lastLines(co.stderr, 3)}`, evidence: null };
+  }
+  const [cmd, ...args] = config.targetTestCommand;
+  const r = await exec(cmd, args, { cwd });
+  const passing = passingCount(`${r.stdout}\n${r.stderr}`);
+  const evidence = { exitCode: r.code, seconds: r.seconds, passing };
+  if (r.code !== 0) {
+    return { pass: false, reason: `tests failed (exit ${r.code})`, evidence: { ...evidence, tail: lastLines(r.stdout + r.stderr) } };
+  }
+  return { pass: true, evidence };
+}
+
+async function runMutation({ fix, config, exec }) {
+  const cwd = config.targetDir;
+  const [start, end] = mutateRange(fix.changedRange);
+  const mutate = `${fix.file}:${start}-${end}`;
+  const reportPath = join(cwd, MUTATION_REPORT);
+  await rm(reportPath, { force: true });
+  const r = await exec('node_modules/.bin/stryker', ['run', config.strykerConfigPath, '--mutate', mutate], { cwd });
+
+  let report;
+  try {
+    report = JSON.parse(await readFile(reportPath, 'utf8'));
+  } catch {
+    return {
+      pass: false,
+      reason: `Stryker produced no readable report (exit ${r.code})`,
+      evidence: { mutate, exitCode: r.code, seconds: r.seconds, tail: lastLines(r.stdout + r.stderr) },
+    };
+  }
+  const s = summarizeMutationReport(report);
+  const evidence = {
+    mutate,
+    killed: s.killed,
+    survived: s.survived,
+    noCoverage: s.noCoverage,
+    total: s.total,
+    score: s.score,
+    seconds: r.seconds,
+    survivors: s.survivors,
+  };
+  if (s.total === 0) {
+    return { pass: false, reason: 'no mutants on the changed lines', evidence: { ...evidence, note: 'nothing to mutate' } };
+  }
+  if (s.score < config.minMutationScore) {
+    return {
+      pass: false,
+      reason: `mutation score ${s.score.toFixed(2)} below ${config.minMutationScore} (${s.killed}/${s.total} killed)`,
+      evidence,
+    };
+  }
+  return { pass: true, evidence };
+}
+
+const issueId = (i) => `${i.rule}|${i.file}|${i.hash ?? i.message}`;
+
+/** True when no fix-branch issue matches the target issue. */
+export function isIssueGone(target, fixIssues) {
+  return !fixIssues.some((i) => {
+    if (i.rule !== target.rule || i.file !== target.file) return false;
+    if (target.hash) return i.hash === target.hash;
+    return (
+      i.message === target.message &&
+      typeof i.line === 'number' &&
+      typeof target.line === 'number' &&
+      Math.abs(i.line - target.line) <= MESSAGE_LINE_SLACK
+    );
+  });
+}
+
+/** Fix-branch issues whose rule|file|hash is not present on staging. */
+export function findNewIssues(fixIssues, stagingIssues) {
+  const known = new Set(stagingIssues.map(issueId));
+  return fixIssues.filter((i) => !known.has(issueId(i)));
+}
+
+async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
+  const projectKey = config.targetProjectKey;
+  const s = await scan({
+    cwd: config.targetDir,
+    host: config.sonarHost,
+    organization: config.sonarOrg,
+    projectKey,
+    branch: fix.branch,
+    referenceBranch: config.stagingBranch,
+    token,
+  });
+  const evidence = { scanSeconds: s.seconds ?? null };
+  if (!s.ok || !s.ceTaskId) {
+    return { pass: false, reason: `SonarQube scan failed (exit ${s.exitCode})`, evidence: { ...evidence, logTail: s.logTail } };
+  }
+  const task = await sonarClient.waitForCeTask(s.ceTaskId);
+  if (task?.status !== 'SUCCESS') {
+    return { pass: false, reason: `SonarQube analysis ${task?.status ?? 'unknown'}`, evidence };
+  }
+  const fixIssues = await sonarClient.searchIssues({ projectKey, branch: fix.branch });
+  const stagingIssues = await sonarClient.searchIssues({ projectKey, branch: config.stagingBranch });
+  const issueGone = isIssueGone(issue, fixIssues);
+  const newIssues = findNewIssues(fixIssues, stagingIssues);
+  const gate = await sonarClient.qualityGate({ projectKey, branch: fix.branch });
+  const full = {
+    ...evidence,
+    issueGone,
+    newIssueCount: newIssues.length,
+    newIssues: newIssues.slice(0, MAX_SAMPLES).map(({ rule, file, line, message }) => ({ rule, file, line, message })),
+    gate: gate.status,
+    failedConditions: gate.failedConditions ?? [],
+  };
+  if (!issueGone) return { pass: false, reason: `issue ${issue.rule} is still present in ${issue.file}`, evidence: full };
+  if (newIssues.length) return { pass: false, reason: `fix introduced ${newIssues.length} new issue(s)`, evidence: full };
+  if (gate.status !== 'OK') {
+    const why = full.failedConditions.length ? `: ${full.failedConditions.join(', ')}` : '';
+    return { pass: false, reason: `quality gate ${gate.status}${why}`, evidence: full };
+  }
+  return { pass: true, evidence: full };
+}
+
+/**
+ * Decides whether one Surgeon fix is proven: tests, fake-bug (mutation) test on the changed lines,
+ * then SonarQube (issue gone, no new issues, gate OK). Stops at the first failure.
+ */
+export async function prove({
+  fix,
+  issue,
+  config,
+  sonarClient,
+  scan = runScan,
+  exec = spawnExec,
+  now = () => new Date(),
+  token,
+}) {
+  const startedAt = now().toISOString();
+  const evidence = { tests: null, mutation: null, sonar: null };
+  let secretToken = token;
+  const secret = () => secretToken;
+  const steps = [
+    ['tests', () => runTests({ fix, config, exec })],
+    ['mutation', () => runMutation({ fix, config, exec })],
+    [
+      'sonar',
+      () => {
+        secretToken ??= readToken(config);
+        return runSonar({ fix, issue, config, sonarClient, scan, token: secretToken });
+      },
+    ],
+  ];
+  for (const [name, step] of steps) {
+    let out;
+    try {
+      out = await step();
+    } catch (err) {
+      out = { pass: false, reason: `${name} step crashed: ${redact(err?.message ?? err, secret())}`, evidence: null };
+    }
+    evidence[name] = out.evidence;
+    if (!out.pass) {
+      return verdict(false, name, redact(out.reason, secret()), evidence, startedAt, now);
+    }
+  }
+  return verdict(true, null, 'tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK', evidence, startedAt, now);
+}
+
+function verdict(proven, failedAt, reason, evidence, startedAt, now) {
+  return { proven, failedAt, reason, evidence, startedAt, finishedAt: now().toISOString() };
+}
+
+function receipt(fix, verdict) {
+  const { tests, mutation, sonar } = verdict.evidence;
+  const pct = typeof mutation?.score === 'number' ? `${Math.round(mutation.score * 100)}%` : 'n/a';
+  return [
+    'Graveyard Shift receipt:',
+    `commit ${fix.commit};`,
+    `tests ${tests?.passing ?? '?'} passing;`,
+    `fake bugs killed ${mutation?.killed ?? '?'}/${mutation?.total ?? '?'} (score ${pct});`,
+    `SonarQube gate ${sonar?.gate ?? '?'}.`,
+    'Written by Tirion, proven by Graveyard Shift.',
+  ].join(' ');
+}
+
+function isNotFound(err) {
+  return /not found|404|does not exist/i.test(String(err?.message ?? err));
+}
+
+async function ignoreNotFound(fn) {
+  try {
+    await fn();
+  } catch (err) {
+    if (!isNotFound(err)) throw err;
+  }
+}
+
+/**
+ * Lands a proven fix (ff-only merge into staging, optional push, receipt back into SonarQube),
+ * or records the refusal. Always deletes the fix branch locally and in SonarQube.
+ * `git(args)` may be sync or async and must throw on failure; it defaults to `exec('git', ...)`.
+ */
+export async function land({ verdict: v, fix, issue, config, sonarClient, git, exec = spawnExec, token }) {
+  const cwd = config.targetDir;
+  const run =
+    git ??
+    (async (args) => {
+      const r = await exec('git', args, { cwd });
+      if (r.code !== 0) throw new Error(`git ${args[0]} failed (exit ${r.code}): ${lastLines(r.stderr, 3)}`);
+      return r.stdout;
+    });
+  const staging = config.stagingBranch;
+  let landed = false;
+  let stagingCommit = null;
+  try {
+    await run(['checkout', staging]);
+    let refusal = v.proven ? null : `${v.failedAt} — ${v.reason}`;
+    if (v.proven) {
+      try {
+        await run(['merge', '--ff-only', fix.branch]);
+        landed = true;
+      } catch (err) {
+        refusal = `merge — fast-forward merge failed: ${err?.message ?? err}`;
+      }
+    }
+    if (landed && config.pushStaging) {
+      await run(['push', 'origin', staging]);
+    }
+    stagingCommit = String(await run(['rev-parse', 'HEAD'])).trim();
+
+    if (landed) {
+      await sonarClient.addComment(issue.key, redact(receipt(fix, v), token));
+      await sonarClient.setTags(issue.key, withTag(issue.tags, 'graveyard-shift-fixed'));
+    } else {
+      await sonarClient.addComment(issue.key, redact(`Graveyard Shift refused to merge a fix: ${refusal}`, token));
+      await sonarClient.setTags(issue.key, withTag(issue.tags, 'graveyard-shift-refused'));
+    }
+  } catch (err) {
+    throw new Error(redact(err?.message ?? err, token));
+  } finally {
+    await ignoreNotFound(() => run(['branch', '-D', fix.branch]));
+    await ignoreNotFound(() =>
+      sonarClient.deleteBranch({ projectKey: config.targetProjectKey, branch: fix.branch }),
+    );
+  }
+  return { landed, stagingCommit };
+}
+
+function withTag(tags, tag) {
+  return [...new Set([...(tags ?? []), tag])];
+}

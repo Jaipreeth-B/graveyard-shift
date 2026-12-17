@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+const DEFAULT_TEST_COMMAND = [
+  'node_modules/.bin/nyc', '--reporter=lcov', '--reporter=text-summary',
+  'node_modules/.bin/mocha', '--require', '@babel/register', '--reporter', 'dot', '--recursive',
+];
+
 /**
  * Builds the crew configuration from environment variables.
  * @param {Record<string, string | undefined>} [env]
@@ -12,7 +17,8 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
  *   targetDir: string, stagingBranch: string, tokenFile: string, runsDir: string,
  *   sonarMcpUrl: string, allowedRules: readonly string[], tirionBin: string, tirionModel: string,
  *   tirionProviderProfile: string, tirionMaxRequests: number, tirionTimeoutMs: number,
- *   maxChangedLines: number}>}
+ *   maxChangedLines: number, targetTestCommand: readonly string[], strykerConfigPath: string,
+ *   minMutationScore: number, pushStaging: boolean}>}
  */
 export function loadConfig(env = process.env) {
   const home = env.HOME || homedir();
@@ -33,7 +39,17 @@ export function loadConfig(env = process.env) {
     tirionMaxRequests: positiveInt(env.TIRION_MAX_REQUESTS, 15),
     tirionTimeoutMs: positiveInt(env.TIRION_TIMEOUT_MS, 300000),
     maxChangedLines: positiveInt(env.MAX_CHANGED_LINES, 20),
+    targetTestCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
+    strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', 'stryker.validator.json'),
+    minMutationScore: fraction(env.MIN_MUTATION_SCORE, 0.8),
+    pushStaging: env.PUSH_STAGING !== '0',
   });
+}
+
+function fraction(value, fallback) {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 1 ? n : fallback;
 }
 
 function positiveInt(value, fallback) {

@@ -13,3 +13,5 @@ Tirion built the SonarQube layer (API client + scanner runner) with tests.
 npm dependencies (@sonar/scan, @future-agi/omega-core) were installed by the operator because Tirion's sandbox has no network; Tirion wrote and tested the code.
 
 Tirion built Scout (Sonar MCP, read-only, API fallback) and Surgeon (Tirion as an Omega worker under setpriv).
+
+Tirion built Prover (tests, Stryker fake-bug test on the changed lines, SonarQube issue-gone + no-new-issues + gate) and land (ff-only merge to staging, receipts back into SonarQube).
