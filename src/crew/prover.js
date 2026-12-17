@@ -168,40 +168,70 @@ export function findNewIssues(fixIssues, stagingIssues) {
   return fixIssues.filter((i) => !known.has(issueId(i)));
 }
 
-async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
-  const projectKey = config.targetProjectKey;
-  const s = await scan({
-    cwd: config.targetDir,
-    host: config.sonarHost,
-    organization: config.sonarOrg,
-    projectKey,
-    branch: fix.branch,
-    referenceBranch: config.stagingBranch,
-    token,
-  });
-  const evidence = { scanSeconds: s.seconds ?? null };
+/** The pull-request key for a fix branch: its suffix after "fix-" (night-shift/fix-uWy1M4ME -> uWy1M4ME). */
+export function pullRequestKey(branch) {
+  const m = /fix-([^/]+)$/.exec(branch);
+  return m ? m[1] : branch.split('/').pop();
+}
+
+/** Runs one scan and waits for its CE task. Returns { ok, record, reason?, logTail? }. */
+async function scanAndWait({ scan, sonarClient, label, opts }) {
+  const s = await scan(opts);
+  const record = { seconds: s.seconds ?? null, ceTaskId: s.ceTaskId ?? null, gate: null };
   if (!s.ok || !s.ceTaskId) {
-    return { pass: false, reason: `SonarQube scan failed (exit ${s.exitCode})`, evidence: { ...evidence, logTail: s.logTail } };
+    return { ok: false, record, reason: `SonarQube ${label} scan failed (exit ${s.exitCode})`, logTail: s.logTail };
   }
   const task = await sonarClient.waitForCeTask(s.ceTaskId);
   if (task?.status !== 'SUCCESS') {
-    return { pass: false, reason: `SonarQube analysis ${task?.status ?? 'unknown'}`, evidence };
+    return { ok: false, record, reason: `SonarQube ${label} analysis ${task?.status ?? 'unknown'}` };
+  }
+  return { ok: true, record };
+}
+
+/**
+ * Two scans of the fix commit. The branch scan answers "issue gone" and "no new issues" against staging;
+ * the pull-request scan (base = staging) gives the quality gate, because SonarQube Cloud gives a new
+ * long-lived branch no new-code baseline (its gate is NONE).
+ */
+async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
+  const projectKey = config.targetProjectKey;
+  const common = { cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token };
+  const evidence = { branchScan: null, pullRequestScan: null };
+
+  const b = await scanAndWait({ scan, sonarClient, label: 'branch', opts: { ...common, branch: fix.branch } });
+  evidence.branchScan = b.record;
+  if (!b.ok) {
+    return { pass: false, reason: b.reason, evidence: { ...evidence, ...(b.logTail ? { logTail: b.logTail } : {}) } };
   }
   const fixIssues = await sonarClient.searchIssues({ projectKey, branch: fix.branch });
   const stagingIssues = await sonarClient.searchIssues({ projectKey, branch: config.stagingBranch });
   const issueGone = isIssueGone(issue, fixIssues);
   const newIssues = findNewIssues(fixIssues, stagingIssues);
-  const gate = await sonarClient.qualityGate({ projectKey, branch: fix.branch });
-  const full = {
-    ...evidence,
+  const branchGate = await sonarClient.qualityGate({ projectKey, branch: fix.branch });
+  evidence.branchScan.gate = branchGate.status ?? null;
+  Object.assign(evidence, {
     issueGone,
     newIssueCount: newIssues.length,
     newIssues: newIssues.slice(0, MAX_SAMPLES).map(({ rule, file, line, message }) => ({ rule, file, line, message })),
+  });
+  if (!issueGone) return { pass: false, reason: `issue ${issue.rule} is still present in ${issue.file}`, evidence };
+  if (newIssues.length) return { pass: false, reason: `fix introduced ${newIssues.length} new issue(s)`, evidence };
+
+  const key = pullRequestKey(fix.branch);
+  const pullRequest = { key, branch: fix.branch, base: config.stagingBranch };
+  const p = await scanAndWait({ scan, sonarClient, label: 'pull-request', opts: { ...common, pullRequest } });
+  evidence.pullRequestScan = { key, ...p.record };
+  if (!p.ok) {
+    return { pass: false, reason: p.reason, evidence: { ...evidence, ...(p.logTail ? { logTail: p.logTail } : {}) } };
+  }
+  const gate = await sonarClient.qualityGate({ projectKey, pullRequest: key });
+  evidence.pullRequestScan.gate = gate.status ?? null;
+  const full = {
+    ...evidence,
     gate: gate.status,
+    gateSource: `pullRequest ${key}`,
     failedConditions: gate.failedConditions ?? [],
   };
-  if (!issueGone) return { pass: false, reason: `issue ${issue.rule} is still present in ${issue.file}`, evidence: full };
-  if (newIssues.length) return { pass: false, reason: `fix introduced ${newIssues.length} new issue(s)`, evidence: full };
   if (gate.status !== 'OK') {
     const why = full.failedConditions.length ? `: ${full.failedConditions.join(', ')}` : '';
     return { pass: false, reason: `quality gate ${gate.status}${why}`, evidence: full };

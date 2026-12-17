@@ -46,7 +46,7 @@ async function main() {
   const deps = {
     token,
     sonarClient: createSonarClient({ host: config.sonarHost, token }),
-    mcpReader: createSonarMcpReader({ url: config.sonarMcpUrl, token }),
+    mcpReader: createSonarMcpReader({ url: config.sonarMcpUrl, token, organization: config.sonarOrg }),
     onLog: printLine,
   };
   const result = await runOneFix({ config, deps, runId });

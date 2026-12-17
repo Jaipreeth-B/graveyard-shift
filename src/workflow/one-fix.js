@@ -88,9 +88,15 @@ export function createOneFixWorkflow({ config, deps = {} }) {
     const rd = runDir(runId);
     const saved = rd.readState().steps.scout_pick;
     if (saved) return saved;
-    const picked = await scout({ config, mcpReader, sonarClient });
+    const picked = await scout({ config, mcpReader, sonarClient, ...(token ? { token } : {}) });
     const result = { issue: picked.issue ?? null, source: picked.source ?? null, candidates: picked.candidates ?? 0 };
+    if (result.source === 'api') result.fallbackReason = picked.fallbackReason ?? 'unknown (no reason given)';
     rd.saveStep('scout_pick', result);
+    if (result.source === 'api') {
+      rd.log('scout', 'scout.fallback', `Scout used the Web API because: ${result.fallbackReason}`, {
+        fallbackReason: result.fallbackReason,
+      });
+    }
     if (result.issue) {
       const { rule, file, line } = result.issue;
       rd.log('scout', 'scout.picked', `Scout picked ${rule} ${file}:${line} via ${result.source}`, {

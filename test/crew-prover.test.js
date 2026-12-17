@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import {
-  findNewIssues, isIssueGone, land, mutateRange, prove, redact, spawnExec, summarizeMutationReport,
+  findNewIssues, isIssueGone, land, mutateRange, prove, pullRequestKey, redact, spawnExec, summarizeMutationReport,
 } from '../src/crew/prover.js';
 
 const TOKEN = 'squ_secret_token_123';
@@ -47,13 +47,18 @@ function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true } = {}) 
   return { exec, calls };
 }
 
-function fakeSonar({ fixIssues = [], stagingIssues = [issue], gate = { status: 'OK', failedConditions: [] }, ceStatus = 'SUCCESS' } = {}) {
+// `gate` answers pull-request gate queries; a fix branch has no new-code baseline, so its gate is NONE.
+function fakeSonar({
+  fixIssues = [], stagingIssues = [issue], gate = { status: 'OK', failedConditions: [] },
+  branchGate = { status: 'NONE', failedConditions: [] }, ceStatus = 'SUCCESS',
+} = {}) {
   const calls = [];
+  const status = typeof ceStatus === 'function' ? ceStatus : () => ceStatus;
   const client = {
     calls,
-    async waitForCeTask(id) { calls.push(['waitForCeTask', id]); return { id, status: ceStatus }; },
+    async waitForCeTask(id) { calls.push(['waitForCeTask', id]); return { id, status: status(id) }; },
     async searchIssues(q) { calls.push(['searchIssues', q]); return q.branch === fix.branch ? fixIssues : stagingIssues; },
-    async qualityGate(q) { calls.push(['qualityGate', q]); return gate; },
+    async qualityGate(q) { calls.push(['qualityGate', q]); return q.pullRequest ? gate : branchGate; },
     async addComment(key, text) { calls.push(['addComment', key, text]); return {}; },
     async setTags(key, tags) { calls.push(['setTags', key, tags]); return {}; },
     async deleteBranch(q) { calls.push(['deleteBranch', q]); return {}; },
@@ -61,9 +66,12 @@ function fakeSonar({ fixIssues = [], stagingIssues = [issue], gate = { status: '
   return client;
 }
 
-function fakeScan(result = { ok: true, exitCode: 0, ceTaskId: 'ce-1', seconds: 40 }) {
+function fakeScan(
+  result = { ok: true, exitCode: 0, ceTaskId: 'ce-1', seconds: 40 },
+  prResult = { ok: true, exitCode: 0, ceTaskId: 'ce-pr', seconds: 35 },
+) {
   const calls = [];
-  const scan = async (opts) => { calls.push(opts); return result; };
+  const scan = async (opts) => { calls.push(opts); return opts.pullRequest ? prResult : result; };
   return { scan, calls };
 }
 
@@ -77,7 +85,7 @@ async function run(opts = {}) {
   try {
     const ex = fakeExec(dir, opts.exec);
     const sonarClient = fakeSonar(opts.sonar);
-    const sc = fakeScan(opts.scan);
+    const sc = fakeScan(opts.scan, opts.prScan);
     const verdict = await prove({ fix, issue, config, sonarClient, scan: sc.scan, exec: ex.exec, now, token: TOKEN });
     return { verdict, calls: ex.calls, sonarClient, scanCalls: sc.calls, config };
   } finally {
@@ -146,14 +154,45 @@ test('a failed quality gate fails at sonar', async () => {
   });
   assert.equal(verdict.failedAt, 'sonar');
   assert.equal(verdict.reason, 'quality gate ERROR: new_coverage=10');
+  assert.equal(verdict.evidence.sonar.pullRequestScan.gate, 'ERROR');
+  assert.equal(verdict.evidence.sonar.branchScan.gate, 'NONE');
+});
+
+test('a NONE pull-request gate is not a pass', async () => {
+  const { verdict } = await run({ exec: { mutants: killedAll }, sonar: { gate: { status: 'NONE' }, branchGate: { status: 'OK' } } });
+  assert.equal(verdict.failedAt, 'sonar');
+  assert.equal(verdict.reason, 'quality gate NONE');
+});
+
+test('issue still present stops before the pull-request scan', async () => {
+  const { verdict, scanCalls } = await run({ exec: { mutants: killedAll }, sonar: { fixIssues: [issue] } });
+  assert.equal(verdict.failedAt, 'sonar');
+  assert.equal(scanCalls.length, 1);
+  assert.equal(verdict.evidence.sonar.pullRequestScan, null);
+});
+
+test('a failed pull-request scan or analysis fails at sonar', async () => {
+  const a = await run({ exec: { mutants: killedAll }, prScan: { ok: false, exitCode: 3, ceTaskId: null, seconds: 2, logTail: 'PR boom' } });
+  assert.equal(a.verdict.failedAt, 'sonar');
+  assert.equal(a.verdict.reason, 'SonarQube pull-request scan failed (exit 3)');
+  assert.equal(a.verdict.evidence.sonar.logTail, 'PR boom');
+  assert.equal(a.verdict.evidence.sonar.issueGone, true);
+  assert.deepEqual(a.verdict.evidence.sonar.pullRequestScan, { key: 'ssue0001', seconds: 2, ceTaskId: null, gate: null });
+  const b = await run({ exec: { mutants: killedAll }, sonar: { ceStatus: (id) => (id === 'ce-pr' ? 'CANCELED' : 'SUCCESS') } });
+  assert.equal(b.verdict.reason, 'SonarQube pull-request analysis CANCELED');
+});
+
+test('pullRequestKey takes the fix branch suffix', () => {
+  assert.equal(pullRequestKey('night-shift/fix-uWy1M4ME'), 'uWy1M4ME');
+  assert.equal(pullRequestKey('feature/other'), 'other');
 });
 
 test('a failed scan and a failed CE task fail at sonar', async () => {
   const a = await run({ exec: { mutants: killedAll }, scan: { ok: false, exitCode: 2, ceTaskId: null, seconds: 1 } });
   assert.equal(a.verdict.failedAt, 'sonar');
-  assert.match(a.verdict.reason, /scan failed/);
+  assert.equal(a.verdict.reason, 'SonarQube branch scan failed (exit 2)');
   const b = await run({ exec: { mutants: killedAll }, sonar: { ceStatus: 'FAILED' } });
-  assert.match(b.verdict.reason, /analysis FAILED/);
+  assert.equal(b.verdict.reason, 'SonarQube branch analysis FAILED');
 });
 
 test('crashes are reported without the token', async () => {
@@ -178,13 +217,25 @@ test('all good is proven', async () => {
   assert.equal(verdict.evidence.tests.seconds, 3.1);
   assert.equal(verdict.evidence.mutation.score, 1);
   assert.equal(verdict.evidence.sonar.gate, 'OK');
-  assert.equal(verdict.evidence.sonar.scanSeconds, 40);
+  assert.equal(verdict.evidence.sonar.gateSource, 'pullRequest ssue0001');
+  assert.deepEqual(verdict.evidence.sonar.branchScan, { seconds: 40, ceTaskId: 'ce-1', gate: 'NONE' });
+  assert.deepEqual(verdict.evidence.sonar.pullRequestScan, { key: 'ssue0001', seconds: 35, ceTaskId: 'ce-pr', gate: 'OK' });
   assert.ok(verdict.startedAt < verdict.finishedAt);
-  assert.deepEqual(scanCalls[0], {
+  const common = {
     cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg,
-    projectKey: config.targetProjectKey, branch: fix.branch, referenceBranch: config.stagingBranch, token: TOKEN,
+    projectKey: config.targetProjectKey, token: TOKEN,
+  };
+  assert.equal(scanCalls.length, 2);
+  assert.deepEqual(scanCalls[0], { ...common, branch: fix.branch });
+  assert.deepEqual(scanCalls[1], {
+    ...common, pullRequest: { key: 'ssue0001', branch: fix.branch, base: config.stagingBranch },
   });
-  assert.deepEqual(sonarClient.calls[0], ['waitForCeTask', 'ce-1']);
+  assert.deepEqual(sonarClient.calls.filter((c) => c[0] === 'waitForCeTask'), [['waitForCeTask', 'ce-1'], ['waitForCeTask', 'ce-pr']]);
+  const gates = sonarClient.calls.filter((c) => c[0] === 'qualityGate').map((c) => c[1]);
+  assert.deepEqual(gates, [
+    { projectKey: config.targetProjectKey, branch: fix.branch },
+    { projectKey: config.targetProjectKey, pullRequest: 'ssue0001' },
+  ]);
   assert.ok(!JSON.stringify(verdict).includes(TOKEN));
 });
 

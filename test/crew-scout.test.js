@@ -71,9 +71,63 @@ test('scout falls back to the Sonar API when MCP throws or errors', async () => 
   assert.deepEqual(out.issue, { key: 'K1', rule: 'javascript:S7773', file: 'src/z.js', line: 4, message: 'y' });
   assert.deepEqual(apiCalls, [{ projectKey: 'proj', branch: 'stage' }]);
 
+  assert.equal(out.fallbackReason, 'down');
+
   const erroring = { callTool: async () => ({ isError: true, content: [{ type: 'text', text: 'nope' }] }) };
-  assert.equal((await scout({ config, mcpReader: erroring, sonarClient })).source, 'api');
-  assert.equal((await scout({ config, sonarClient })).source, 'api');
+  const e = await scout({ config, mcpReader: erroring, sonarClient });
+  assert.equal(e.source, 'api');
+  assert.equal(e.fallbackReason, 'Sonar MCP error: nope');
+  assert.equal((await scout({ config, sonarClient })).fallbackReason, 'no MCP reader');
+});
+
+test('scout fallbackReason is redacted and capped at 300 chars, and absent when MCP works', async () => {
+  const sonarClient = { searchIssues: async () => [] };
+  const long = { callTool: async () => { throw new Error(`bad sekret ${'x'.repeat(500)}`); } };
+  const out = await scout({ config, mcpReader: long, sonarClient, token: 'sekret' });
+  assert.deepEqual(Object.keys(out).sort(), ['candidates', 'fallbackReason', 'issue', 'source']);
+  assert.equal(out.fallbackReason.length, 300);
+  assert.ok(out.fallbackReason.startsWith('bad *** xxx'));
+  const notJson = { callTool: async () => ({ content: [{ type: 'text', text: 'Organization is required' }] }) };
+  assert.match((await scout({ config, mcpReader: notJson, sonarClient })).fallbackReason, /not JSON: Organization is required/);
+  const ok = await scout({ config, mcpReader: fakeReader(mcpIssues), sonarClient: noApi });
+  assert.equal('fallbackReason' in ok, false);
+});
+
+test('the MCP reader keeps the server text of an isError result, without the token', async () => {
+  const client = {
+    async callTool() {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'Organization is required (token sekret-token). Please configure SONARQUBE_ORG' }],
+      };
+    },
+  };
+  const reader = createSonarMcpReader({ url: 'http://x', token: 'sekret-token', organization: 'org', client });
+  await assert.rejects(reader.callTool('search_sonar_issues_in_projects', {}), (err) => {
+    assert.equal(err.message,
+      'Sonar MCP search_sonar_issues_in_projects failed: Organization is required (token ***). Please configure SONARQUBE_ORG');
+    return true;
+  });
+  const empty = createSonarMcpReader({ token: 't', client: { callTool: async () => ({ isError: true }) } });
+  await assert.rejects(empty.callTool('show_rule', {}), /^Error: Sonar MCP show_rule failed: unknown error$/);
+});
+
+test('the MCP reader sends SONARQUBE_ORG next to Authorization', async () => {
+  const realFetch = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, init) => {
+    seen.push(new Headers(init?.headers));
+    throw new Error('offline in tests');
+  };
+  try {
+    const reader = createSonarMcpReader({ url: 'http://127.0.0.1:9/mcp', token: 'tok', organization: 'my-org' });
+    await assert.rejects(reader.callTool('list_branches', {}));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.ok(seen.length > 0, 'McpHttpClient should use fetch');
+  assert.equal(seen[0].get('authorization'), 'Bearer tok');
+  assert.equal(seen[0].get('sonarqube_org'), 'my-org');
 });
 
 test('the MCP reader only allows read-only tools and hides the token', async () => {

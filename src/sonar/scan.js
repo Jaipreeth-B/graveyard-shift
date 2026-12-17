@@ -51,6 +51,7 @@ function tail(output, token) {
 /**
  * Runs the SonarQube scanner (@sonar/scan) on a target repository.
  * The token is passed only in the child's environment as SONAR_TOKEN.
+ * With `pullRequest: { key, branch, base }` it runs a pull-request analysis instead of a branch analysis.
  * `spawnImpl(command, args, { cwd, env })` must resolve to { exitCode, output }.
  */
 export async function runScan({
@@ -59,6 +60,7 @@ export async function runScan({
   organization,
   projectKey,
   branch,
+  pullRequest,
   referenceBranch,
   token,
   sources = 'src',
@@ -76,8 +78,16 @@ export async function runScan({
     `-Dsonar.sources=${sources}`,
     `-Dsonar.tests=${tests}`,
     `-Dsonar.javascript.lcov.reportPaths=${lcovPath}`,
-    `-Dsonar.branch.name=${branch}`,
   ];
+  if (pullRequest) {
+    args.push(
+      `-Dsonar.pullrequest.key=${pullRequest.key}`,
+      `-Dsonar.pullrequest.branch=${pullRequest.branch}`,
+      `-Dsonar.pullrequest.base=${pullRequest.base}`,
+    );
+  } else {
+    args.push(`-Dsonar.branch.name=${branch}`);
+  }
   if (referenceBranch) {
     args.push(`-Dsonar.newCode.referenceBranch=${referenceBranch}`);
   }

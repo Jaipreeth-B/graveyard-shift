@@ -90,6 +90,28 @@ test('runScan omits referenceBranch and reports failure exit codes', async () =>
   });
 });
 
+test('runScan with pullRequest passes pull-request args instead of the branch name', async () => {
+  await withTempDir(async (cwd) => {
+    let seenArgs;
+    const spawnImpl = async (_cmd, args) => {
+      seenArgs = args;
+      return { exitCode: 1, output: '' };
+    };
+    await runScan({
+      ...baseOpts(cwd, spawnImpl),
+      branch: undefined,
+      pullRequest: { key: 'uWy1M4ME', branch: 'night-shift/fix-uWy1M4ME', base: 'staging' },
+    });
+    assert.deepEqual(seenArgs.slice(7), [
+      '-Dsonar.pullrequest.key=uWy1M4ME',
+      '-Dsonar.pullrequest.branch=night-shift/fix-uWy1M4ME',
+      '-Dsonar.pullrequest.base=staging',
+    ]);
+    assert.ok(!seenArgs.some((a) => a.startsWith('-Dsonar.branch.name')));
+    assert.ok(!seenArgs.some((a) => a.startsWith('-Dsonar.newCode.referenceBranch')));
+  });
+});
+
 test('runScan defaults to the real @sonar/scan bin script', async () => {
   const require = createRequire(import.meta.url);
   const pkg = require('@sonar/scan/package.json');

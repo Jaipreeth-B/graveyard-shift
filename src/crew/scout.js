@@ -11,6 +11,7 @@ export const SONAR_MCP_READ_ONLY_TOOLS = Object.freeze([
 ]);
 
 const ALLOWED = new Set(SONAR_MCP_READ_ONLY_TOOLS);
+const MAX_FALLBACK_REASON = 300;
 
 function redact(text, token) {
   const s = String(text ?? '');
@@ -19,20 +20,29 @@ function redact(text, token) {
 
 /**
  * A Sonar MCP reader that only calls read-only tools. The token never appears in its errors.
- * @param {{url?: string, token?: string, client?: {callTool: Function}}} options
+ * SonarQube Cloud needs the organization, sent as the SONARQUBE_ORG header.
+ * @param {{url?: string, token?: string, organization?: string, client?: {callTool: Function}}} options
  */
-export function createSonarMcpReader({ url, token, client } = {}) {
-  const mcp = client ?? new McpHttpClient({ url, headers: { Authorization: `Bearer ${token}` } });
+export function createSonarMcpReader({ url, token, organization, client } = {}) {
+  const headers = { Authorization: `Bearer ${token}` };
+  if (organization) headers.SONARQUBE_ORG = organization;
+  const mcp = client ?? new McpHttpClient({ url, headers });
   return {
     async callTool(name, args = {}) {
       if (!ALLOWED.has(name)) {
         throw new Error(`Scout may not call ${name}`);
       }
+      let result;
       try {
-        return await mcp.callTool(name, args);
+        result = await mcp.callTool(name, args);
       } catch (err) {
         throw new Error(`Sonar MCP ${name} failed: ${redact(err?.message ?? err, token)}`);
       }
+      if (result?.isError) {
+        const text = (result.content ?? []).map((c) => c?.text).filter(Boolean).join('\n') || 'unknown error';
+        throw new Error(`Sonar MCP ${name} failed: ${redact(text, token)}`);
+      }
+      return result;
     },
   };
 }
@@ -52,7 +62,12 @@ async function issuesFromMcp(mcpReader, config) {
   });
   const text = result?.content?.[0]?.text;
   if (result?.isError) throw new Error(`Sonar MCP error: ${text ?? 'unknown'}`);
-  const data = JSON.parse(text);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(`Sonar MCP result is not JSON: ${String(text ?? '').slice(0, 100)}`);
+  }
   if (!Array.isArray(data?.issues)) throw new Error('Sonar MCP result has no issues array');
   return data.issues.map((i) => ({
     key: i.key,
@@ -67,24 +82,28 @@ async function issuesFromMcp(mcpReader, config) {
 
 /**
  * Picks one issue to fix on the staging branch: Sonar MCP first, Web API as fallback.
- * @returns {Promise<{issue: object|null, source: 'mcp'|'api', candidates: number}>}
+ * When it falls back, `fallbackReason` holds the MCP error (token redacted, at most 300 chars).
+ * @returns {Promise<{issue: object|null, source: 'mcp'|'api', candidates: number, fallbackReason?: string}>}
  */
-export async function scout({ config, mcpReader, sonarClient, exclude = [] }) {
+export async function scout({ config, mcpReader, sonarClient, exclude = [], token }) {
   let raw;
   let source = 'mcp';
+  let fallbackReason;
   try {
     raw = await issuesFromMcp(mcpReader, config);
-  } catch {
+  } catch (err) {
     source = 'api';
+    fallbackReason = redact(err?.message ?? err, token).slice(0, MAX_FALLBACK_REASON);
     raw = await sonarClient.searchIssues({ projectKey: config.targetProjectKey, branch: config.stagingBranch });
   }
+  const extra = fallbackReason === undefined ? {} : { fallbackReason };
   const rules = new Set(config.allowedRules);
   const skip = new Set(exclude);
   const candidates = raw
     .filter((i) => rules.has(i.rule) && (i.status === undefined || i.status === 'OPEN') && !skip.has(i.key))
     .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0)));
-  if (candidates.length === 0) return { issue: null, source, candidates: 0 };
+  if (candidates.length === 0) return { issue: null, source, candidates: 0, ...extra };
   const { key, rule, file, line, message, hash } = candidates[0];
   const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
-  return { issue, source, candidates: candidates.length };
+  return { issue, source, candidates: candidates.length, ...extra };
 }

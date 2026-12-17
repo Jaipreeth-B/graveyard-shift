@@ -131,6 +131,50 @@ test('stageResults marks pass, fail and not run', () => {
   assert.deepEqual(stageResults({ proven: false, failedAt: 'other', evidence: {} }).map((s) => s.result), ['not run', 'not run', 'not run']);
 });
 
+test('a Scout fallback to the Web API is logged with its reason', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    const pick = { issue, source: 'api', candidates: 1, fallbackReason: 'Sonar MCP search_sonar_issues_in_projects failed: Organization is required' };
+    const { deps } = fakeDeps({ pick });
+    let scoutArgs;
+    const scout = async (args) => { scoutArgs = args; return pick; };
+    const out = await runOneFix({ config, deps: { ...deps, scout }, runId: RUN_ID });
+    assert.equal(out.status, 'finished');
+    assert.equal(scoutArgs.token, TOKEN);
+    const state = await readJson(join(runDir, 'state.json'));
+    assert.equal(state.steps.scout_pick.fallbackReason, pick.fallbackReason);
+    const log = await readLines(join(runDir, 'log.jsonl'));
+    const fb = log.find((l) => l.event === 'scout.fallback');
+    assert.equal(fb.message, `Scout used the Web API because: ${pick.fallbackReason}`);
+    assert.equal(fb.role, 'scout');
+    assert.ok(log.indexOf(fb) < log.findIndex((l) => l.event === 'scout.picked'));
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a Scout fallback without a reason is still logged, and MCP picks log no fallback', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    const { deps } = fakeDeps({ pick: { issue: null, source: 'api', candidates: 0 } });
+    await runOneFix({ config, deps, runId: RUN_ID });
+    const log = await readLines(join(runDir, 'log.jsonl'));
+    assert.ok(log.some((l) => l.message === 'Scout used the Web API because: unknown (no reason given)'));
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+  const again = await setup();
+  try {
+    const { deps } = fakeDeps();
+    await runOneFix({ config: again.config, deps, runId: RUN_ID });
+    const log = await readLines(join(again.runDir, 'log.jsonl'));
+    assert.ok(!log.some((l) => l.event === 'scout.fallback'));
+    assert.equal('fallbackReason' in (await readJson(join(again.runDir, 'state.json'))).steps.scout_pick, false);
+  } finally {
+    await rm(again.runsDir, { recursive: true, force: true });
+  }
+});
+
 test('createOneFixWorkflow defines four tool steps in order', async () => {
   const { config, runsDir } = await setup();
   try {
