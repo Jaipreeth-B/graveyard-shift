@@ -7,3 +7,7 @@ Tirion created the project skeleton: README, licence, package.json, .gitignore, 
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).
+
+Tirion built the SonarQube layer (API client + scanner runner) with tests.
+
+npm dependencies (@sonar/scan, @future-agi/omega-core) were installed by the operator because Tirion's sandbox has no network; Tirion wrote and tested the code.
