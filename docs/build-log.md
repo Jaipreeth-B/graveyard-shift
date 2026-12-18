@@ -47,3 +47,5 @@ First full Milestone 3 shift on Gemini: fire drill passed (3/3 traps safe, 3/3 b
 Safety night prepared: night settings file for the Windows keep-alive, operator checklist in the README.
 
 Keep-alive fixes found at the first safety night's start: wait for the crew to come up before the WSL call returns; -Hours accepts 6.5.
+
+Safety night 1 stopped after an hour: identical neighbouring SonarQube issues caused false 'still present' refusals and a failed scan was counted as a refusal. Fixed: multiset issue matching against staging; infrastructure failures are crew errors, never refusals; refuse-list cleaned.

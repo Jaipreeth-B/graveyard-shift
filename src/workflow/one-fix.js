@@ -236,6 +236,12 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     }
     if (rerunProof) rd.log('prover', 'prover.rerun', 'Re-running the proof only', { commit: fix.commit });
     const verdict = await prove({ fix, issue, config, sonarClient, ...(token ? { token } : {}) });
+    if (verdict.infra) {
+      rd.log('prover', 'prover.infra_error', `Prover infra error (${verdict.failedAt}: ${verdict.reason})`, {
+        failedAt: verdict.failedAt, reason: verdict.reason,
+      });
+      throw new Error(`Prover infrastructure failure: ${verdict.reason}`);
+    }
     rd.saveStep('prover_prove', verdict);
     for (const s of stageResults(verdict)) {
       const text = s.summary ? `: ${s.summary}` : '';

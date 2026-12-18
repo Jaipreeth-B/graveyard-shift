@@ -249,26 +249,73 @@ async function runMutation({ fix, config, exec }) {
   return { pass: true, evidence };
 }
 
-const issueId = (i) => `${i.rule}|${i.file}|${i.hash ?? i.message}`;
-
-/** True when no fix-branch issue matches the target issue. */
-export function isIssueGone(target, fixIssues) {
-  return !fixIssues.some((i) => {
-    if (i.rule !== target.rule || i.file !== target.file) return false;
-    if (target.hash) return i.hash === target.hash;
-    return (
-      i.message === target.message &&
-      typeof i.line === 'number' &&
-      typeof target.line === 'number' &&
-      Math.abs(i.line - target.line) <= MESSAGE_LINE_SLACK
-    );
-  });
+export function isInfraReason(reason) {
+  if (!reason || typeof reason !== 'string') return false;
+  return (
+    /scan failed/i.test(reason) ||
+    /analysis (FAILED|CANCELED)/i.test(reason) ||
+    /step crashed/i.test(reason) ||
+    /produced no readable report/i.test(reason) ||
+    /timed out/i.test(reason)
+  );
 }
 
-/** Fix-branch issues whose rule|file|hash is not present on staging. */
-export function findNewIssues(fixIssues, stagingIssues) {
-  const known = new Set(stagingIssues.map(issueId));
-  return fixIssues.filter((i) => !known.has(issueId(i)));
+export function issueKey(i) {
+  if (!i) return '';
+  const base = `${i.rule}|${i.file}|${i.message ?? ''}`;
+  return i.hash ? `${base}|${i.hash}` : base;
+}
+
+/** True when target issue is gone on fix branch compared to staging using multiset matching. */
+export function isIssueGone(target, fixIssues, stagingIssues) {
+  if (!target) return true;
+  if (!fixIssues) return true;
+
+  if (target.hash && fixIssues.some((i) => i.hash === target.hash)) {
+    return false;
+  }
+
+  if (Array.isArray(stagingIssues)) {
+    const k = issueKey(target);
+    const countStaging = stagingIssues.filter((i) => issueKey(i) === k).length;
+    const countFix = fixIssues.filter((i) => issueKey(i) === k).length;
+    return countFix === countStaging - 1;
+  }
+
+  const k = issueKey(target);
+  return !fixIssues.some((i) => issueKey(i) === k);
+}
+
+/** Fix-branch issues whose multiset count exceeds staging count, excluding target key. */
+export function findNewIssues(fixIssues = [], stagingIssues = [], target = null) {
+  const targetKey = target ? issueKey(target) : null;
+  const stagingCounts = new Map();
+  for (const i of stagingIssues) {
+    const k = issueKey(i);
+    stagingCounts.set(k, (stagingCounts.get(k) || 0) + 1);
+  }
+
+  const fixGroups = new Map();
+  for (const i of fixIssues) {
+    const k = issueKey(i);
+    if (targetKey && k === targetKey) continue;
+    if (!fixGroups.has(k)) {
+      fixGroups.set(k, []);
+    }
+    fixGroups.get(k).push(i);
+  }
+
+  const newIssues = [];
+  for (const [k, issues] of fixGroups.entries()) {
+    const countStaging = stagingCounts.get(k) || 0;
+    const countFix = issues.length;
+    const diff = Math.max(0, countFix - countStaging);
+    if (diff > 0) {
+      newIssues.push(...issues.slice(0, diff));
+    }
+  }
+
+  return newIssues;
 }
 
 /** The pull-request key for a fix branch: its suffix after "fix-" (night-shift/fix-uWy1M4ME -> uWy1M4ME). */
@@ -308,8 +355,8 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
   }
   const fixIssues = await sonarClient.searchIssues({ projectKey, branch: fix.branch });
   const stagingIssues = await sonarClient.searchIssues({ projectKey, branch: config.stagingBranch });
-  const issueGone = isIssueGone(issue, fixIssues);
-  const newIssues = findNewIssues(fixIssues, stagingIssues);
+  const issueGone = isIssueGone(issue, fixIssues, stagingIssues);
+  const newIssues = findNewIssues(fixIssues, stagingIssues, issue);
   const branchGate = await sonarClient.qualityGate({ projectKey, branch: fix.branch });
   evidence.branchScan.gate = branchGate.status ?? null;
   Object.assign(evidence, {
@@ -381,14 +428,15 @@ export async function prove({
     }
     evidence[name] = out.evidence;
     if (!out.pass) {
-      return verdict(false, name, redact(out.reason, secret()), evidence, startedAt, now);
+      const infra = isInfraReason(out.reason);
+      return verdict(false, name, redact(out.reason, secret()), evidence, startedAt, now, infra);
     }
   }
   return verdict(true, null, 'tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK', evidence, startedAt, now);
 }
 
-function verdict(proven, failedAt, reason, evidence, startedAt, now) {
-  return { proven, failedAt, reason, evidence, startedAt, finishedAt: now().toISOString() };
+function verdict(proven, failedAt, reason, evidence, startedAt, now, infra = false) {
+  return { proven, failedAt, reason, evidence, startedAt, finishedAt: now().toISOString(), ...(infra ? { infra: true } : {}) };
 }
 
 function receipt(fix, verdict, confirmedOnStaging = false) {
@@ -444,7 +492,7 @@ async function currentTags(sonarClient, issue, branch) {
  * Never throws; a failed or crashed confirmation is recorded with a reason.
  * @returns {Promise<{scanned: boolean, issueClosed: boolean|null, seconds: number, reason?: string}>}
  */
-async function confirmOnStaging({ issue, config, sonarClient, scan, token }) {
+async function confirmOnStaging({ issue, config, sonarClient, scan, token, preLandingIssues }) {
   const started = Date.now();
   let scanned = false;
   let secret = token;
@@ -460,7 +508,7 @@ async function confirmOnStaging({ issue, config, sonarClient, scan, token }) {
     if (!s.ok) return result(null, s.reason);
     scanned = true;
     const stagingIssues = await sonarClient.searchIssues({ projectKey, branch });
-    const closed = isIssueGone(issue, stagingIssues);
+    const closed = isIssueGone(issue, stagingIssues, preLandingIssues);
     return closed ? result(true) : result(false, `issue ${issue.rule} is still open on ${branch}`);
   } catch (err) {
     return result(null, `staging confirmation crashed: ${err?.message ?? err}`);
@@ -500,6 +548,14 @@ export async function land({
   try {
     await run(['checkout', staging]);
     let refusal = v.proven ? null : `${v.failedAt} — ${v.reason}`;
+    if (v.infra) {
+      return {
+        landed: false,
+        stagingCommit: null,
+        skipped: { merge: null, push: null, receipt: true },
+        stagingConfirm: { scanned: false, issueClosed: null, seconds: 0, reason: 'infra error' },
+      };
+    }
     if (v.proven) {
       if (await isAncestor(run, fix.commit, staging)) {
         skipped.merge = true;

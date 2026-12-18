@@ -109,6 +109,29 @@ test('refuse-list: addRefusal writes atomically with an IST time; refusedKeys li
   }
 });
 
+test('bin/refuse-list.js list and forget subcommands', async () => {
+  const { runsDir } = await setup();
+  try {
+    addRefusal(runsDir, 'KEY1', { rule: 'r1', file: 'a.js', line: 10, reason: 'issue S1 is still present', shiftId: 's1', fix: 's1/fix-01' });
+    addRefusal(runsDir, 'KEY2', { rule: 'r2', file: 'b.js', line: 20, reason: 'mutation score 0.50', shiftId: 's1', fix: 's1/fix-02' });
+
+    const listRun = spawnSync(process.execPath, ['bin/refuse-list.js', 'list', '--runs-dir', runsDir], { encoding: 'utf8' });
+    assert.equal(listRun.status, 0);
+    assert.ok(listRun.stdout.includes('KEY1'));
+    assert.ok(listRun.stdout.includes('KEY2'));
+
+    const forgetRun = spawnSync(process.execPath, ['bin/refuse-list.js', 'forget', '--shift', 's1', '--reason-contains', 'is still present', '--runs-dir', runsDir], { encoding: 'utf8' });
+    assert.equal(forgetRun.status, 0);
+    assert.ok(forgetRun.stdout.includes('Removed 1 entries'));
+
+    const listRun2 = spawnSync(process.execPath, ['bin/refuse-list.js', 'list', '--runs-dir', runsDir], { encoding: 'utf8' });
+    assert.ok(!listRun2.stdout.includes('KEY1'));
+    assert.ok(listRun2.stdout.includes('KEY2'));
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('a shift: ledger, refuse-list, exclude list, workspace reset and clock-out when no issues are left', async () => {
   const { runsDir, config, shiftDir } = await setup();
   try {

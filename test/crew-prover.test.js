@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import {
-  enclosingBlock, findNewIssues, isIssueGone, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeMutationReport,
+  enclosingBlock, findNewIssues, isInfraReason, isIssueGone, issueKey, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeMutationReport,
 } from '../src/crew/prover.js';
 
 const TOKEN = 'squ_secret_token_123';
@@ -241,14 +241,68 @@ test('all good is proven', async () => {
   assert.ok(!JSON.stringify(verdict).includes(TOKEN));
 });
 
-test('isIssueGone matches by hash, or rule+file+message within 3 lines', () => {
-  assert.equal(isIssueGone(issue, [{ ...issue, line: 40 }]), false);
-  assert.equal(isIssueGone(issue, [{ ...issue, hash: 'other' }]), true);
-  const noHash = { ...issue, hash: undefined };
-  assert.equal(isIssueGone(noHash, [{ ...noHash, line: 13 }]), false);
-  assert.equal(isIssueGone(noHash, [{ ...noHash, line: 14 }]), true);
-  assert.equal(isIssueGone(noHash, [{ ...noHash, file: 'x.js' }]), true);
-  assert.deepEqual(findNewIssues([issue, { ...issue, hash: 'z' }], [issue]).map((i) => i.hash), ['z']);
+test('multiset issue matching: isIssueGone and findNewIssues', () => {
+  const target = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 143, message: 'Prefer Number.parseInt over parseInt' };
+  const n1 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 146, message: 'Prefer Number.parseInt over parseInt' };
+  const n2 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 147, message: 'Prefer Number.parseInt over parseInt' };
+  const stagingIssues = [target, n1, n2];
+
+  // 1) Three identical-message issues on nearby lines where one is fixed -> gone, no new issues
+  const fixOneFixed = [n1, n2];
+  assert.equal(isIssueGone(target, fixOneFixed, stagingIssues), true);
+  assert.deepEqual(findNewIssues(fixOneFixed, stagingIssues, target), []);
+
+  // 2) None fixed -> not gone
+  const fixNoneFixed = [target, n1, n2];
+  assert.equal(isIssueGone(target, fixNoneFixed, stagingIssues), false);
+
+  // 3) One fixed but a new duplicate added elsewhere in the file -> not gone (count unchanged)
+  const n3 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 200, message: 'Prefer Number.parseInt over parseInt' };
+  const fixOneFixedOneAdded = [n1, n2, n3];
+  assert.equal(isIssueGone(target, fixOneFixedOneAdded, stagingIssues), false);
+
+  // 4) A genuinely new different issue -> new issue detected
+  const newIssue = { rule: 'javascript:S1234', file: 'src/lib/isTaxID.js', line: 50, message: 'New distinct issue' };
+  const fixWithNewIssue = [n1, n2, newIssue];
+  assert.equal(isIssueGone(target, fixWithNewIssue, stagingIssues), true);
+  assert.deepEqual(findNewIssues(fixWithNewIssue, stagingIssues, target), [newIssue]);
+
+  // Target with hash still on fix branch -> not gone
+  const targetWithHash = { ...target, hash: 'h-123' };
+  assert.equal(isIssueGone(targetWithHash, [{ ...n1, hash: 'h-123' }], [{ ...targetWithHash }]), false);
+});
+
+test('isInfraReason identifies infrastructure failures vs genuine refusals', () => {
+  assert.equal(isInfraReason('SonarQube branch scan failed (exit 1)'), true);
+  assert.equal(isInfraReason('SonarQube pull-request scan failed (exit 2)'), true);
+  assert.equal(isInfraReason('SonarQube branch analysis FAILED'), true);
+  assert.equal(isInfraReason('SonarQube pull-request analysis CANCELED'), true);
+  assert.equal(isInfraReason('tests step crashed: Error: out of memory'), true);
+  assert.equal(isInfraReason('Stryker produced no readable report (exit 1)'), true);
+  assert.equal(isInfraReason('timed out after 120 s'), true);
+  assert.equal(isInfraReason('Stryker timed out'), true);
+
+  assert.equal(isInfraReason('mutation score 0.50 below 0.8 (2/4 killed)'), false);
+  assert.equal(isInfraReason('issue javascript:S7773 is still present in src/lib/isTaxID.js'), false);
+  assert.equal(isInfraReason('fix introduced 1 new issue(s)'), false);
+  assert.equal(isInfraReason('quality gate ERROR: 1 condition failed'), false);
+  assert.equal(isInfraReason('tests failed (exit 1)'), false);
+});
+
+test('land skips SonarQube comments/tags and landing on infra errors', async () => {
+  const { dir, config } = await setup();
+  const sonarClient = {
+    calls: [],
+    async addComment() { this.calls.push(['addComment']); },
+    async setTags() { this.calls.push(['setTags']); },
+    async deleteBranch() { this.calls.push(['deleteBranch']); },
+  };
+  const git = async () => '';
+  const infraVerdict = { proven: false, failedAt: 'sonar', reason: 'SonarQube branch scan failed (exit 1)', evidence: {}, infra: true };
+  const res = await land({ verdict: infraVerdict, fix, issue, config, sonarClient, git });
+  assert.equal(res.landed, false);
+  assert.equal(sonarClient.calls.filter((c) => c[0] === 'addComment' || c[0] === 'setTags').length, 0);
+  await rm(dir, { recursive: true, force: true });
 });
 
 test('summarizeMutationReport parses a sample mutation.json', () => {
