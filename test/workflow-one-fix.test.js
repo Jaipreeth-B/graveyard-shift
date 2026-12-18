@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { interactionToTraceEvent, istIso, makeRunId, openRunDir } from '../src/run/run-dir.js';
-import { createOneFixWorkflow, runOneFix, stageResults, STEP_IDS } from '../src/workflow/one-fix.js';
+import {
+  createOneFixWorkflow, describeWorkflowFailure, isIndeterminateRefusal, runOneFix, stageResults, STEP_IDS,
+} from '../src/workflow/one-fix.js';
 
 const TOKEN = 'squ_workflow_secret_42';
 const RUN_ID = '2026-12-18T0130-one-fix';
@@ -181,6 +183,9 @@ test('createOneFixWorkflow defines four tool steps in order', async () => {
     const { workflow, tools } = createOneFixWorkflow({ config });
     for (const id of STEP_IDS) assert.ok(tools.get(id), id);
     assert.equal(tools.get('scout_pick').annotations?.idempotent, true);
+    assert.equal(tools.get('surgeon_fix').annotations?.idempotent, true);
+    assert.equal(tools.get('prover_prove').annotations?.idempotent, true);
+    assert.equal(tools.get('prover_land').annotations?.idempotent, undefined);
     const nodeIds = workflow.nodes.map((n) => n.id);
     assert.deepEqual(nodeIds.filter((id) => STEP_IDS.includes(id)), STEP_IDS);
   } finally {
@@ -369,12 +374,130 @@ test('a crashed step leaves a checkpoint and the next run resumes without repeat
     assert.equal(first.calls.filter((c) => c === 'scout').length, 1);
     assert.equal(first.calls.filter((c) => c === 'land').length, 1);
     assert.ok(existsSync(join(runDir, 'done.json')));
+    const log2 = await readLines(join(runDir, 'log.jsonl'));
+    const rerun = log2.filter((l) => l.event === 'prover.rerun');
+    assert.equal(rerun.length, 1);
+    assert.equal(rerun[0].message, 'Re-running the proof only');
+    assert.ok(log1.every((l) => l.event !== 'prover.rerun'));
     for (const f of ['state.json', 'log.jsonl', 'checkpoint.json']) {
       assert.ok(!(await readFile(join(runDir, f), 'utf8')).includes(TOKEN), f);
     }
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
+});
+
+test('a reused Surgeon fix is logged, still handed to the Prover, and Tirion is not called', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    const { deps, calls } = fakeDeps({ fix: { ...fixResult, reused: true, tirion: null } });
+    const out = await runOneFix({ config, deps, runId: RUN_ID });
+    assert.equal(out.status, 'finished');
+    assert.deepEqual(calls, ['scout', 'surgeon', 'prove', 'land']);
+    const log = await readLines(join(runDir, 'log.jsonl'));
+    const reused = log.find((l) => l.event === 'surgeon.reused');
+    assert.equal(reused.message, 'Fix already done (abc1234), not calling Tirion again');
+    assert.ok(!log.some((l) => l.event === 'surgeon.fixed'));
+    const sent = (await readJson(join(runDir, 'trace.json'))).filter((e) => e.kind === 'agent.message.sent');
+    assert.equal(sent[0].data.message.intent, 'handoff');
+    assert.deepEqual([sent[0].data.message.from.id, sent[0].data.message.to.id], ['surgeon', 'prover']);
+    assert.equal(sent[0].data.message.content.commit, 'abc1234');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+// Runs one-fix with a land that "dies" mid-landing, then leaves the run folder as a kill -9 would: the checkpoint and
+// Omega's journal as they were while land ran (journal: prover_land "started", no outcome). A plain throw is not
+// enough: Omega records it as a failed outcome and a resume runs the step again at a new superstep.
+async function crashInsideLand({ config, runDir, deps }) {
+  const journalDir = process.env.OMEGA_TOOL_JOURNAL_DIR;
+  const snapshot = {};
+  const crashing = {
+    ...deps,
+    async land() {
+      for (const f of ['checkpoint.json', join('journal', 'tool-journal-runtime.json')]) {
+        snapshot[f] = await readFile(join(runDir, f), 'utf8');
+      }
+      throw new Error('killed mid-landing');
+    },
+  };
+  const out = await runOneFix({ config, deps: crashing, runId: RUN_ID });
+  assert.equal(join(runDir, 'journal'), journalDir);
+  for (const [f, text] of Object.entries(snapshot)) await writeFile(join(runDir, f), text);
+  const last = JSON.parse(snapshot[join('journal', 'tool-journal-runtime.json')].trim().split('\n').at(-1));
+  assert.deepEqual([last.input.name, last.status], ['prover_land', 'started']);
+  return out;
+}
+
+test('runOneFix reconciles prover_land when Omega refuses to repeat it', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    // Run 1 is killed inside land: Omega's journal holds prover_land as started, so the effect is indeterminate.
+    const out1 = await crashInsideLand({ config, runDir, deps: fakeDeps().deps });
+    assert.equal(out1.status, 'failed');
+    let state = await readJson(join(runDir, 'state.json'));
+    assert.ok(state.steps.prover_prove);
+    assert.equal(state.steps.prover_land, undefined);
+
+    // Run 2: Omega refuses prover_land; the crew lands check-first itself.
+    const second = fakeDeps({
+      landing: { landed: true, stagingCommit: 'abc1234', skipped: { merge: true, push: true, receipt: false } },
+    });
+    const out2 = await runOneFix({ config, deps: second.deps, runId: RUN_ID });
+    assert.equal(out2.status, 'finished');
+    assert.equal(out2.resumed, true);
+    assert.deepEqual(second.calls, ['land']);
+    state = await readJson(join(runDir, 'state.json'));
+    assert.equal(state.steps.prover_land.reconciled, true);
+    assert.equal(state.steps.prover_land.outcome, 'proven');
+    assert.equal((await readJson(join(runDir, 'done.json'))).outcome, 'proven');
+    const log = await readLines(join(runDir, 'log.jsonl'));
+    const rec = log.filter((l) => l.event === 'land.reconciled');
+    assert.equal(rec.length, 1);
+    assert.equal(rec[0].message,
+      'Omega refused to repeat prover_land after the crash (effect unknown); crew checked git and SonarQube: merge already done, push already done, receipt written now');
+    assert.ok(log.some((l) => l.message === 'Landed on staging abc1234'));
+    const last = (await readJson(join(runDir, 'trace.json'))).filter((e) => e.kind === 'agent.message.sent').at(-1).data.message;
+    assert.equal(last.intent, 'response');
+    assert.deepEqual([last.from.id, last.to.id], ['prover', 'scout']);
+    assert.equal(last.content.outcome, 'proven');
+
+    const third = fakeDeps();
+    assert.equal((await runOneFix({ config, deps: third.deps, runId: RUN_ID })).status, 'already-finished');
+    assert.deepEqual(third.calls, []);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a failed reconcile is logged and the run stays resumable', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    const { deps } = fakeDeps();
+    await crashInsideLand({ config, runDir, deps });
+    const out = await runOneFix({ config, deps: { ...deps, async land() { throw new Error('git unreachable'); } }, runId: RUN_ID });
+    assert.equal(out.status, 'failed');
+    assert.ok(!existsSync(join(runDir, 'done.json')));
+    const log = await readLines(join(runDir, 'log.jsonl'));
+    assert.ok(log.some((l) => l.event === 'land.reconcile_failed' && /git unreachable/.test(l.message)));
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('isIndeterminateRefusal and describeWorkflowFailure read a failed workflow run', () => {
+  const msg = 'Durable tool step tool-node-1 is started; its external effect is indeterminate, so Omega will not execute it again.';
+  const out = { status: 'failed', output: { error: msg }, steps: [{ nodeId: 'prover_land', status: 'failed', error: msg }] };
+  assert.equal(isIndeterminateRefusal(out, 'prover_land'), true);
+  assert.equal(isIndeterminateRefusal(out), true);
+  assert.equal(isIndeterminateRefusal(out, 'surgeon_fix'), false);
+  assert.equal(isIndeterminateRefusal({ status: 'failed', output: { error: msg } }), true);
+  assert.equal(isIndeterminateRefusal({ status: 'failed', steps: [{ nodeId: 'prover_land', status: 'failed', error: 'boom' }] }, 'prover_land'), false);
+  assert.equal(isIndeterminateRefusal({ status: 'succeeded' }), false);
+  assert.equal(isIndeterminateRefusal(undefined), false);
+  assert.equal(describeWorkflowFailure({ status: 'failed', statusReason: 'aborted' }), 'aborted');
+  assert.equal(describeWorkflowFailure({ status: 'failed' }), null);
 });
 
 test('surgeon trace events are kept even when the surgeon throws', async () => {

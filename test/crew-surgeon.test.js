@@ -94,7 +94,7 @@ test('surgeon refuses a change touching two files and removes the branch', async
   }
 });
 
-test('surgeon refuses no change, too many lines, a failed run and a dirty tree', async () => {
+test('surgeon refuses no change, too many lines and a failed run', async () => {
   const { dir, git, config } = await makeRepo();
   try {
     const file = join(dir, 'src/a.js');
@@ -114,10 +114,108 @@ test('surgeon refuses no change, too many lines, a failed run and a dirty tree',
     assert.match(out.reason, /Tirion failed to run: spawn setpriv ENOENT/);
     assert.equal(git(['branch', '--list', 'night-shift/fix-*']).trim(), '');
     assert.equal(git(['status', '--porcelain']), '');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
-    await writeFile(file, 'dirty\n');
-    out = await surgeon({ issue, config, git, runner: fakeRunner(async () => assert.fail('must not run')), sandbox });
-    assert.deepEqual(out, { ok: false, reason: 'working tree is not clean' });
+const fixA = (dir) => async () => {
+  const file = join(dir, 'src/a.js');
+  const text = await readFile(file, 'utf8');
+  await writeFile(file, text.replace('parseInt(x)', 'Number.parseInt(x)'));
+};
+
+test('surgeon reuses a fix a killed run already committed, without calling Tirion', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const first = await surgeon({ issue, config, git, runner: fakeRunner(fixA(dir)), sandbox });
+    assert.equal(first.ok, true, first.reason);
+    // The crew died before saving its state; the tree is dirty from whatever ran next.
+    await writeFile(join(dir, 'src/b.js'), 'dirty\n');
+    const runner = fakeRunner(async () => assert.fail('must not call Tirion'));
+    const out = await surgeon({ issue, config, git, runner, sandbox });
+    assert.deepEqual(out, {
+      ok: true, reused: true, branch: first.branch, commit: first.commit, file: 'src/a.js',
+      changedRange: [3, 3], linesChanged: 2, tirion: null,
+    });
+    assert.equal(runner.inputs.length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('surgeon does not reuse a fix branch that is not exactly one Surgeon commit on staging', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const branch = 'night-shift/fix-23456789';
+    const cases = [
+      // A commit without the Surgeon marker.
+      async () => { await fixA(dir)(); git(['commit', '-qam', 'manual fix']); },
+      // Two commits ahead.
+      async () => { await fixA(dir)(); git(['commit', '-qam', 'a (Graveyard Shift, written by Tirion)']); await writeFile(join(dir, 'src/a.js'), 'z\n'); git(['commit', '-qam', 'b (Graveyard Shift, written by Tirion)']); },
+      // Another file changed.
+      async () => { await writeFile(join(dir, 'src/b.js'), 'x\n'); git(['commit', '-qam', 'b (Graveyard Shift, written by Tirion)']); },
+      // Too many lines.
+      async () => { await writeFile(join(dir, 'src/a.js'), 'x\n'.repeat(30)); git(['commit', '-qam', 'a (Graveyard Shift, written by Tirion)']); },
+    ];
+    for (const make of cases) {
+      git(['checkout', '-q', '-B', branch, 'night-shift/staging']);
+      await make();
+      const runner = fakeRunner(fixA(dir));
+      const out = await surgeon({ issue, config, git, runner, sandbox });
+      assert.equal(runner.inputs.length, 1);
+      assert.equal(out.ok, true, out.reason);
+      assert.equal(out.reused, undefined);
+      assert.equal(git(['rev-list', '--count', `night-shift/staging..${branch}`]).trim(), '1');
+      git(['checkout', '-q', 'night-shift/staging']);
+    }
+    // Staging moved on past the fix branch's base.
+    git(['checkout', '-q', '-B', branch, 'night-shift/staging']);
+    await fixA(dir)();
+    git(['commit', '-qam', 'a (Graveyard Shift, written by Tirion)']);
+    git(['checkout', '-q', 'night-shift/staging']);
+    await writeFile(join(dir, 'src/c.js'), 'c\n');
+    git(['add', '.']);
+    git(['commit', '-qm', 'staging moved']);
+    const runner = fakeRunner(fixA(dir));
+    assert.equal((await surgeon({ issue, config, git, runner, sandbox })).reused, undefined);
+    assert.equal(runner.inputs.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('surgeon resets a dirty tree, a half-done merge and a stale branch, then calls Tirion once', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    // A stale fix branch with an uncommitted Tirion edit and an untracked file: the run was killed mid-Tirion.
+    git(['checkout', '-q', '-b', 'night-shift/fix-23456789']);
+    await writeFile(join(dir, 'src/a.js'), 'half-written\n');
+    await writeFile(join(dir, 'src/leftover.js'), 'x\n');
+    const runner = fakeRunner(fixA(dir));
+    const out = await surgeon({ issue, config, git, runner, sandbox });
+    assert.equal(out.ok, true, out.reason);
+    assert.equal(out.reused, undefined);
+    assert.equal(runner.inputs.length, 1);
+    assert.deepEqual(out.changedRange, [3, 3]);
+    assert.equal(git(['status', '--porcelain']), '');
+    assert.equal(git(['log', '-1', '--format=%s', 'night-shift/staging']).trim(), 'init');
+
+    // A merge left in progress on staging (conflict) is aborted first.
+    git(['checkout', '-q', 'night-shift/staging']);
+    git(['branch', '-D', 'night-shift/fix-23456789']);
+    git(['checkout', '-q', '-b', 'other']);
+    await writeFile(join(dir, 'src/b.js'), 'other\n');
+    git(['commit', '-qam', 'other']);
+    git(['checkout', '-q', 'night-shift/staging']);
+    await writeFile(join(dir, 'src/b.js'), 'staging\n');
+    git(['commit', '-qam', 'staging']);
+    assert.throws(() => execFileSync('git', ['merge', 'other'], { cwd: dir, stdio: 'ignore' }));
+    const again = fakeRunner(fixA(dir));
+    const out2 = await surgeon({ issue, config, git, runner: again, sandbox });
+    assert.equal(out2.ok, true, out2.reason);
+    assert.equal(again.inputs.length, 1);
+    assert.throws(() => git(['rev-parse', '-q', '--verify', 'MERGE_HEAD']));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

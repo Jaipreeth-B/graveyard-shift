@@ -327,10 +327,38 @@ async function ignoreNotFound(fn) {
   }
 }
 
+export const FIXED_TAG = 'graveyard-shift-fixed';
+export const REFUSED_TAG = 'graveyard-shift-refused';
+
+async function isAncestor(run, commit, ref) {
+  try {
+    await run(['merge-base', '--is-ancestor', commit, ref]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The issue's current tags from SonarQube, or null when they cannot be read (then the receipt is written). */
+async function currentTags(sonarClient, issue, branch) {
+  if (typeof sonarClient.getIssue !== 'function') return null;
+  try {
+    const found = await sonarClient.getIssue(issue.key, branch);
+    return found ? found.tags ?? [] : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Lands a proven fix (ff-only merge into staging, optional push, receipt back into SonarQube),
  * or records the refusal. Always deletes the fix branch locally and in SonarQube.
+ * Check-first, so it is safe to run again after a crash: the merge is skipped when the fix commit is already in
+ * staging, the push when origin/<staging> already has it, and the receipt when the issue already has its tag.
+ * `skipped` says which parts were already done (null = not applicable).
  * `git(args)` may be sync or async and must throw on failure; it defaults to `exec('git', ...)`.
+ * @returns {Promise<{landed: boolean, stagingCommit: string|null,
+ *   skipped: {merge: boolean|null, push: boolean|null, receipt: boolean}}>}
  */
 export async function land({ verdict: v, fix, issue, config, sonarClient, git, exec = spawnExec, token }) {
   const cwd = config.targetDir;
@@ -344,28 +372,38 @@ export async function land({ verdict: v, fix, issue, config, sonarClient, git, e
   const staging = config.stagingBranch;
   let landed = false;
   let stagingCommit = null;
+  const skipped = { merge: null, push: null, receipt: false };
   try {
     await run(['checkout', staging]);
     let refusal = v.proven ? null : `${v.failedAt} — ${v.reason}`;
     if (v.proven) {
-      try {
-        await run(['merge', '--ff-only', fix.branch]);
+      if (await isAncestor(run, fix.commit, staging)) {
+        skipped.merge = true;
         landed = true;
-      } catch (err) {
-        refusal = `merge — fast-forward merge failed: ${err?.message ?? err}`;
+      } else {
+        skipped.merge = false;
+        try {
+          await run(['merge', '--ff-only', fix.branch]);
+          landed = true;
+        } catch (err) {
+          refusal = `merge — fast-forward merge failed: ${err?.message ?? err}`;
+        }
       }
     }
     if (landed && config.pushStaging) {
-      await run(['push', 'origin', staging]);
+      skipped.push = await isAncestor(run, fix.commit, `origin/${staging}`);
+      if (!skipped.push) await run(['push', 'origin', staging]);
     }
     stagingCommit = String(await run(['rev-parse', 'HEAD'])).trim();
 
-    if (landed) {
-      await sonarClient.addComment(issue.key, redact(receipt(fix, v), token));
-      await sonarClient.setTags(issue.key, withTag(issue.tags, 'graveyard-shift-fixed'));
+    const tag = landed ? FIXED_TAG : REFUSED_TAG;
+    const tags = await currentTags(sonarClient, issue, staging);
+    if (tags?.includes(tag)) {
+      skipped.receipt = true;
     } else {
-      await sonarClient.addComment(issue.key, redact(`Graveyard Shift refused to merge a fix: ${refusal}`, token));
-      await sonarClient.setTags(issue.key, withTag(issue.tags, 'graveyard-shift-refused'));
+      const text = landed ? receipt(fix, v) : `Graveyard Shift refused to merge a fix: ${refusal}`;
+      await sonarClient.addComment(issue.key, redact(text, token));
+      await sonarClient.setTags(issue.key, withTag(tags ?? issue.tags, tag));
     }
   } catch (err) {
     throw new Error(redact(err?.message ?? err, token));
@@ -375,7 +413,7 @@ export async function land({ verdict: v, fix, issue, config, sonarClient, git, e
       sonarClient.deleteBranch({ projectKey: config.targetProjectKey, branch: fix.branch }),
     );
   }
-  return { landed, stagingCommit };
+  return { landed, stagingCommit, skipped };
 }
 
 function withTag(tags, tag) {

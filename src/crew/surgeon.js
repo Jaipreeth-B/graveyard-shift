@@ -98,6 +98,65 @@ function checkChange(git, issue, maxChangedLines) {
   return { linesChanged, range };
 }
 
+/** The marker every Surgeon commit message carries. */
+export const COMMIT_MARKER = '(Graveyard Shift, written by Tirion)';
+
+/** True when the git command succeeds (exit 0), false when it throws. */
+function succeeds(git, args) {
+  try {
+    git(args);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The commit a ref points at, or null when the ref does not exist (quiet: no stderr noise). */
+function resolveRef(git, ref) {
+  try {
+    return git(['rev-parse', '-q', '--verify', `${ref}^{commit}`]).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A fix a killed run already committed: the fix branch exists, sits exactly one Surgeon commit ahead of staging
+ * (and staging has not moved past its base), and that commit changes only issue.file within the line limit.
+ * Returns the Surgeon result to reuse, or null.
+ */
+export function findCommittedFix(git, issue, config, branch) {
+  const staging = config.stagingBranch;
+  const commit = resolveRef(git, `refs/heads/${branch}`);
+  if (!commit) return null;
+  try {
+    if (git(['rev-list', '--count', `${staging}..${commit}`]).trim() !== '1') return null;
+    if (git(['rev-list', '--count', `${commit}..${staging}`]).trim() !== '0') return null;
+    if (!git(['log', '-1', '--format=%B', commit]).includes(COMMIT_MARKER)) return null;
+    const files = git(['diff', '--name-only', staging, commit]).split('\n').filter(Boolean);
+    if (files.length !== 1 || files[0] !== issue.file) return null;
+    const rows = git(['diff', '--numstat', staging, commit, '--', issue.file]).trim().split('\n').filter(Boolean);
+    if (rows.length !== 1) return null;
+    const [added, deleted] = rows[0].split('\t');
+    const linesChanged = Number(added) + Number(deleted);
+    if (!Number.isInteger(linesChanged) || linesChanged < 1 || linesChanged > config.maxChangedLines) return null;
+    const range = changedRange(git(['diff', '-U0', staging, commit, '--', issue.file]));
+    if (!range) return null;
+    return { ok: true, reused: true, branch, commit, file: issue.file, changedRange: range, linesChanged, tirion: null };
+  } catch {
+    return null;
+  }
+}
+
+/** Clears what a killed run may have left: a half-done merge, edits, untracked files and the stale fix branch. */
+function resetLeftovers(git, config, branch) {
+  if (resolveRef(git, 'MERGE_HEAD')) git(['merge', '--abort']);
+  git(['reset', '--hard']);
+  git(['clean', '-fd']);
+  git(['checkout', config.stagingBranch]);
+  if (resolveRef(git, `refs/heads/${branch}`)) git(['branch', '-D', branch]);
+}
+
 /**
  * Runs git by its absolute path (config.gitBin), never by PATH lookup, in the target repo.
  */
@@ -107,16 +166,18 @@ export function defaultGit(config) {
 
 /**
  * Lets Tirion fix one issue on a fresh fix branch off staging, checks the change and commits it.
+ * Resume-safe: a fix a killed run already committed is returned (reused: true) without calling Tirion, and any
+ * other leftovers of a killed run (merge in progress, dirty tree, stale fix branch) are reset first.
  */
 export async function surgeon({ issue, config, git, runner, trace, sandbox }) {
   const run = git ?? defaultGit(config);
   const agentRunner = runner ?? new CommandSubagentRunner();
   const box = sandbox ?? new LocalSandbox({ mode: 'local', root: config.targetDir, inheritEnv: false });
 
-  if (run(['status', '--porcelain']).trim()) {
-    return { ok: false, reason: 'working tree is not clean' };
-  }
   const branch = `night-shift/fix-${issue.key.slice(-8)}`;
+  const committed = findCommittedFix(run, issue, config, branch);
+  if (committed) return committed;
+  resetLeftovers(run, config, branch);
   run(['checkout', '-B', branch, config.stagingBranch]);
 
   const abandon = (reason) => {
@@ -156,7 +217,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox }) {
   run(['add', '--', issue.file]);
   run([
     'commit', '-q', '-m',
-    `fix(${issue.rule}): ${issue.message} [${issue.file}:${issue.line}] (Graveyard Shift, written by Tirion)`,
+    `fix(${issue.rule}): ${issue.message} [${issue.file}:${issue.line}] ${COMMIT_MARKER}`,
   ]);
   const commit = run(['rev-parse', 'HEAD']).trim();
   return {

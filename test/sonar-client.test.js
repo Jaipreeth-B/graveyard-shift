@@ -63,6 +63,26 @@ test('searchIssues stops after 20 pages', async () => {
   assert.equal(out.length, 20);
 });
 
+test('getIssue reads one issue on the branch, then without a branch', async () => {
+  const found = { key: 'K1', status: 'CLOSED', resolution: 'FIXED', tags: ['graveyard-shift-fixed'] };
+  let { c, calls } = client([{ body: { issues: [found] } }]);
+  assert.deepEqual(await c.getIssue('K1', 'night-shift/staging'), found);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url.pathname, '/api/issues/search');
+  assert.equal(calls[0].url.searchParams.get('issues'), 'K1');
+  assert.equal(calls[0].url.searchParams.get('branch'), 'night-shift/staging');
+  assert.equal(calls[0].url.searchParams.get('resolved'), null);
+
+  ({ c, calls } = client([{ body: { issues: [] } }, { body: { issues: [{ key: 'K1', status: 'OPEN' }] } }]));
+  assert.deepEqual(await c.getIssue('K1', 'b'), { key: 'K1', status: 'OPEN', resolution: undefined, tags: [] });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url.searchParams.get('branch'), null);
+
+  ({ c, calls } = client([{ body: {} }]));
+  assert.equal(await c.getIssue('K9'), null);
+  assert.equal(calls.length, 1);
+});
+
 test('addComment and setTags POST form bodies', async () => {
   const { c, calls } = client([{ body: {} }, { body: {} }, { body: '' }]);
   await c.addComment('K1', 'hello & bye');

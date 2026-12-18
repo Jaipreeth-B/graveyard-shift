@@ -31,6 +31,42 @@ export const ACTORS = Object.freeze({
 
 const STAGES = ['tests', 'mutation', 'sonar'];
 
+// Omega's refusal to run a journaled (started or failed) non-idempotent tool step again, matched as Omega's own
+// runs.js matches it (INDETERMINATE_JOURNAL_STEP). On a workflow run it is the failed step's `error` and `output.error`.
+const INDETERMINATE_REFUSAL =
+  /^Durable tool step .+ is [a-z_]+; its external effect is indeterminate, so Omega will not execute it again\.$/s;
+
+/** The error text of a failed workflow run: the failed step's error, else output.error, else statusReason. */
+export function describeWorkflowFailure(out, stepId) {
+  const steps = Array.isArray(out?.steps) ? out.steps : [];
+  const step = steps.findLast((s) => s?.status === 'failed' && (stepId === undefined || s.nodeId === stepId));
+  if (typeof step?.error === 'string') return step.error;
+  if (stepId !== undefined && step === undefined) return null;
+  const error = out?.output?.error;
+  if (typeof error === 'string') return error;
+  return out?.statusReason ?? null;
+}
+
+/**
+ * True when a workflow run failed because Omega refused to execute a tool step again after a crash
+ * (its journal holds a started/failed record, so the external effect is indeterminate).
+ * With stepId, only a refusal of that step counts.
+ */
+export function isIndeterminateRefusal(out, stepId) {
+  if (!out || out.status === 'succeeded') return false;
+  const text = describeWorkflowFailure(out, stepId);
+  return typeof text === 'string' && INDETERMINATE_REFUSAL.test(text);
+}
+
+function landingSummary(skipped, config) {
+  const s = skipped ?? {};
+  const merge = s.merge === null || s.merge === undefined ? 'no merge needed' : `merge ${s.merge ? 'already done' : 'done now'}`;
+  let push = `push ${s.push ? 'already done' : 'done now'}`;
+  if (s.push === null || s.push === undefined) push = config.pushStaging ? 'no push needed' : 'push off';
+  const receipt = s.receipt ? 'receipt already written' : 'receipt written now';
+  return `${merge}, ${push}, ${receipt}`;
+}
+
 function stageSummary(name, evidence) {
   if (!evidence) return '';
   if (name === 'tests') return `${evidence.passing ?? '?'} passing in ${evidence.seconds ?? '?'}s`;
@@ -58,9 +94,10 @@ export function stageResults(verdict) {
  * Each tool keeps its result in runs/<runId>/state.json and returns it on a repeat call.
  * @param {{config: ReturnType<import('../config.js').loadConfig>, deps?: {scout?: Function,
  *   surgeon?: Function, prove?: Function, land?: Function, sonarClient?: object, mcpReader?: object,
- *   token?: string, now?: () => Date, onLog?: (entry: object) => void}}} options
+ *   token?: string, now?: () => Date, onLog?: (entry: object) => void}, rerunProof?: boolean}} options
+ *   rerunProof: this is a resumed run that had a fix but no proof yet, so prover_prove logs "prover.rerun".
  */
-export function createOneFixWorkflow({ config, deps = {} }) {
+export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) {
   const {
     scout = realScout,
     surgeon = realSurgeon,
@@ -168,7 +205,11 @@ export function createOneFixWorkflow({ config, deps = {} }) {
     }
     const result = { ...fix, taskId: task.id };
     rd.saveStep('surgeon_fix', result);
-    if (fix.ok) {
+    if (fix.ok && fix.reused) {
+      rd.log('surgeon', 'surgeon.reused', `Fix already done (${fix.commit}), not calling Tirion again`, {
+        branch: fix.branch, commit: fix.commit,
+      });
+    } else if (fix.ok) {
       const t = fix.tirion ?? {};
       rd.log('surgeon', 'surgeon.fixed', `Surgeon committed ${fix.commit} on ${fix.branch} (${fix.linesChanged} lines, Tirion ${t.status ?? '?'}, ${t.seconds ?? '?'}s)`, {
         branch: fix.branch, commit: fix.commit, tirion: fix.tirion ?? null,
@@ -191,6 +232,7 @@ export function createOneFixWorkflow({ config, deps = {} }) {
       rd.log('prover', 'prover.skipped', `Prover skipped: ${skipped.reason}`);
       return skipped;
     }
+    if (rerunProof) rd.log('prover', 'prover.rerun', 'Re-running the proof only', { commit: fix.commit });
     const verdict = await prove({ fix, issue, config, sonarClient, ...(token ? { token } : {}) });
     rd.saveStep('prover_prove', verdict);
     for (const s of stageResults(verdict)) {
@@ -209,6 +251,11 @@ export function createOneFixWorkflow({ config, deps = {} }) {
     const rd = runDir(runId);
     const state = rd.readState();
     if (state.steps.prover_land) return state.steps.prover_land;
+    return landAndRecord(rd, state);
+  }
+
+  /** Lands (check-first) and records prover_land; `reconciled` marks a landing finished outside Omega after a crash. */
+  async function landAndRecord(rd, state, { reconciled = false } = {}) {
     const issue = state.steps.scout_pick?.issue;
     const fix = state.steps.surgeon_fix;
     const verdict = state.steps.prover_prove;
@@ -230,8 +277,13 @@ export function createOneFixWorkflow({ config, deps = {} }) {
       content: { outcome, reason, failedAt, stagingCommit: landing.stagingCommit ?? null },
       contentSummary: landing.landed ? `Proven and landed: ${reason}` : `Refused at ${failedAt}: ${reason}`,
     });
-    const result = { ...landing, outcome, failedAt, reason };
+    const result = { ...landing, outcome, failedAt, reason, ...(reconciled ? { reconciled: true } : {}) };
     rd.saveStep('prover_land', result);
+    if (reconciled) {
+      rd.log('crew', 'land.reconciled',
+        `Omega refused to repeat prover_land after the crash (effect unknown); crew checked git and SonarQube: ${landingSummary(landing.skipped, config)}`,
+        { skipped: landing.skipped ?? null, landed: landing.landed });
+    }
     if (landing.landed) {
       rd.log('prover', 'land.landed', `Landed on staging ${landing.stagingCommit}`, { stagingCommit: landing.stagingCommit });
     } else {
@@ -252,8 +304,8 @@ export function createOneFixWorkflow({ config, deps = {} }) {
   const tools = new ToolRegistry();
   const defs = [
     ['scout_pick', 'scout', 'Scout picks one open SonarQube issue to fix.', scoutPick, true],
-    ['surgeon_fix', 'surgeon', 'Surgeon has Tirion fix the picked issue on a fix branch.', surgeonFix, false],
-    ['prover_prove', 'prover', 'Prover runs tests, mutation testing and SonarQube on the fix.', proverProve, false],
+    ['surgeon_fix', 'surgeon', 'Surgeon has Tirion fix the picked issue on a fix branch.', surgeonFix, true],
+    ['prover_prove', 'prover', 'Prover runs tests, mutation testing and SonarQube on the fix.', proverProve, true],
     ['prover_land', 'prover', 'Prover lands a proven fix on staging or records the refusal.', proverLand, false],
   ];
   for (const [name, role, description, fn, idempotent] of defs) {
@@ -276,7 +328,15 @@ export function createOneFixWorkflow({ config, deps = {} }) {
     ],
   }).workflow;
 
-  return { workflow, tools };
+  /** Finishes prover_land outside Omega after Omega refused to repeat it; check-first, so nothing is done twice. */
+  async function reconcileLand({ runId }) {
+    const rd = runDir(runId);
+    const state = rd.readState();
+    if (state.steps.prover_land) return state.steps.prover_land;
+    return landAndRecord(rd, state, { reconciled: true });
+  }
+
+  return { workflow, tools, reconcileLand };
 }
 
 /**
@@ -294,7 +354,9 @@ export async function runOneFix({ config, deps = {}, runId }) {
   }
   mkdirSync(rd.paths.dir, { recursive: true });
   const saved = rd.readCheckpoint();
-  const { workflow, tools } = createOneFixWorkflow({ config, deps });
+  const before = rd.readState().steps;
+  const rerunProof = Boolean(saved?.checkpoint && before.surgeon_fix && !before.prover_prove);
+  const { workflow, tools, reconcileLand } = createOneFixWorkflow({ config, deps, rerunProof });
   const runtime = new OmegaRuntime({ tools, providers: new ProviderRegistry() });
   const onEvent = (event) => {
     if (event.kind === 'workflow.checkpointed' && event.checkpoint) {
@@ -315,7 +377,16 @@ export async function runOneFix({ config, deps = {}, runId }) {
     out = await runner.run(workflow, input);
   }
 
-  const state = rd.readState();
+  let state = rd.readState();
+  if (out.status !== 'succeeded' && state.steps.prover_prove && !state.steps.prover_land &&
+      isIndeterminateRefusal(out, 'prover_land')) {
+    try {
+      await reconcileLand({ runId });
+    } catch (err) {
+      rd.log('crew', 'land.reconcile_failed', `Could not finish prover_land after the crash: ${err?.message ?? err}`);
+    }
+    state = rd.readState();
+  }
   const finished = out.status === 'succeeded' || Boolean(state.steps.prover_land);
   if (!finished) {
     const reason = out.statusReason ?? out.status;

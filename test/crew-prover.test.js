@@ -308,11 +308,16 @@ test('redact and spawnExec', async () => {
 
 // ---- land() ----
 
-function fakeGit({ failOn } = {}) {
+// `contains` lists the refs (e.g. 'night-shift/staging', 'origin/night-shift/staging') that already hold the fix commit.
+function fakeGit({ failOn, contains = [] } = {}) {
   const calls = [];
   const git = (args) => {
     calls.push(args.join(' '));
     if (failOn && args.join(' ').startsWith(failOn.prefix)) throw new Error(failOn.message);
+    if (args[0] === 'merge-base') {
+      if (!contains.includes(args[3])) throw new Error('git merge-base failed (exit 1)');
+      return '';
+    }
     return args[0] === 'rev-parse' ? 'def5678\n' : '';
   };
   return { git, calls };
@@ -332,10 +337,12 @@ test('land merges ff-only, pushes, and writes the receipt and tag when proven', 
   const g = fakeGit();
   const sonarClient = fakeSonar();
   const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git, token: TOKEN });
-  assert.deepEqual(out, { landed: true, stagingCommit: 'def5678' });
+  assert.deepEqual(out, { landed: true, stagingCommit: 'def5678', skipped: { merge: false, push: false, receipt: false } });
   assert.deepEqual(g.calls, [
     `checkout ${config.stagingBranch}`,
+    `merge-base --is-ancestor ${fix.commit} ${config.stagingBranch}`,
     `merge --ff-only ${fix.branch}`,
+    `merge-base --is-ancestor ${fix.commit} origin/${config.stagingBranch}`,
     `push origin ${config.stagingBranch}`,
     'rev-parse HEAD',
     `branch -D ${fix.branch}`,
@@ -367,7 +374,7 @@ test('land writes the refusal comment when not proven, and ignores not-found cle
   sonarClient.deleteBranch = async () => { throw new Error('SonarQube POST /api/project_branches/delete failed: HTTP 404: x'); };
   const verdict = { proven: false, failedAt: 'mutation', reason: 'no mutants on the changed lines', evidence: {} };
   const out = await land({ verdict, fix, issue: { ...issue, tags: undefined }, config, sonarClient, git: g.git });
-  assert.deepEqual(out, { landed: false, stagingCommit: 'def5678' });
+  assert.deepEqual(out, { landed: false, stagingCommit: 'def5678', skipped: { merge: null, push: null, receipt: false } });
   assert.ok(!g.calls.some((c) => c.startsWith('merge') || c.startsWith('push')));
   assert.deepEqual(sonarClient.calls.find((c) => c[0] === 'addComment'), [
     'addComment', issue.key, 'Graveyard Shift refused to merge a fix: mutation — no mutants on the changed lines',
@@ -390,6 +397,56 @@ test('land refuses when the ff-only merge fails, and redacts errors', async () =
   );
 });
 
+test('land after a crash skips the merge, push and receipt that were already done', async () => {
+  const config = loadConfig({ HOME: '/home/x' });
+  const staging = config.stagingBranch;
+  const g = fakeGit({ contains: [staging, `origin/${staging}`] });
+  const sonarClient = fakeSonar();
+  sonarClient.getIssue = async (key, branch) => {
+    sonarClient.calls.push(['getIssue', key, branch]);
+    return { key, status: 'CLOSED', tags: ['convention', 'graveyard-shift-fixed'] };
+  };
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git });
+  assert.deepEqual(out, { landed: true, stagingCommit: 'def5678', skipped: { merge: true, push: true, receipt: true } });
+  assert.ok(!g.calls.some((c) => c.startsWith('merge --ff-only') || c.startsWith('push')));
+  assert.deepEqual(sonarClient.calls.find((c) => c[0] === 'getIssue'), ['getIssue', issue.key, staging]);
+  assert.ok(!sonarClient.calls.some((c) => c[0] === 'addComment' || c[0] === 'setTags'));
+  assert.ok(g.calls.includes(`branch -D ${fix.branch}`));
+});
+
+test('land after a crash does only the parts still missing', async () => {
+  const config = loadConfig({ HOME: '/home/x' });
+  const staging = config.stagingBranch;
+  const g = fakeGit({ contains: [staging] });
+  const sonarClient = fakeSonar();
+  sonarClient.getIssue = async (key) => ({ key, status: 'OPEN', tags: ['convention', 'new-tag'] });
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git });
+  assert.deepEqual(out.skipped, { merge: true, push: false, receipt: false });
+  assert.ok(!g.calls.some((c) => c.startsWith('merge --ff-only')));
+  assert.ok(g.calls.includes(`push origin ${staging}`));
+  assert.match(sonarClient.calls.find((c) => c[0] === 'addComment')[2], /^Graveyard Shift receipt:/);
+  assert.deepEqual(sonarClient.calls.find((c) => c[0] === 'setTags'), ['setTags', issue.key, ['convention', 'new-tag', 'graveyard-shift-fixed']]);
+
+  // A refusal already tagged is not written twice; an unreadable issue falls back to writing the receipt.
+  const verdict = { proven: false, failedAt: 'tests', reason: 'tests failed (exit 1)', evidence: {} };
+  const refusedSonar = fakeSonar();
+  refusedSonar.getIssue = async (key) => ({ key, status: 'OPEN', tags: ['graveyard-shift-refused'] });
+  const refused = await land({ verdict, fix, issue, config, sonarClient: refusedSonar, git: fakeGit().git });
+  assert.equal(refused.skipped.receipt, true);
+  assert.ok(!refusedSonar.calls.some((c) => c[0] === 'addComment'));
+
+  const brokenSonar = fakeSonar();
+  brokenSonar.getIssue = async () => { throw new Error('HTTP 502'); };
+  const written = await land({ verdict, fix, issue, config, sonarClient: brokenSonar, git: fakeGit().git });
+  assert.equal(written.skipped.receipt, false);
+  assert.ok(brokenSonar.calls.some((c) => c[0] === 'addComment'));
+
+  const missingSonar = fakeSonar();
+  missingSonar.getIssue = async () => null;
+  await land({ verdict, fix, issue, config, sonarClient: missingSonar, git: fakeGit().git });
+  assert.deepEqual(missingSonar.calls.find((c) => c[0] === 'setTags'), ['setTags', issue.key, ['convention', 'graveyard-shift-refused']]);
+});
+
 test('land defaults git to exec and throws on git failure', async () => {
   const config = loadConfig({ HOME: '/home/x' });
   const calls = [];
@@ -401,6 +458,6 @@ test('land defaults git to exec and throws on git failure', async () => {
   };
   const verdict = { proven: false, failedAt: 'tests', reason: 'tests failed (exit 1)', evidence: {} };
   const out = await land({ verdict, fix, issue, config, sonarClient: fakeSonar(), exec });
-  assert.deepEqual(out, { landed: false, stagingCommit: 'aaa' });
+  assert.deepEqual(out, { landed: false, stagingCommit: 'aaa', skipped: { merge: null, push: null, receipt: false } });
   assert.equal(calls[0], `git checkout ${config.stagingBranch}`);
 });

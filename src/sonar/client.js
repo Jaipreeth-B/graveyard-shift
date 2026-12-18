@@ -85,6 +85,22 @@ export function createSonarClient({ host, token, fetchImpl = fetch }) {
       return out;
     },
 
+    /**
+     * One issue (any status, resolved or not) with its tags, or null. Looks on `branch` first, then without a branch.
+     * @returns {Promise<{key: string, status: string, resolution?: string, tags: string[]}|null>}
+     */
+    async getIssue(issueKey, branch) {
+      const attempts = branch ? [{ issues: issueKey, branch }, { issues: issueKey }] : [{ issues: issueKey }];
+      for (const params of attempts) {
+        const data = await request('GET', '/api/issues/search', params);
+        const found = (data.issues ?? []).find((i) => i.key === issueKey);
+        if (found) {
+          return { key: found.key, status: found.status, resolution: found.resolution, tags: found.tags ?? [] };
+        }
+      }
+      return null;
+    },
+
     async addComment(issueKey, text) {
       return request('POST', '/api/issues/add_comment', { issue: issueKey, text });
     },
