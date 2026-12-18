@@ -286,7 +286,7 @@ test('tirionProfile wraps Tirion in setpriv --pdeathsig KILL', () => {
   assert.equal(p.command, 'setpriv');
   assert.deepEqual(p.args, [
     '--pdeathsig', 'KILL', '--', '/home/x/.local/bin/tirion', '--cd', '/repo', '--in-process',
-    '--build-base-model', 'claude-opus-5-5', '--access', 'workspace', '--max-model-requests', '15',
+    '--build-base-model', 'claude-opus-5-5', '--access', 'workspace', '--max-model-requests', '25',
     '--format', 'result-json', '--quiet', '--prompt', '-',
   ]);
   assert.deepEqual(p.env, { TIRION_BUILD_PROVIDER_PROFILE: 'claude_code' });

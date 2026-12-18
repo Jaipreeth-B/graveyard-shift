@@ -27,7 +27,7 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.gitBin, '/usr/bin/git');
   assert.equal(c.tirionModel, 'claude-opus-5-5');
   assert.equal(c.tirionProviderProfile, 'claude_code');
-  assert.equal(c.tirionMaxRequests, 15);
+  assert.equal(c.tirionMaxRequests, 25);
   assert.equal(c.tirionTimeoutMs, 300000);
   assert.equal(c.maxChangedLines, 20);
   assert.deepEqual(c.targetTestCommand, [

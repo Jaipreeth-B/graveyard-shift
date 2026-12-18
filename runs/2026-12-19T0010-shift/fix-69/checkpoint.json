@@ -1,0 +1,680 @@
+{
+  "workflowRunId": "workflow_run_0deebd10-8ace-4fea-a68b-cf6bd5fd5ef0",
+  "checkpoint": {
+    "id": "workflow_checkpoint_f38e4a6f-e94e-461d-8044-0271b83af5ed",
+    "phase": "finished",
+    "superstep": 5,
+    "createdAt": "2026-12-18T21:43:42.217Z",
+    "completedNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "scheduledNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "matchedEdgeIds": [
+      "input-scout-pick",
+      "scout-pick-surgeon-fix",
+      "surgeon-fix-prover-prove",
+      "prover-prove-prover-land",
+      "prover-land-final"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "runId": "fix-69"
+      },
+      "nodes": {
+        "input": {
+          "runId": "fix-69"
+        },
+        "scout_pick": {
+          "id": "tool_call_8e0dccc2-768c-4e3f-8979-ea72da320e8a",
+          "name": "scout_pick",
+          "ok": true,
+          "content": {
+            "issue": {
+              "key": "AaKFN1BW_8w_uWy1M4Lq",
+              "rule": "javascript:S7773",
+              "file": "src/lib/util/algorithms.js",
+              "line": 39,
+              "message": "Prefer `Number.parseInt` over `parseInt`."
+            },
+            "source": "mcp",
+            "candidates": 3
+          },
+          "metadata": {
+            "durationMs": 591,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "surgeon_fix": {
+          "id": "tool_call_31885eec-f94f-43fd-bd93-5e6d63c999f4",
+          "name": "surgeon_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "night-shift/fix-uWy1M4Lq",
+            "commit": "1b33d853de1fb4b64dfb6cf747be5f36d51eea39",
+            "file": "src/lib/util/algorithms.js",
+            "changedRange": [
+              39,
+              39
+            ],
+            "linesChanged": 2,
+            "tirion": {
+              "status": "completed",
+              "usd": 0.045381,
+              "seconds": 34.443,
+              "provider": "google",
+              "providerRole": "main",
+              "model": "gemini-3.5-flash"
+            },
+            "taskId": "task_8ae97f79-5879-41ca-9a5d-c292ce34d046"
+          },
+          "metadata": {
+            "durationMs": 34553,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_prove": {
+          "id": "tool_call_6ecaa87d-8947-4789-a13a-452e59f791a5",
+          "name": "prover_prove",
+          "ok": true,
+          "content": {
+            "proven": false,
+            "failedAt": "sonar",
+            "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js",
+            "evidence": {
+              "tests": {
+                "exitCode": 0,
+                "seconds": 3.8,
+                "passing": 323
+              },
+              "mutation": {
+                "mutate": "src/lib/util/algorithms.js:26-44",
+                "scope": "function",
+                "killed": 29,
+                "survived": 2,
+                "noCoverage": 0,
+                "total": 31,
+                "score": 0.9354838709677419,
+                "seconds": 9.3,
+                "survivors": [
+                  {
+                    "file": "src/lib/util/algorithms.js",
+                    "line": 32,
+                    "replacement": "true"
+                  },
+                  {
+                    "file": "src/lib/util/algorithms.js",
+                    "line": 32,
+                    "replacement": "product >= 9"
+                  }
+                ]
+              },
+              "sonar": {
+                "branchScan": {
+                  "seconds": 37.4,
+                  "ceTaskId": "AaKLHC8_shJW-WC6uq3I",
+                  "gate": "NONE"
+                },
+                "pullRequestScan": null,
+                "issueGone": false,
+                "newIssueCount": 0,
+                "newIssues": []
+              }
+            },
+            "startedAt": "2026-12-18T21:42:44.827Z",
+            "finishedAt": "2026-12-18T21:43:38.160Z"
+          },
+          "metadata": {
+            "durationMs": 53351,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_land": {
+          "id": "tool_call_f95a1b5f-b038-45ad-951d-3b9c4e198f62",
+          "name": "prover_land",
+          "ok": true,
+          "content": {
+            "landed": false,
+            "stagingCommit": "e622b979e3a0e87ba13fb62a68f1d65dbd7c5093",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "sonar",
+            "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js"
+          },
+          "metadata": {
+            "durationMs": 4019
+          }
+        },
+        "final": {
+          "landed": false,
+          "stagingCommit": "e622b979e3a0e87ba13fb62a68f1d65dbd7c5093",
+          "skipped": {
+            "merge": null,
+            "push": null,
+            "receipt": false
+          },
+          "stagingConfirm": {
+            "scanned": false,
+            "issueClosed": null,
+            "seconds": 0,
+            "reason": "not landed"
+          },
+          "outcome": "refused",
+          "failedAt": "sonar",
+          "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "input",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-18T21:42:09.618Z",
+          "endedAt": "2026-12-18T21:42:09.618Z",
+          "input": {
+            "runId": "fix-69"
+          },
+          "output": {
+            "runId": "fix-69"
+          }
+        },
+        {
+          "nodeId": "scout_pick",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-18T21:42:09.650Z",
+          "endedAt": "2026-12-18T21:42:10.248Z",
+          "input": {
+            "runId": "fix-69"
+          },
+          "output": {
+            "id": "tool_call_8e0dccc2-768c-4e3f-8979-ea72da320e8a",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1BW_8w_uWy1M4Lq",
+                "rule": "javascript:S7773",
+                "file": "src/lib/util/algorithms.js",
+                "line": 39,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 3
+            },
+            "metadata": {
+              "durationMs": 591,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_8e0dccc2-768c-4e3f-8979-ea72da320e8a",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1BW_8w_uWy1M4Lq",
+                "rule": "javascript:S7773",
+                "file": "src/lib/util/algorithms.js",
+                "line": 39,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 3
+            },
+            "metadata": {
+              "durationMs": 591,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "surgeon_fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-18T21:42:10.262Z",
+          "endedAt": "2026-12-18T21:42:44.821Z",
+          "input": {
+            "id": "tool_call_8e0dccc2-768c-4e3f-8979-ea72da320e8a",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1BW_8w_uWy1M4Lq",
+                "rule": "javascript:S7773",
+                "file": "src/lib/util/algorithms.js",
+                "line": 39,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 3
+            },
+            "metadata": {
+              "durationMs": 591,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_31885eec-f94f-43fd-bd93-5e6d63c999f4",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4Lq",
+              "commit": "1b33d853de1fb4b64dfb6cf747be5f36d51eea39",
+              "file": "src/lib/util/algorithms.js",
+              "changedRange": [
+                39,
+                39
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.045381,
+                "seconds": 34.443,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_8ae97f79-5879-41ca-9a5d-c292ce34d046"
+            },
+            "metadata": {
+              "durationMs": 34553,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_31885eec-f94f-43fd-bd93-5e6d63c999f4",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4Lq",
+              "commit": "1b33d853de1fb4b64dfb6cf747be5f36d51eea39",
+              "file": "src/lib/util/algorithms.js",
+              "changedRange": [
+                39,
+                39
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.045381,
+                "seconds": 34.443,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_8ae97f79-5879-41ca-9a5d-c292ce34d046"
+            },
+            "metadata": {
+              "durationMs": 34553,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_prove",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-18T21:42:44.825Z",
+          "endedAt": "2026-12-18T21:43:38.181Z",
+          "input": {
+            "id": "tool_call_31885eec-f94f-43fd-bd93-5e6d63c999f4",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4Lq",
+              "commit": "1b33d853de1fb4b64dfb6cf747be5f36d51eea39",
+              "file": "src/lib/util/algorithms.js",
+              "changedRange": [
+                39,
+                39
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.045381,
+                "seconds": 34.443,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_8ae97f79-5879-41ca-9a5d-c292ce34d046"
+            },
+            "metadata": {
+              "durationMs": 34553,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_6ecaa87d-8947-4789-a13a-452e59f791a5",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "sonar",
+              "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 3.8,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/util/algorithms.js:26-44",
+                  "scope": "function",
+                  "killed": 29,
+                  "survived": 2,
+                  "noCoverage": 0,
+                  "total": 31,
+                  "score": 0.9354838709677419,
+                  "seconds": 9.3,
+                  "survivors": [
+                    {
+                      "file": "src/lib/util/algorithms.js",
+                      "line": 32,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/lib/util/algorithms.js",
+                      "line": 32,
+                      "replacement": "product >= 9"
+                    }
+                  ]
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 37.4,
+                    "ceTaskId": "AaKLHC8_shJW-WC6uq3I",
+                    "gate": "NONE"
+                  },
+                  "pullRequestScan": null,
+                  "issueGone": false,
+                  "newIssueCount": 0,
+                  "newIssues": []
+                }
+              },
+              "startedAt": "2026-12-18T21:42:44.827Z",
+              "finishedAt": "2026-12-18T21:43:38.160Z"
+            },
+            "metadata": {
+              "durationMs": 53351,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_6ecaa87d-8947-4789-a13a-452e59f791a5",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "sonar",
+              "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 3.8,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/util/algorithms.js:26-44",
+                  "scope": "function",
+                  "killed": 29,
+                  "survived": 2,
+                  "noCoverage": 0,
+                  "total": 31,
+                  "score": 0.9354838709677419,
+                  "seconds": 9.3,
+                  "survivors": [
+                    {
+                      "file": "src/lib/util/algorithms.js",
+                      "line": 32,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/lib/util/algorithms.js",
+                      "line": 32,
+                      "replacement": "product >= 9"
+                    }
+                  ]
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 37.4,
+                    "ceTaskId": "AaKLHC8_shJW-WC6uq3I",
+                    "gate": "NONE"
+                  },
+                  "pullRequestScan": null,
+                  "issueGone": false,
+                  "newIssueCount": 0,
+                  "newIssues": []
+                }
+              },
+              "startedAt": "2026-12-18T21:42:44.827Z",
+              "finishedAt": "2026-12-18T21:43:38.160Z"
+            },
+            "metadata": {
+              "durationMs": 53351,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_land",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-18T21:43:38.185Z",
+          "endedAt": "2026-12-18T21:43:42.211Z",
+          "input": {
+            "id": "tool_call_6ecaa87d-8947-4789-a13a-452e59f791a5",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "sonar",
+              "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 3.8,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/util/algorithms.js:26-44",
+                  "scope": "function",
+                  "killed": 29,
+                  "survived": 2,
+                  "noCoverage": 0,
+                  "total": 31,
+                  "score": 0.9354838709677419,
+                  "seconds": 9.3,
+                  "survivors": [
+                    {
+                      "file": "src/lib/util/algorithms.js",
+                      "line": 32,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/lib/util/algorithms.js",
+                      "line": 32,
+                      "replacement": "product >= 9"
+                    }
+                  ]
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 37.4,
+                    "ceTaskId": "AaKLHC8_shJW-WC6uq3I",
+                    "gate": "NONE"
+                  },
+                  "pullRequestScan": null,
+                  "issueGone": false,
+                  "newIssueCount": 0,
+                  "newIssues": []
+                }
+              },
+              "startedAt": "2026-12-18T21:42:44.827Z",
+              "finishedAt": "2026-12-18T21:43:38.160Z"
+            },
+            "metadata": {
+              "durationMs": 53351,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_f95a1b5f-b038-45ad-951d-3b9c4e198f62",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "e622b979e3a0e87ba13fb62a68f1d65dbd7c5093",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "sonar",
+              "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js"
+            },
+            "metadata": {
+              "durationMs": 4019
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_f95a1b5f-b038-45ad-951d-3b9c4e198f62",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "e622b979e3a0e87ba13fb62a68f1d65dbd7c5093",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "sonar",
+              "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js"
+            },
+            "metadata": {
+              "durationMs": 4019
+            }
+          }
+        },
+        {
+          "nodeId": "final",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-18T21:43:42.214Z",
+          "endedAt": "2026-12-18T21:43:42.214Z",
+          "input": {
+            "landed": false,
+            "stagingCommit": "e622b979e3a0e87ba13fb62a68f1d65dbd7c5093",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "sonar",
+            "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js"
+          },
+          "output": {
+            "landed": false,
+            "stagingCommit": "e622b979e3a0e87ba13fb62a68f1d65dbd7c5093",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "sonar",
+            "reason": "issue javascript:S7773 is still present in src/lib/util/algorithms.js"
+          }
+        }
+      ],
+      "toolJournalRunId": "workflow_lineage_708c1e12-ca3c-441e-a1ab-71152f93a8c2"
+    },
+    "graphFingerprint": "a346aad0a34dc7b93082d8b8b48d73822826f07fcddfe82b70ec00edfe7b2808"
+  }
+}

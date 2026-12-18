@@ -549,3 +549,22 @@ test('surgeon trace events are kept even when the surgeon throws', async () => {
     await rm(runsDir, { recursive: true, force: true });
   }
 });
+
+test('surgeon_fix throws on infra failure so step is not recorded and retry calls Tirion again', async () => {
+  const { config, runsDir } = await setup();
+  try {
+    const rd = openRunDir({ runsDir, runId: RUN_ID });
+    rd.saveStep('scout_pick', { issue, source: 'mcp', candidates: 1 });
+    const infraRes = { ok: false, reason: 'step_limit', infra: true, tirion: { status: 'incomplete', usd: 0.05 } };
+    const { deps } = fakeDeps({ surgeonImpl: () => infraRes });
+    const { tools } = createOneFixWorkflow({ config, deps });
+    await assert.rejects(tools.get('surgeon_fix').execute({ runId: RUN_ID }, {}), (err) => {
+      assert.equal(err.infra, true);
+      assert.match(err.message, /step_limit/);
+      return true;
+    });
+    assert.equal(rd.readState().steps.surgeon_fix, undefined);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});

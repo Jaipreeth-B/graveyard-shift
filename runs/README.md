@@ -10,4 +10,5 @@ This folder holds the logs of real overnight runs, written by the shift runner. 
 - `2026-12-18T2126-shift`: first safety night, stopped by the operator after 1 hour (drill passed; 8 proven; false refusals from two crew bugs, fixed in the next commit).
 - `2026-12-18T2240-shift`: safety night 2, stopped by the operator after 1 hour: false 'still present' refusals because MCP issues carry no hash; fixed in the next commit.
 - `2026-12-18T2344-shift`: safety night 3: the fire drill caught a safety hole in the crew's own issue matching (bad fix B3 was proven) and refused the night before touching real code. Fixed in the next commit.
+- `2026-12-19T0010-shift`: safety night 4: full drill passed, 52 fixes proven and landed, 16 refused, 3h06 of work until no issues were left on validator.js.
 - `refuse-list.json`: the issue refused in that shift (fix-01's weak mutation score), so later shifts skip it.

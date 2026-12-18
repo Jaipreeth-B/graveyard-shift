@@ -186,6 +186,13 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       if (sink.events.length) rd.appendTrace(sink.events);
     }
 
+    if (!fix.ok && fix.infra) {
+      rd.log('surgeon', 'surgeon.failed', `Surgeon gave up: ${fix.reason}`, { tirion: fix.tirion ?? null });
+      const err = new Error(fix.reason || 'Surgeon infrastructure failure');
+      err.infra = true;
+      throw err;
+    }
+
     if (fix.ok) {
       sendMessage(rd, {
         from: ACTORS.surgeon,

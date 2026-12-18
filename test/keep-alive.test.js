@@ -144,6 +144,7 @@ if [ -n "$SHIFT_ID" ] && [ -n "$RUNS_DIR" ]; then
 fi
 printf "%s" "$TIRION_BUILD_PROVIDER_PROFILE" > "${tmp}/val_TIRION_BUILD_PROVIDER_PROFILE"
 printf "%s" "$TIRION_MODEL" > "${tmp}/val_TIRION_MODEL"
+printf "%s" "$TIRION_MAX_REQUESTS" > "${tmp}/val_TIRION_MAX_REQUESTS"
 printf "%s" "$MAX_SHIFT_USD" > "${tmp}/val_MAX_SHIFT_USD"
 printf "%s" "$TZ" > "${tmp}/val_TZ"
 printf "%s" "$DISALLOWED_KEY" > "${tmp}/val_DISALLOWED_KEY"
@@ -163,6 +164,7 @@ sleep 2
 
 TIRION_BUILD_PROVIDER_PROFILE=google
 TIRION_MODEL=gemini=3.5=flash
+TIRION_MAX_REQUESTS=25
 MAX_SHIFT_USD=$(touch ${commandExecCheckFile})
 TZ="Asia/Kolkata"
 DISALLOWED_KEY=secret123
@@ -202,6 +204,7 @@ SECRET_TOKEN=abc
 
     assert.equal(readVal('TIRION_BUILD_PROVIDER_PROFILE'), 'google');
     assert.equal(readVal('TIRION_MODEL'), 'gemini=3.5=flash');
+    assert.equal(readVal('TIRION_MAX_REQUESTS'), '25');
     assert.equal(readVal('MAX_SHIFT_USD'), `$(touch ${commandExecCheckFile})`);
     assert.equal(readVal('TZ'), 'Asia/Kolkata');
     assert.equal(readVal('DISALLOWED_KEY'), '');

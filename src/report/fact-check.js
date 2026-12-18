@@ -42,6 +42,8 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
   const states = readFixStates(shiftDir);
   const tried = states.filter((s) => s.steps?.scout_pick?.issue);
   const proven = tried.filter((s) => s.steps?.prover_land?.outcome === 'proven');
+  const crewErrorFixes = tried.filter((s) => s.steps?.surgeon_fix?.infra || s.steps?.prover_land?.outcome === 'crew_error' || s.steps?.prover_land?.outcome === 'crew error');
+  const refused = tried.filter((s) => !proven.includes(s) && !crewErrorFixes.includes(s));
   const events = readShiftEvents(shiftDir);
   let killsWaiting = 0;
   let sawSupervisorRestart = false;
@@ -89,7 +91,8 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
   return {
     tried: tried.length,
     proven: proven.length,
-    refused: tried.length - proven.length,
+    refused: refused.length,
+    crewErrorFixes: crewErrorFixes.length,
     restarts,
     plannedKills,
     unplannedCrashes,

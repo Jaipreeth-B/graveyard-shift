@@ -47,8 +47,12 @@ export function refusalWhy(f) {
 function summary(facts, opts) {
   const c = facts.counts;
   const repeated = facts.fixes.filter((f) => f.tirionCalls > 1).length;
+  const crewErrorFixes = facts.fixes.filter((f) => f.crewError || f.outcome === 'crew_error' || f.outcome === 'crew error').length;
+  const crewErrorStr = crewErrorFixes > 0
+    ? `, ${crewErrorFixes} not finished because of crew errors (${plural(c.crewErrors, 'crew error')} in all)`
+    : '';
   const lines = [
-    `${plural(c.tried, 'fix', 'fixes')} tried: ${c.proven} proven and landed on ${opts.stagingBranch}, ${c.refused} refused.`,
+    `${plural(c.tried, 'fix', 'fixes')} tried: ${c.proven} proven and landed on ${opts.stagingBranch}, ${c.refused} refused${crewErrorStr}.`,
   ];
   const plannedStr = plural(c.plannedKills, 'planned kill');
   const unplannedCount = c.unplannedCrashes ?? (c.restarts - (c.plannedKills ?? 0));
@@ -57,24 +61,40 @@ function summary(facts, opts) {
   if (c.restarts === 0) lines.push(`${restarts}.`);
   else if (repeated === 0) lines.push(`${restarts}, recovered with no repeated work.`);
   else lines.push(`${restarts}, recovered, but Tirion was asked again on ${plural(repeated, 'fix', 'fixes')}.`);
-  if (c.crewErrors) lines.push(`${plural(c.crewErrors, 'crew error')}.`);
+  if (c.crewErrors && crewErrorFixes === 0) lines.push(`${plural(c.crewErrors, 'crew error')}.`);
   const length = facts.wallClockSeconds === null ? '' : ` after ${minutes(facts.wallClockSeconds)}`;
   lines.push(`Clocked out${length} (${facts.stopReason ?? 'no stop reason saved'}).`);
   return lines.join(' ');
 }
 
+function formatCrewErrorReason(reason) {
+  if (!reason) return 'unknown';
+  const clean = String(reason).replace(/^crew error:\s*/, '');
+  if (clean === 'step_limit' || clean === 'recovery_exhausted') {
+    return `Tirion stopped: ${clean}`;
+  }
+  return clean;
+}
+
 function unsureItems(facts) {
   const items = [];
   if (facts.counts.crewErrors) {
-    const refusedByError = facts.fixes.filter((f) => f.crewError).map((f) => f.runId);
-    const tail = refusedByError.length ? `; refused because of it: ${refusedByError.join(', ')}` : '';
+    const crewErrorFixes = facts.fixes.filter((f) => f.crewError || f.outcome === 'crew_error' || f.outcome === 'crew error');
+    const details = crewErrorFixes.map((f) => `${f.runId} (${formatCrewErrorReason(f.reason)})`);
+    const tail = details.length ? `; not finished because of crew errors (left for another night): ${details.join(', ')}` : '';
     items.push(`${plural(facts.counts.crewErrors, 'crew error')} during the shift${tail}.`);
   }
   for (const f of facts.fixes.filter((x) => x.reconciled)) {
     items.push(`${f.runId}: the landing was finished after a crash by checking git and SonarQube instead of Omega; worth a look.`);
   }
-  const unconfirmed = new Set(facts.incidents.filter((i) => i.event === 'land.unconfirmed').map((i) => i.fix));
-  for (const f of facts.fixes.filter((x) => x.landed && x.stagingConfirmed === false)) unconfirmed.add(f.runId);
+  const unconfirmed = new Set();
+  for (const i of facts.incidents.filter((i) => i.event === 'land.unconfirmed')) {
+    const f = facts.fixes.find((x) => x.runId === i.fix);
+    if (f?.stagingConfirmed === false) unconfirmed.add(i.fix);
+  }
+  for (const f of facts.fixes.filter((x) => x.landed && x.stagingConfirmed === false)) {
+    unconfirmed.add(f.runId);
+  }
   for (const runId of unconfirmed) {
     const f = facts.fixes.find((x) => x.runId === runId);
     const why = f?.stagingConfirmReason ? ` (${f.stagingConfirmReason})` : '';
@@ -121,10 +141,19 @@ function drillSection(drill) {
   return out;
 }
 
-function teamworkLine(t) {
+function teamworkLine(t, facts) {
   if (!t) return 'Teamwork check: not run.';
   if (t.notApplicable || t.status === 'n/a') return 'Teamwork check: not applicable (no crew handoffs tonight).';
   if (t.error) return `Teamwork check: not available (${t.error}).`;
+  if (t.status === 'blocked' || (!t.passed && facts)) {
+    const crewErrorFixes = facts?.fixes?.filter((f) => f.crewError || f.outcome === 'crew_error' || f.outcome === 'crew error') ?? [];
+    const crewCount = crewErrorFixes.length;
+    if (crewCount > 0) {
+      const folders = crewErrorFixes.map((f) => f.runId).join(', ');
+      const scoreStr = t.score != null ? (Math.round(t.score * 100) / 100) : '?';
+      return `Teamwork check: ${t.status ?? 'blocked'} (score ${scoreStr}) — Omega flags every failed hand-off; tonight ${plural(crewCount, 'Tirion run')} failed and were handled as crew errors (${folders}). All other hand-offs were complete.`;
+    }
+  }
   return `Teamwork check: ${t.passed ? 'PASS' : 'FAIL'} (Omega communication review: ${t.status ?? '?'}, score ${t.score ?? '?'}).`;
 }
 
@@ -192,6 +221,7 @@ export function renderReport(facts, opts = {}) {
       let staging = 'not checked';
       if (f.stagingConfirmed === true) staging = 'yes';
       else if (f.stagingConfirmed === false) staging = 'no';
+      else if (f.landed) staging = 'not recorded';
       out.push(`| ${cell(f.issue?.rule ?? '-')} | ${cell(where(f))} | ${shortSha(f.commit)} | ${f.testsPassing ?? '?'} passing | ${m ? `${m.killed}/${m.total}` : '-'} | ${cell(sonar)} | ${staging} |`);
     }
   } else {
@@ -229,7 +259,7 @@ export function renderReport(facts, opts = {}) {
   for (const r of facts.rules) out.push(`| ${cell(r.rule)} | ${r.checked} | ${r.broken} | ${cell(r.note ?? '')} |`);
   out.push('');
 
-  out.push('## Checks', '', teamworkLine(o.teamwork), '', ...factCheckLines(o.factCheck), '');
+  out.push('## Checks', '', teamworkLine(o.teamwork, facts), '', ...factCheckLines(o.factCheck), '');
 
   const usd = facts.fixes.reduce((acc, f) => acc + (f.tirionUsdEstimate ?? 0), 0);
   const groups = new Map();

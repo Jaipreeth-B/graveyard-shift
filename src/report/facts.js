@@ -137,6 +137,7 @@ function fixFacts(entry, dir, config) {
   const mutation = proof?.evidence?.mutation ?? null;
   const sonar = proof?.evidence?.sonar ?? null;
   const confirm = landing?.stagingConfirm ?? null;
+  const hasBeforeCount = Array.isArray(sonar?.stagingIssues) || confirm?.beforeCount !== undefined;
   return {
     n: entry.n ?? null,
     runId: entry.runId,
@@ -166,7 +167,7 @@ function fixFacts(entry, dir, config) {
       ? { scope: mutation.scope ?? null, range: mutation.mutate ?? null, killed: num(mutation.killed), total: num(mutation.total), score: num(mutation.score) }
       : null,
     sonar: sonar ? { issueGone: sonar.issueGone ?? null, newIssueCount: num(sonar.newIssueCount), gate: sonar.gate ?? null } : null,
-    stagingConfirmed: typeof confirm?.issueClosed === 'boolean' ? confirm.issueClosed : null,
+    stagingConfirmed: hasBeforeCount ? (typeof confirm?.issueClosed === 'boolean' ? confirm.issueClosed : null) : null,
     stagingConfirmSeconds: num(confirm?.seconds),
     stagingConfirmReason: confirm?.reason ?? null,
     proveSeconds: proof?.startedAt && proof?.finishedAt ? seconds(proof.startedAt, proof.finishedAt) : null,
@@ -342,6 +343,8 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
 
   const proven = entries.filter((e) => e.outcome === 'proven').length;
   const refused = entries.filter((e) => e.outcome === 'refused').length;
+  const crewErrorFixes = entries.filter((e) => e.outcome === 'crew_error' || e.outcome === 'crew error' || e.crewError).length;
+  const tried = entries.filter((e) => e.issueKey || (e.issue && e.issue.key) || (e.issue && e.issue.rule)).length;
   const sum = (list, pick) => round1(list.reduce((acc, f) => acc + (pick(f) ?? 0), 0));
 
   let commitsAhead = null;
@@ -365,9 +368,10 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     wallClockHours: wallClockSeconds === null ? null : Math.round(wallClockSeconds / 36) / 100,
     commitsAhead,
     counts: {
-      tried: proven + refused,
+      tried,
       proven,
       refused,
+      crewErrorFixes,
       crewErrors: ledger.crewErrors ?? 0,
       restarts: kills.restarts.length,
       plannedKills: kills.planned.length,

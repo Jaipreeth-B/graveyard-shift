@@ -29,6 +29,7 @@ test('collectFacts on fixture copy of runs/2026-12-18T0909-shift', async () => {
       tried: 3,
       proven: 2,
       refused: 1,
+      crewErrorFixes: 0,
       crewErrors: 0,
       restarts: 1,
       plannedKills: 1,

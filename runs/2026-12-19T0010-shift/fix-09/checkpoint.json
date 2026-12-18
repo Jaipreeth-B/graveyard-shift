@@ -1,0 +1,712 @@
+{
+  "workflowRunId": "workflow_run_caa6596f-46f4-402b-980d-eb09890f8995",
+  "checkpoint": {
+    "id": "workflow_checkpoint_4f1384ee-a534-4a57-9925-9d6b69304239",
+    "phase": "finished",
+    "superstep": 5,
+    "createdAt": "2026-12-18T19:19:43.781Z",
+    "completedNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "scheduledNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "matchedEdgeIds": [
+      "input-scout-pick",
+      "scout-pick-surgeon-fix",
+      "surgeon-fix-prover-prove",
+      "prover-prove-prover-land",
+      "prover-land-final"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "runId": "fix-09"
+      },
+      "nodes": {
+        "input": {
+          "runId": "fix-09"
+        },
+        "scout_pick": {
+          "id": "tool_call_e18c1522-d543-4ed5-82da-09bfb5875fa3",
+          "name": "scout_pick",
+          "ok": true,
+          "content": {
+            "issue": {
+              "key": "AaKFN1Cv_8w_uWy1M4Mi",
+              "rule": "javascript:S7773",
+              "file": "src/lib/isTaxID.js",
+              "line": 274,
+              "message": "Prefer `Number.parseInt` over `parseInt`."
+            },
+            "source": "mcp",
+            "candidates": 63
+          },
+          "metadata": {
+            "durationMs": 1255,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "surgeon_fix": {
+          "id": "tool_call_cff0541a-f694-487a-a3ba-278e964788c2",
+          "name": "surgeon_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "night-shift/fix-uWy1M4Mi",
+            "commit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+            "file": "src/lib/isTaxID.js",
+            "changedRange": [
+              274,
+              274
+            ],
+            "linesChanged": 2,
+            "tirion": {
+              "status": "completed",
+              "usd": 0.046018,
+              "seconds": 42.847,
+              "provider": "google",
+              "providerRole": "main",
+              "model": "gemini-3.5-flash"
+            },
+            "taskId": "task_4143094a-b215-4dab-9c4b-c09ade06a3b3"
+          },
+          "metadata": {
+            "durationMs": 42919,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_prove": {
+          "id": "tool_call_e95c8658-22d6-46e3-86ab-3e19f45bfc36",
+          "name": "prover_prove",
+          "ok": true,
+          "content": {
+            "proven": true,
+            "failedAt": null,
+            "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK",
+            "evidence": {
+              "tests": {
+                "exitCode": 0,
+                "seconds": 4,
+                "passing": 323
+              },
+              "mutation": {
+                "mutate": "src/lib/isTaxID.js:272-294",
+                "scope": "function",
+                "killed": 37,
+                "survived": 2,
+                "noCoverage": 0,
+                "total": 39,
+                "score": 0.9487179487179487,
+                "seconds": 9.5,
+                "survivors": [
+                  {
+                    "file": "src/lib/isTaxID.js",
+                    "line": 278,
+                    "replacement": "i <= digits.length"
+                  },
+                  {
+                    "file": "src/lib/isTaxID.js",
+                    "line": 288,
+                    "replacement": "digits[i] >= 4"
+                  }
+                ]
+              },
+              "sonar": {
+                "branchScan": {
+                  "seconds": 37.7,
+                  "ceTaskId": "AaKKl0ve_PbgrleuI4b_",
+                  "gate": "NONE"
+                },
+                "pullRequestScan": {
+                  "key": "uWy1M4Mi",
+                  "seconds": 27.7,
+                  "ceTaskId": "AaKKl8-g74XdTG8PLICY",
+                  "gate": "OK"
+                },
+                "issueGone": true,
+                "newIssueCount": 0,
+                "newIssues": [],
+                "gate": "OK",
+                "gateSource": "pullRequest uWy1M4Mi",
+                "failedConditions": []
+              }
+            },
+            "startedAt": "2026-12-18T19:17:35.700Z",
+            "finishedAt": "2026-12-18T19:18:57.918Z"
+          },
+          "metadata": {
+            "durationMs": 82237,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_land": {
+          "id": "tool_call_dfce5cf8-3607-4211-bab0-088b40f1bc8e",
+          "name": "prover_land",
+          "ok": true,
+          "content": {
+            "landed": true,
+            "stagingCommit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+            "skipped": {
+              "merge": false,
+              "push": false,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": true,
+              "issueClosed": false,
+              "seconds": 38.8,
+              "reason": "issue javascript:S7773 is still open on night-shift/staging"
+            },
+            "outcome": "proven",
+            "failedAt": null,
+            "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK"
+          },
+          "metadata": {
+            "durationMs": 45822
+          }
+        },
+        "final": {
+          "landed": true,
+          "stagingCommit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+          "skipped": {
+            "merge": false,
+            "push": false,
+            "receipt": false
+          },
+          "stagingConfirm": {
+            "scanned": true,
+            "issueClosed": false,
+            "seconds": 38.8,
+            "reason": "issue javascript:S7773 is still open on night-shift/staging"
+          },
+          "outcome": "proven",
+          "failedAt": null,
+          "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "input",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-18T19:16:51.500Z",
+          "endedAt": "2026-12-18T19:16:51.500Z",
+          "input": {
+            "runId": "fix-09"
+          },
+          "output": {
+            "runId": "fix-09"
+          }
+        },
+        {
+          "nodeId": "scout_pick",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-18T19:16:51.503Z",
+          "endedAt": "2026-12-18T19:16:52.766Z",
+          "input": {
+            "runId": "fix-09"
+          },
+          "output": {
+            "id": "tool_call_e18c1522-d543-4ed5-82da-09bfb5875fa3",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Cv_8w_uWy1M4Mi",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isTaxID.js",
+                "line": 274,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 63
+            },
+            "metadata": {
+              "durationMs": 1255,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_e18c1522-d543-4ed5-82da-09bfb5875fa3",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Cv_8w_uWy1M4Mi",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isTaxID.js",
+                "line": 274,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 63
+            },
+            "metadata": {
+              "durationMs": 1255,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "surgeon_fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-18T19:16:52.769Z",
+          "endedAt": "2026-12-18T19:17:35.693Z",
+          "input": {
+            "id": "tool_call_e18c1522-d543-4ed5-82da-09bfb5875fa3",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Cv_8w_uWy1M4Mi",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isTaxID.js",
+                "line": 274,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 63
+            },
+            "metadata": {
+              "durationMs": 1255,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_cff0541a-f694-487a-a3ba-278e964788c2",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4Mi",
+              "commit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+              "file": "src/lib/isTaxID.js",
+              "changedRange": [
+                274,
+                274
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.046018,
+                "seconds": 42.847,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_4143094a-b215-4dab-9c4b-c09ade06a3b3"
+            },
+            "metadata": {
+              "durationMs": 42919,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_cff0541a-f694-487a-a3ba-278e964788c2",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4Mi",
+              "commit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+              "file": "src/lib/isTaxID.js",
+              "changedRange": [
+                274,
+                274
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.046018,
+                "seconds": 42.847,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_4143094a-b215-4dab-9c4b-c09ade06a3b3"
+            },
+            "metadata": {
+              "durationMs": 42919,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_prove",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-18T19:17:35.697Z",
+          "endedAt": "2026-12-18T19:18:57.941Z",
+          "input": {
+            "id": "tool_call_cff0541a-f694-487a-a3ba-278e964788c2",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4Mi",
+              "commit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+              "file": "src/lib/isTaxID.js",
+              "changedRange": [
+                274,
+                274
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.046018,
+                "seconds": 42.847,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_4143094a-b215-4dab-9c4b-c09ade06a3b3"
+            },
+            "metadata": {
+              "durationMs": 42919,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_e95c8658-22d6-46e3-86ab-3e19f45bfc36",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": true,
+              "failedAt": null,
+              "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isTaxID.js:272-294",
+                  "scope": "function",
+                  "killed": 37,
+                  "survived": 2,
+                  "noCoverage": 0,
+                  "total": 39,
+                  "score": 0.9487179487179487,
+                  "seconds": 9.5,
+                  "survivors": [
+                    {
+                      "file": "src/lib/isTaxID.js",
+                      "line": 278,
+                      "replacement": "i <= digits.length"
+                    },
+                    {
+                      "file": "src/lib/isTaxID.js",
+                      "line": 288,
+                      "replacement": "digits[i] >= 4"
+                    }
+                  ]
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 37.7,
+                    "ceTaskId": "AaKKl0ve_PbgrleuI4b_",
+                    "gate": "NONE"
+                  },
+                  "pullRequestScan": {
+                    "key": "uWy1M4Mi",
+                    "seconds": 27.7,
+                    "ceTaskId": "AaKKl8-g74XdTG8PLICY",
+                    "gate": "OK"
+                  },
+                  "issueGone": true,
+                  "newIssueCount": 0,
+                  "newIssues": [],
+                  "gate": "OK",
+                  "gateSource": "pullRequest uWy1M4Mi",
+                  "failedConditions": []
+                }
+              },
+              "startedAt": "2026-12-18T19:17:35.700Z",
+              "finishedAt": "2026-12-18T19:18:57.918Z"
+            },
+            "metadata": {
+              "durationMs": 82237,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_e95c8658-22d6-46e3-86ab-3e19f45bfc36",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": true,
+              "failedAt": null,
+              "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isTaxID.js:272-294",
+                  "scope": "function",
+                  "killed": 37,
+                  "survived": 2,
+                  "noCoverage": 0,
+                  "total": 39,
+                  "score": 0.9487179487179487,
+                  "seconds": 9.5,
+                  "survivors": [
+                    {
+                      "file": "src/lib/isTaxID.js",
+                      "line": 278,
+                      "replacement": "i <= digits.length"
+                    },
+                    {
+                      "file": "src/lib/isTaxID.js",
+                      "line": 288,
+                      "replacement": "digits[i] >= 4"
+                    }
+                  ]
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 37.7,
+                    "ceTaskId": "AaKKl0ve_PbgrleuI4b_",
+                    "gate": "NONE"
+                  },
+                  "pullRequestScan": {
+                    "key": "uWy1M4Mi",
+                    "seconds": 27.7,
+                    "ceTaskId": "AaKKl8-g74XdTG8PLICY",
+                    "gate": "OK"
+                  },
+                  "issueGone": true,
+                  "newIssueCount": 0,
+                  "newIssues": [],
+                  "gate": "OK",
+                  "gateSource": "pullRequest uWy1M4Mi",
+                  "failedConditions": []
+                }
+              },
+              "startedAt": "2026-12-18T19:17:35.700Z",
+              "finishedAt": "2026-12-18T19:18:57.918Z"
+            },
+            "metadata": {
+              "durationMs": 82237,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_land",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-18T19:18:57.945Z",
+          "endedAt": "2026-12-18T19:19:43.773Z",
+          "input": {
+            "id": "tool_call_e95c8658-22d6-46e3-86ab-3e19f45bfc36",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": true,
+              "failedAt": null,
+              "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isTaxID.js:272-294",
+                  "scope": "function",
+                  "killed": 37,
+                  "survived": 2,
+                  "noCoverage": 0,
+                  "total": 39,
+                  "score": 0.9487179487179487,
+                  "seconds": 9.5,
+                  "survivors": [
+                    {
+                      "file": "src/lib/isTaxID.js",
+                      "line": 278,
+                      "replacement": "i <= digits.length"
+                    },
+                    {
+                      "file": "src/lib/isTaxID.js",
+                      "line": 288,
+                      "replacement": "digits[i] >= 4"
+                    }
+                  ]
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 37.7,
+                    "ceTaskId": "AaKKl0ve_PbgrleuI4b_",
+                    "gate": "NONE"
+                  },
+                  "pullRequestScan": {
+                    "key": "uWy1M4Mi",
+                    "seconds": 27.7,
+                    "ceTaskId": "AaKKl8-g74XdTG8PLICY",
+                    "gate": "OK"
+                  },
+                  "issueGone": true,
+                  "newIssueCount": 0,
+                  "newIssues": [],
+                  "gate": "OK",
+                  "gateSource": "pullRequest uWy1M4Mi",
+                  "failedConditions": []
+                }
+              },
+              "startedAt": "2026-12-18T19:17:35.700Z",
+              "finishedAt": "2026-12-18T19:18:57.918Z"
+            },
+            "metadata": {
+              "durationMs": 82237,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_dfce5cf8-3607-4211-bab0-088b40f1bc8e",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": true,
+              "stagingCommit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+              "skipped": {
+                "merge": false,
+                "push": false,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": true,
+                "issueClosed": false,
+                "seconds": 38.8,
+                "reason": "issue javascript:S7773 is still open on night-shift/staging"
+              },
+              "outcome": "proven",
+              "failedAt": null,
+              "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK"
+            },
+            "metadata": {
+              "durationMs": 45822
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_dfce5cf8-3607-4211-bab0-088b40f1bc8e",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": true,
+              "stagingCommit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+              "skipped": {
+                "merge": false,
+                "push": false,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": true,
+                "issueClosed": false,
+                "seconds": 38.8,
+                "reason": "issue javascript:S7773 is still open on night-shift/staging"
+              },
+              "outcome": "proven",
+              "failedAt": null,
+              "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK"
+            },
+            "metadata": {
+              "durationMs": 45822
+            }
+          }
+        },
+        {
+          "nodeId": "final",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-18T19:19:43.777Z",
+          "endedAt": "2026-12-18T19:19:43.777Z",
+          "input": {
+            "landed": true,
+            "stagingCommit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+            "skipped": {
+              "merge": false,
+              "push": false,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": true,
+              "issueClosed": false,
+              "seconds": 38.8,
+              "reason": "issue javascript:S7773 is still open on night-shift/staging"
+            },
+            "outcome": "proven",
+            "failedAt": null,
+            "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK"
+          },
+          "output": {
+            "landed": true,
+            "stagingCommit": "0e72436b6778c19c8aca8c58b3342340eeaa61cb",
+            "skipped": {
+              "merge": false,
+              "push": false,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": true,
+              "issueClosed": false,
+              "seconds": 38.8,
+              "reason": "issue javascript:S7773 is still open on night-shift/staging"
+            },
+            "outcome": "proven",
+            "failedAt": null,
+            "reason": "tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK"
+          }
+        }
+      ],
+      "toolJournalRunId": "workflow_lineage_2666e7be-b459-43d8-9482-02bff4646119"
+    },
+    "graphFingerprint": "a346aad0a34dc7b93082d8b8b48d73822826f07fcddfe82b70ec00edfe7b2808"
+  }
+}

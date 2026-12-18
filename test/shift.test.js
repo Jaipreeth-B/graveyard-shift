@@ -139,7 +139,7 @@ test('a shift: ledger, refuse-list, exclude list, workspace reset and clock-out 
     const g = fakeGit();
     const result = await runShift({ config, deps: deps({ run, git: g.git }), shiftId: SHIFT_ID, options: { stagingScan: false } });
     assert.deepEqual(result, {
-      status: 'finished', stopReason: 'no issues left', counts: { proven: 1, refused: 2, crewErrors: 0, fixes: 3 },
+      status: 'finished', stopReason: 'no issues left', counts: { tried: 3, proven: 1, refused: 2, crewErrorFixes: 0, crewErrors: 0, fixes: 3 },
     });
     assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01', 'fix-02', 'fix-03', 'fix-04']);
     assert.deepEqual(run.calls.map((c) => c.exclude), [[], ['AZ-A'], ['AZ-B', 'AZ-A'], ['AZ-B', 'AZ-C', 'AZ-A']]);
@@ -231,7 +231,7 @@ test('a crew error retries the same fix folder once (it resumes) and succeeds', 
     const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw', 'proven']);
     const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
     assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01', 'fix-01', 'fix-02']);
-    assert.deepEqual(result.counts, { proven: 1, refused: 0, crewErrors: 1, fixes: 1 });
+    assert.deepEqual(result.counts, { tried: 1, proven: 1, refused: 0, crewErrorFixes: 0, crewErrors: 1, fixes: 1 });
     const lines = await readLines(join(shiftDir, 'log.jsonl'));
     assert.match(lines.find((l) => l.event === 'shift.crew_error').message, /Crew error on fix-01: Omega exploded; retrying fix-01 once/);
   } finally {
@@ -246,7 +246,7 @@ test('a crew error twice moves on without refusing the issue; 3 crew errors in a
     const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
     assert.equal(result.stopReason, '3 crew errors in a row');
     assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01', 'fix-01', 'fix-02', 'fix-02']);
-    assert.deepEqual(result.counts, { proven: 0, refused: 0, crewErrors: 4, fixes: 0 });
+    assert.deepEqual(result.counts, { tried: 2, proven: 0, refused: 0, crewErrorFixes: 2, crewErrors: 4, fixes: 2 });
     const refused = readRefuseList(runsDir).issues;
     assert.deepEqual(refused, {});
     const ledger = await readJson(join(shiftDir, 'shift.json'));
@@ -418,7 +418,7 @@ test('with the real runOneFix: Scout gets the exclude list and each fix folder i
       config, shiftId: SHIFT_ID, options: { stagingScan: false },
       deps: { ...fakeCrew, git: fakeGit().git, now: clock(), isPidAlive: () => false },
     });
-    assert.deepEqual(result, { status: 'finished', stopReason: 'no issues left', counts: { proven: 2, refused: 0, crewErrors: 0, fixes: 2 } });
+    assert.deepEqual(result, { status: 'finished', stopReason: 'no issues left', counts: { tried: 2, proven: 2, refused: 0, crewErrorFixes: 0, crewErrors: 0, fixes: 2 } });
     assert.deepEqual(excludes, [[], ['AZ-A'], ['AZ-A', 'AZ-B']]);
     for (const n of [1, 2, 3]) {
       assert.equal(existsSync(join(shiftDir, fixId(n), 'done.json')), true);
@@ -435,7 +435,7 @@ test('countLedger and fixId', () => {
   assert.equal(fixId(2), 'fix-02');
   assert.equal(fixId(123), 'fix-123');
   assert.deepEqual(countLedger({ fixes: [{ outcome: 'proven' }, { outcome: 'refused' }, { outcome: 'nothing to land' }], crewErrors: 2 }),
-    { proven: 1, refused: 1, crewErrors: 2, fixes: 2 });
+    { tried: 2, proven: 1, refused: 1, crewErrorFixes: 0, crewErrors: 2, fixes: 2 });
 });
 
 test('proofFacts keeps only the mutation and staging facts that are known', () => {

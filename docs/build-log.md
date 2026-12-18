@@ -4,6 +4,10 @@
 
 Tirion created the project skeleton: README, licence, package.json, .gitignore, SonarQube Cloud configuration, a placeholder `version()` module and its test.
 
+## 2026-12-19
+
+Safety night 4: drill passed, 52 fixes proven and landed in 3h06 (validator.js ran out of issues). SonarQube shows S7773 open issues on staging 102 → 36. Fixed afterwards: staging confirmation uses issue counts, crew errors are their own outcome, real retries, Tirion step budget 25, plain-words teamwork result.
+
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).

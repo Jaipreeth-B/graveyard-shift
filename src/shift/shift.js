@@ -47,10 +47,13 @@ function fixFolders(dir) {
 
 /** Counts from a ledger: proven, refused, crew errors and fixes tried. */
 export function countLedger(ledger) {
-  const fixes = ledger.fixes ?? [];
+  const allFixes = ledger.fixes ?? [];
+  const fixes = allFixes.filter((f) => f.outcome !== 'nothing to land' && (f.issueKey || f.issue || f.outcome === 'proven' || f.outcome === 'refused' || f.outcome === 'crew_error' || f.outcome === 'crew error'));
+  const tried = fixes.length;
   const proven = fixes.filter((f) => f.outcome === 'proven').length;
   const refused = fixes.filter((f) => f.outcome === 'refused').length;
-  return { proven, refused, crewErrors: ledger.crewErrors ?? 0, fixes: proven + refused };
+  const crewErrorFixes = fixes.filter((f) => f.outcome === 'crew_error' || f.outcome === 'crew error' || f.crewError).length;
+  return { tried, proven, refused, crewErrorFixes, crewErrors: ledger.crewErrors ?? 0, fixes: tried };
 }
 
 function resetWorkspace(git, config) {
@@ -84,6 +87,9 @@ function classify(state) {
   }
   const fix = steps.surgeon_fix;
   if (fix && !fix.ok) {
+    if (fix.infra) {
+      return { issue, outcome: 'crew_error', reason: `crew error: ${fix.reason ?? 'no reason given'}`, failedAt: 'surgeon', crewError: true };
+    }
     return { issue, outcome: 'refused', reason: `Surgeon gave up: ${fix.reason ?? 'no reason given'}`, failedAt: 'surgeon' };
   }
   return { issue, outcome: 'refused', reason: landing?.reason ?? 'nothing to land', failedAt: landing?.failedAt ?? null };

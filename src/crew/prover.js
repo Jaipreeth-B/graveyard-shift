@@ -358,6 +358,7 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
     issueGone,
     newIssueCount: newIssues.length,
     newIssues: newIssues.slice(0, MAX_SAMPLES).map(({ rule, file, line, message }) => ({ rule, file, line, message })),
+    stagingIssues,
   });
   if (!issueGone) return { pass: false, reason: `issue ${issue.rule} is still present in ${issue.file}`, evidence };
   if (newIssues.length) return { pass: false, reason: `fix introduced ${newIssues.length} new issue(s)`, evidence };
@@ -578,8 +579,16 @@ export async function land({
       if (landed) stagingConfirm = { scanned: false, issueClosed: null, seconds: 0, reason: 'receipt already written' };
     } else {
       if (landed) {
+        let preLandingIssues = v?.evidence?.sonar?.stagingIssues;
+        if (!Array.isArray(preLandingIssues) && config.confirmOnStaging && sonarClient && typeof sonarClient.searchIssues === 'function') {
+          try {
+            preLandingIssues = await sonarClient.searchIssues({ projectKey: config.targetProjectKey, branch: staging });
+          } catch {
+            preLandingIssues = null;
+          }
+        }
         stagingConfirm = config.confirmOnStaging
-          ? await confirmOnStaging({ issue, config, sonarClient, scan, token })
+          ? await confirmOnStaging({ issue, config, sonarClient, scan, token, preLandingIssues })
           : { scanned: false, issueClosed: null, seconds: 0, reason: 'staging confirmation is off' };
       }
       const text = landed

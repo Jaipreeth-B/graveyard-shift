@@ -412,7 +412,7 @@ const provenVerdict = {
   evidence: {
     tests: { passing: 412 },
     mutation: { killed: 9, total: 10, score: 0.9 },
-    sonar: { gate: 'OK' },
+    sonar: { gate: 'OK', stagingIssues: [issue] },
   },
 };
 
@@ -605,6 +605,30 @@ test('a failed staging scan or CE task does not undo the landing', async () => {
   assert.equal(out2.landed, true);
   assert.equal(out2.stagingConfirm.reason, 'SonarQube staging analysis FAILED');
   assert.ok(!ceFailed.calls.some((c) => c[0] === 'searchIssues'));
+});
+
+test('land confirms closed when 3 identical-message issues on staging before and 2 after', async () => {
+  const { config } = await setup();
+  const sameIssue1 = { ...issue, key: 'k1' };
+  const sameIssue2 = { ...issue, key: 'k2' };
+  const sameIssue3 = { ...issue, key: 'k3' };
+
+  const sonarClient = fakeSonar();
+  sonarClient.searchIssues = async () => [sameIssue2, sameIssue3];
+
+  const verdictWith3 = {
+    ...provenVerdict,
+    evidence: {
+      ...provenVerdict.evidence,
+      sonar: { gate: 'OK', stagingIssues: [sameIssue1, sameIssue2, sameIssue3] },
+    },
+  };
+
+  const out = await land({ verdict: verdictWith3, fix, issue, config, sonarClient, git: fakeGit().git, scan: fakeScan().scan, token: TOKEN });
+  assert.equal(out.landed, true);
+  assert.equal(out.stagingConfirm.scanned, true);
+  assert.equal(out.stagingConfirm.issueClosed, true);
+  assert.match(receiptOf(sonarClient), /confirmed closed on staging/);
 });
 
 test('a crashed staging confirmation is recorded, redacted, and keeps the landing', async () => {

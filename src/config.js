@@ -52,7 +52,7 @@ export function loadConfig(env = process.env) {
     gitBin: env.GIT_BIN || '/usr/bin/git',
     tirionModel: env.TIRION_MODEL || 'claude-opus-5-5',
     tirionProviderProfile: env.TIRION_BUILD_PROVIDER_PROFILE || 'claude_code',
-    tirionMaxRequests: positiveInt(env.TIRION_MAX_REQUESTS, 15),
+    tirionMaxRequests: positiveInt(env.TIRION_MAX_REQUESTS, 25),
     tirionTimeoutMs: positiveInt(env.TIRION_TIMEOUT_MS, 300000),
     maxChangedLines: positiveInt(env.MAX_CHANGED_LINES, 20),
     targetTestCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
