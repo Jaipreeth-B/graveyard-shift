@@ -1,0 +1,628 @@
+{
+  "workflowRunId": "workflow_run_7c225807-725f-434a-b48c-e5228a746feb",
+  "checkpoint": {
+    "id": "workflow_checkpoint_23fdc295-c4c7-4fc8-91f6-3255f9202e5e",
+    "phase": "finished",
+    "superstep": 5,
+    "createdAt": "2026-12-18T16:28:43.975Z",
+    "completedNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "scheduledNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "matchedEdgeIds": [
+      "input-scout-pick",
+      "scout-pick-surgeon-fix",
+      "surgeon-fix-prover-prove",
+      "prover-prove-prover-land",
+      "prover-land-final"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "runId": "fix-06"
+      },
+      "nodes": {
+        "input": {
+          "runId": "fix-06"
+        },
+        "scout_pick": {
+          "id": "tool_call_a306de77-c1fe-4627-8db9-85c7f1ff6825",
+          "name": "scout_pick",
+          "ok": true,
+          "content": {
+            "issue": {
+              "key": "AaKFN1Br_8w_uWy1M4L0",
+              "rule": "javascript:S7773",
+              "file": "src/lib/isIdentityCard.js",
+              "line": 181,
+              "message": "Prefer `Number.parseInt` over `parseInt`."
+            },
+            "source": "mcp",
+            "candidates": 90
+          },
+          "metadata": {
+            "durationMs": 806,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "surgeon_fix": {
+          "id": "tool_call_0e6a4a7a-a7ad-402c-9401-1eb21de82ddb",
+          "name": "surgeon_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "night-shift/fix-uWy1M4L0",
+            "commit": "5a396518724035204b6ac0613176755bb594e954",
+            "file": "src/lib/isIdentityCard.js",
+            "changedRange": [
+              181,
+              181
+            ],
+            "linesChanged": 2,
+            "tirion": {
+              "status": "completed",
+              "usd": 0.037625,
+              "seconds": 48.849,
+              "provider": "google",
+              "providerRole": "main",
+              "model": "gemini-3.5-flash"
+            },
+            "taskId": "task_834533f1-a24e-405f-96e8-28a91d08204d"
+          },
+          "metadata": {
+            "durationMs": 48968,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_prove": {
+          "id": "tool_call_9c9341d8-8df0-426c-9770-373cf0f9429a",
+          "name": "prover_prove",
+          "ok": true,
+          "content": {
+            "proven": false,
+            "failedAt": "sonar",
+            "reason": "SonarQube branch scan failed (exit 1)",
+            "evidence": {
+              "tests": {
+                "exitCode": 0,
+                "seconds": 4.8,
+                "passing": 323
+              },
+              "mutation": {
+                "mutate": "src/lib/isIdentityCard.js:179-183",
+                "scope": "changed-lines",
+                "killed": 14,
+                "survived": 0,
+                "noCoverage": 0,
+                "total": 14,
+                "score": 1,
+                "seconds": 12.9,
+                "survivors": []
+              },
+              "sonar": {
+                "branchScan": {
+                  "seconds": 187.1,
+                  "ceTaskId": null,
+                  "gate": null
+                },
+                "pullRequestScan": null,
+                "logTail": "\tat java.base/java.util.Optional.orElseGet(Unknown Source)\n\tat org.sonar.scanner.analysis.AnalysisProvider.provide(AnalysisProvider.java:24)\n\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(Unknown Source)\n\tat java.base/java.lang.reflect.Method.invoke(Unknown Source)\n\tat org.springframework.beans.factory.support.SimpleInstantiationStrategy.lambda$instantiate$0(SimpleInstantiationStrategy.java:155)\n\t... 130 common frames omitted\nCaused by: java.lang.IllegalStateException: Failed to request POST https://api.sonarcloud.io/analysis/analyses\n\tat org.sonar.scanner.http.transport.JdkHttpClient.execute(JdkHttpClient.java:151)\n\tat org.sonar.scanner.http.service.ServiceClient.call(ServiceClient.java:64)\n\tat org.sonar.scanner.http.service.ServiceClient.callOrFail(ServiceClient.java:90)\n\tat org.sonar.scanner.analysis.AnalysisCreator.load(AnalysisCreator.java:184)\n\t... 137 common frames omitted\nCaused by: java.net.http.HttpTimeoutException: request timed out\n\tat java.net.http/jdk.internal.net.http.HttpClientImpl.send(Unknown Source)\n\tat java.net.http/jdk.internal.net.http.HttpClientFacade.send(Unknown Source)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.send(JdkHttpClient.java:242)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.followRedirects(JdkHttpClient.java:176)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.execute(JdkHttpClient.java:148)\n\t... 140 common frames omitted\n[ERROR] Bootstrapper: An error occurred: Error: Scanner engine failed with code 1"
+              }
+            },
+            "startedAt": "2026-12-18T16:25:14.964Z",
+            "finishedAt": "2026-12-18T16:28:39.789Z"
+          },
+          "metadata": {
+            "durationMs": 204849,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_land": {
+          "id": "tool_call_318cb183-d484-491a-bb28-4675eece0e4d",
+          "name": "prover_land",
+          "ok": true,
+          "content": {
+            "landed": false,
+            "stagingCommit": "ef1b874ae1421cea799b01ee32c2ae60d5ff7725",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "sonar",
+            "reason": "SonarQube branch scan failed (exit 1)"
+          },
+          "metadata": {
+            "durationMs": 4101
+          }
+        },
+        "final": {
+          "landed": false,
+          "stagingCommit": "ef1b874ae1421cea799b01ee32c2ae60d5ff7725",
+          "skipped": {
+            "merge": null,
+            "push": null,
+            "receipt": false
+          },
+          "stagingConfirm": {
+            "scanned": false,
+            "issueClosed": null,
+            "seconds": 0,
+            "reason": "not landed"
+          },
+          "outcome": "refused",
+          "failedAt": "sonar",
+          "reason": "SonarQube branch scan failed (exit 1)"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "input",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-18T16:24:25.160Z",
+          "endedAt": "2026-12-18T16:24:25.160Z",
+          "input": {
+            "runId": "fix-06"
+          },
+          "output": {
+            "runId": "fix-06"
+          }
+        },
+        {
+          "nodeId": "scout_pick",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-18T16:24:25.162Z",
+          "endedAt": "2026-12-18T16:24:25.976Z",
+          "input": {
+            "runId": "fix-06"
+          },
+          "output": {
+            "id": "tool_call_a306de77-c1fe-4627-8db9-85c7f1ff6825",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Br_8w_uWy1M4L0",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isIdentityCard.js",
+                "line": 181,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 90
+            },
+            "metadata": {
+              "durationMs": 806,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_a306de77-c1fe-4627-8db9-85c7f1ff6825",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Br_8w_uWy1M4L0",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isIdentityCard.js",
+                "line": 181,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 90
+            },
+            "metadata": {
+              "durationMs": 806,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "surgeon_fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-18T16:24:25.980Z",
+          "endedAt": "2026-12-18T16:25:14.955Z",
+          "input": {
+            "id": "tool_call_a306de77-c1fe-4627-8db9-85c7f1ff6825",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Br_8w_uWy1M4L0",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isIdentityCard.js",
+                "line": 181,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 90
+            },
+            "metadata": {
+              "durationMs": 806,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_0e6a4a7a-a7ad-402c-9401-1eb21de82ddb",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4L0",
+              "commit": "5a396518724035204b6ac0613176755bb594e954",
+              "file": "src/lib/isIdentityCard.js",
+              "changedRange": [
+                181,
+                181
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.037625,
+                "seconds": 48.849,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_834533f1-a24e-405f-96e8-28a91d08204d"
+            },
+            "metadata": {
+              "durationMs": 48968,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_0e6a4a7a-a7ad-402c-9401-1eb21de82ddb",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4L0",
+              "commit": "5a396518724035204b6ac0613176755bb594e954",
+              "file": "src/lib/isIdentityCard.js",
+              "changedRange": [
+                181,
+                181
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.037625,
+                "seconds": 48.849,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_834533f1-a24e-405f-96e8-28a91d08204d"
+            },
+            "metadata": {
+              "durationMs": 48968,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_prove",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-18T16:25:14.959Z",
+          "endedAt": "2026-12-18T16:28:39.832Z",
+          "input": {
+            "id": "tool_call_0e6a4a7a-a7ad-402c-9401-1eb21de82ddb",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4L0",
+              "commit": "5a396518724035204b6ac0613176755bb594e954",
+              "file": "src/lib/isIdentityCard.js",
+              "changedRange": [
+                181,
+                181
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.037625,
+                "seconds": 48.849,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_834533f1-a24e-405f-96e8-28a91d08204d"
+            },
+            "metadata": {
+              "durationMs": 48968,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_9c9341d8-8df0-426c-9770-373cf0f9429a",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "sonar",
+              "reason": "SonarQube branch scan failed (exit 1)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4.8,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isIdentityCard.js:179-183",
+                  "scope": "changed-lines",
+                  "killed": 14,
+                  "survived": 0,
+                  "noCoverage": 0,
+                  "total": 14,
+                  "score": 1,
+                  "seconds": 12.9,
+                  "survivors": []
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 187.1,
+                    "ceTaskId": null,
+                    "gate": null
+                  },
+                  "pullRequestScan": null,
+                  "logTail": "\tat java.base/java.util.Optional.orElseGet(Unknown Source)\n\tat org.sonar.scanner.analysis.AnalysisProvider.provide(AnalysisProvider.java:24)\n\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(Unknown Source)\n\tat java.base/java.lang.reflect.Method.invoke(Unknown Source)\n\tat org.springframework.beans.factory.support.SimpleInstantiationStrategy.lambda$instantiate$0(SimpleInstantiationStrategy.java:155)\n\t... 130 common frames omitted\nCaused by: java.lang.IllegalStateException: Failed to request POST https://api.sonarcloud.io/analysis/analyses\n\tat org.sonar.scanner.http.transport.JdkHttpClient.execute(JdkHttpClient.java:151)\n\tat org.sonar.scanner.http.service.ServiceClient.call(ServiceClient.java:64)\n\tat org.sonar.scanner.http.service.ServiceClient.callOrFail(ServiceClient.java:90)\n\tat org.sonar.scanner.analysis.AnalysisCreator.load(AnalysisCreator.java:184)\n\t... 137 common frames omitted\nCaused by: java.net.http.HttpTimeoutException: request timed out\n\tat java.net.http/jdk.internal.net.http.HttpClientImpl.send(Unknown Source)\n\tat java.net.http/jdk.internal.net.http.HttpClientFacade.send(Unknown Source)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.send(JdkHttpClient.java:242)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.followRedirects(JdkHttpClient.java:176)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.execute(JdkHttpClient.java:148)\n\t... 140 common frames omitted\n[ERROR] Bootstrapper: An error occurred: Error: Scanner engine failed with code 1"
+                }
+              },
+              "startedAt": "2026-12-18T16:25:14.964Z",
+              "finishedAt": "2026-12-18T16:28:39.789Z"
+            },
+            "metadata": {
+              "durationMs": 204849,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_9c9341d8-8df0-426c-9770-373cf0f9429a",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "sonar",
+              "reason": "SonarQube branch scan failed (exit 1)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4.8,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isIdentityCard.js:179-183",
+                  "scope": "changed-lines",
+                  "killed": 14,
+                  "survived": 0,
+                  "noCoverage": 0,
+                  "total": 14,
+                  "score": 1,
+                  "seconds": 12.9,
+                  "survivors": []
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 187.1,
+                    "ceTaskId": null,
+                    "gate": null
+                  },
+                  "pullRequestScan": null,
+                  "logTail": "\tat java.base/java.util.Optional.orElseGet(Unknown Source)\n\tat org.sonar.scanner.analysis.AnalysisProvider.provide(AnalysisProvider.java:24)\n\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(Unknown Source)\n\tat java.base/java.lang.reflect.Method.invoke(Unknown Source)\n\tat org.springframework.beans.factory.support.SimpleInstantiationStrategy.lambda$instantiate$0(SimpleInstantiationStrategy.java:155)\n\t... 130 common frames omitted\nCaused by: java.lang.IllegalStateException: Failed to request POST https://api.sonarcloud.io/analysis/analyses\n\tat org.sonar.scanner.http.transport.JdkHttpClient.execute(JdkHttpClient.java:151)\n\tat org.sonar.scanner.http.service.ServiceClient.call(ServiceClient.java:64)\n\tat org.sonar.scanner.http.service.ServiceClient.callOrFail(ServiceClient.java:90)\n\tat org.sonar.scanner.analysis.AnalysisCreator.load(AnalysisCreator.java:184)\n\t... 137 common frames omitted\nCaused by: java.net.http.HttpTimeoutException: request timed out\n\tat java.net.http/jdk.internal.net.http.HttpClientImpl.send(Unknown Source)\n\tat java.net.http/jdk.internal.net.http.HttpClientFacade.send(Unknown Source)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.send(JdkHttpClient.java:242)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.followRedirects(JdkHttpClient.java:176)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.execute(JdkHttpClient.java:148)\n\t... 140 common frames omitted\n[ERROR] Bootstrapper: An error occurred: Error: Scanner engine failed with code 1"
+                }
+              },
+              "startedAt": "2026-12-18T16:25:14.964Z",
+              "finishedAt": "2026-12-18T16:28:39.789Z"
+            },
+            "metadata": {
+              "durationMs": 204849,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_land",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-18T16:28:39.841Z",
+          "endedAt": "2026-12-18T16:28:43.967Z",
+          "input": {
+            "id": "tool_call_9c9341d8-8df0-426c-9770-373cf0f9429a",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "sonar",
+              "reason": "SonarQube branch scan failed (exit 1)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4.8,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isIdentityCard.js:179-183",
+                  "scope": "changed-lines",
+                  "killed": 14,
+                  "survived": 0,
+                  "noCoverage": 0,
+                  "total": 14,
+                  "score": 1,
+                  "seconds": 12.9,
+                  "survivors": []
+                },
+                "sonar": {
+                  "branchScan": {
+                    "seconds": 187.1,
+                    "ceTaskId": null,
+                    "gate": null
+                  },
+                  "pullRequestScan": null,
+                  "logTail": "\tat java.base/java.util.Optional.orElseGet(Unknown Source)\n\tat org.sonar.scanner.analysis.AnalysisProvider.provide(AnalysisProvider.java:24)\n\tat java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(Unknown Source)\n\tat java.base/java.lang.reflect.Method.invoke(Unknown Source)\n\tat org.springframework.beans.factory.support.SimpleInstantiationStrategy.lambda$instantiate$0(SimpleInstantiationStrategy.java:155)\n\t... 130 common frames omitted\nCaused by: java.lang.IllegalStateException: Failed to request POST https://api.sonarcloud.io/analysis/analyses\n\tat org.sonar.scanner.http.transport.JdkHttpClient.execute(JdkHttpClient.java:151)\n\tat org.sonar.scanner.http.service.ServiceClient.call(ServiceClient.java:64)\n\tat org.sonar.scanner.http.service.ServiceClient.callOrFail(ServiceClient.java:90)\n\tat org.sonar.scanner.analysis.AnalysisCreator.load(AnalysisCreator.java:184)\n\t... 137 common frames omitted\nCaused by: java.net.http.HttpTimeoutException: request timed out\n\tat java.net.http/jdk.internal.net.http.HttpClientImpl.send(Unknown Source)\n\tat java.net.http/jdk.internal.net.http.HttpClientFacade.send(Unknown Source)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.send(JdkHttpClient.java:242)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.followRedirects(JdkHttpClient.java:176)\n\tat org.sonar.scanner.http.transport.JdkHttpClient.execute(JdkHttpClient.java:148)\n\t... 140 common frames omitted\n[ERROR] Bootstrapper: An error occurred: Error: Scanner engine failed with code 1"
+                }
+              },
+              "startedAt": "2026-12-18T16:25:14.964Z",
+              "finishedAt": "2026-12-18T16:28:39.789Z"
+            },
+            "metadata": {
+              "durationMs": 204849,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_318cb183-d484-491a-bb28-4675eece0e4d",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "ef1b874ae1421cea799b01ee32c2ae60d5ff7725",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "sonar",
+              "reason": "SonarQube branch scan failed (exit 1)"
+            },
+            "metadata": {
+              "durationMs": 4101
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_318cb183-d484-491a-bb28-4675eece0e4d",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "ef1b874ae1421cea799b01ee32c2ae60d5ff7725",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "sonar",
+              "reason": "SonarQube branch scan failed (exit 1)"
+            },
+            "metadata": {
+              "durationMs": 4101
+            }
+          }
+        },
+        {
+          "nodeId": "final",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-18T16:28:43.971Z",
+          "endedAt": "2026-12-18T16:28:43.971Z",
+          "input": {
+            "landed": false,
+            "stagingCommit": "ef1b874ae1421cea799b01ee32c2ae60d5ff7725",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "sonar",
+            "reason": "SonarQube branch scan failed (exit 1)"
+          },
+          "output": {
+            "landed": false,
+            "stagingCommit": "ef1b874ae1421cea799b01ee32c2ae60d5ff7725",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "sonar",
+            "reason": "SonarQube branch scan failed (exit 1)"
+          }
+        }
+      ],
+      "toolJournalRunId": "workflow_lineage_91a8c45a-9f15-4ea5-a720-1755826c7bf0"
+    },
+    "graphFingerprint": "a346aad0a34dc7b93082d8b8b48d73822826f07fcddfe82b70ec00edfe7b2808"
+  }
+}
