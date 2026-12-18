@@ -1,3 +1,10 @@
 # Runs
 
 This folder holds the logs of real overnight runs, written by the shift runner. Logs are never edited by hand.
+
+## Runs
+
+- `2026-12-18T0008-one-fix` (Milestone 1): refused, because the quality gate came back NONE (a new long-lived branch has no new-code baseline in SonarQube Cloud).
+- `2026-12-18T0015-one-fix` (Milestone 1): the first proven fix.
+- `2026-12-18T0909-shift` (Milestone 2): a three-fix shift. A PLANNED DRILL killed the crew during fix-02's proof; the supervisor restarted it automatically and fix-02 resumed without calling Tirion again. 2 proven, 1 refused (fix-01: mutation score 0.50 below 0.8).
+- `refuse-list.json`: the issue refused in that shift (fix-01's weak mutation score), so later shifts skip it.
