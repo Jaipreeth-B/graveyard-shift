@@ -15,7 +15,27 @@ test("night-shift-once.sh decisions", async () => {
     const fakeNode = join(fakeBinDir, 'node');
     await writeFile(
       fakeNode,
-      `#!/usr/bin/env bash\necho "node called: $@" >> "${logFile}"\n`,
+      `#!/usr/bin/env bash
+echo "node called: $@" >> "${logFile}"
+for arg in "$@"; do
+  case "$arg" in
+    --shift-id=*) SHIFT_ID="\${arg#*=}" ;;
+  esac
+done
+if [ -z "$SHIFT_ID" ]; then
+  for ((i=1; i<=$#; i++)); do
+    if [ "\${!i}" = "--shift-id" ]; then
+      j=$((i+1))
+      SHIFT_ID="\${!j}"
+      break
+    fi
+  done
+fi
+if [ -n "$SHIFT_ID" ] && [ -n "$RUNS_DIR" ]; then
+  echo $$ > "$RUNS_DIR/$SHIFT_ID/supervisor.pid"
+fi
+sleep 2
+`,
     );
     chmodSync(fakeNode, 0o755);
 
@@ -30,6 +50,7 @@ test("night-shift-once.sh decisions", async () => {
       PATH: `${fakeBinDir}:${process.env.PATH}`,
       RUNS_DIR: runsDir,
       HOME: tmp,
+      KEEPALIVE_START_TIMEOUT: '1',
     };
 
     // 1. When done.json exists, script exits 0 without calling fake node
@@ -53,14 +74,15 @@ test("night-shift-once.sh decisions", async () => {
     assert.equal(res2.status, 0);
     assert.equal(existsSync(logFile), false);
 
-    // 3. When supervisor.pid holds a dead PID and done.json is missing, script invokes node
+    // 3. When supervisor.pid holds a dead PID and done.json is missing, script invokes node and waits for live pid
     await writeFile(join(shiftDir, 'supervisor.pid'), '999999\n');
     const res3 = spawnSync('bash', [scriptPath, '--shift-id', shiftId], {
       cwd: tmp,
       env,
     });
     assert.equal(res3.status, 0);
-    // Give detached node a tiny moment to run in background
+    assert.match(res3.stdout.toString(), /\[keep-alive\] crew started \(supervisor pid/);
+
     let called = false;
     for (let i = 0; i < 10; i++) {
       if (existsSync(logFile)) {
@@ -70,6 +92,24 @@ test("night-shift-once.sh decisions", async () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.equal(called, true);
+
+    // 4. When node never writes supervisor.pid, script times out and exits 1
+    const fakeNoPidNode = join(fakeBinDir, 'node');
+    await writeFile(
+      fakeNoPidNode,
+      `#!/usr/bin/env bash\necho "node called without writing pid: $@" >> "${logFile}"\nsleep 2\n`,
+    );
+    await rm(join(shiftDir, 'supervisor.pid'), { force: true });
+
+    const res4 = spawnSync('bash', [scriptPath, '--shift-id', shiftId], {
+      cwd: tmp,
+      env: {
+        ...env,
+        KEEPALIVE_START_TIMEOUT: '0.5',
+      },
+    });
+    assert.equal(res4.status, 1);
+    assert.match(res4.stdout.toString(), /\[keep-alive\] crew did not start within 0.5s; see/);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
@@ -85,12 +125,30 @@ test("night-shift-once.sh night.env parser", async () => {
     await writeFile(
       fakeNode,
       `#!/usr/bin/env bash
+for arg in "$@"; do
+  case "$arg" in
+    --shift-id=*) SHIFT_ID="\${arg#*=}" ;;
+  esac
+done
+if [ -z "$SHIFT_ID" ]; then
+  for ((i=1; i<=$#; i++)); do
+    if [ "\${!i}" = "--shift-id" ]; then
+      j=$((i+1))
+      SHIFT_ID="\${!j}"
+      break
+    fi
+  done
+fi
+if [ -n "$SHIFT_ID" ] && [ -n "$RUNS_DIR" ]; then
+  echo $$ > "$RUNS_DIR/$SHIFT_ID/supervisor.pid"
+fi
 printf "%s" "$TIRION_BUILD_PROVIDER_PROFILE" > "${tmp}/val_TIRION_BUILD_PROVIDER_PROFILE"
 printf "%s" "$TIRION_MODEL" > "${tmp}/val_TIRION_MODEL"
 printf "%s" "$MAX_SHIFT_USD" > "${tmp}/val_MAX_SHIFT_USD"
 printf "%s" "$TZ" > "${tmp}/val_TZ"
 printf "%s" "$DISALLOWED_KEY" > "${tmp}/val_DISALLOWED_KEY"
 printf "%s" "$SECRET_TOKEN" > "${tmp}/val_SECRET_TOKEN"
+sleep 2
 `,
     );
     chmodSync(fakeNode, 0o755);

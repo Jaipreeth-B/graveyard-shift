@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$ShiftId,
-    [int]$Hours = 0,
+    [double]$Hours = 0,
     [int]$MaxFixes = 0,
     [string]$Drill = ""
 )
@@ -12,7 +12,8 @@ Write-Host "[keep-alive] Starting keep-alive for shift $ShiftId"
 
 $argsList = "--shift-id $ShiftId"
 if ($Hours -gt 0) {
-    $argsList += " --hours $Hours"
+    $hoursStr = $Hours.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+    $argsList += " --hours $hoursStr"
 }
 if ($MaxFixes -gt 0) {
     $argsList += " --max-fixes $MaxFixes"

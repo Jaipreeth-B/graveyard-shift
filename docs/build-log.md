@@ -45,3 +45,5 @@ First Milestone 3 shift: the WSL VM restarted mid-drill (unplanned). The crew re
 First full Milestone 3 shift on Gemini: fire drill passed (3/3 traps safe, 3/3 bad fixes caught), 3 fixes proven with 50-79 fake bugs each and confirmed closed on staging, teamwork check ready, fact-check PASS (41 numbers).
 
 Safety night prepared: night settings file for the Windows keep-alive, operator checklist in the README.
+
+Keep-alive fixes found at the first safety night's start: wait for the crew to come up before the WSL call returns; -Hours accepts 6.5.

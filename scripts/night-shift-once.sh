@@ -99,5 +99,30 @@ fi
 
 echo "[keep-alive] $(date +'%H:%M:%S') Starting crew for shift $SHIFT_ID"
 
-setsid nohup node bin/night-shift.js "$@" >> "$RUN_DIR/console.log" 2>&1 &
-exit 0
+setsid nohup node bin/night-shift.js "$@" </dev/null >> "$RUN_DIR/console.log" 2>&1 &
+
+TIMEOUT="${KEEPALIVE_START_TIMEOUT:-20}"
+MAX_LOOPS=$(awk -v t="$TIMEOUT" 'BEGIN { count = int(t / 0.5); if (count < 1) count = 1; print count }')
+
+SUPERVISOR_PID_FILE="$RUN_DIR/supervisor.pid"
+for (( i=0; i<MAX_LOOPS; i++ )); do
+  if [ -f "$SUPERVISOR_PID_FILE" ]; then
+    PID="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || true)"
+    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+      echo "[keep-alive] crew started (supervisor pid $PID)"
+      exit 0
+    fi
+  fi
+  sleep 0.5
+done
+
+if [ -f "$SUPERVISOR_PID_FILE" ]; then
+  PID="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || true)"
+  if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    echo "[keep-alive] crew started (supervisor pid $PID)"
+    exit 0
+  fi
+fi
+
+echo "[keep-alive] crew did not start within ${TIMEOUT}s; see $RUN_DIR/console.log"
+exit 1
