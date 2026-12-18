@@ -18,7 +18,7 @@ const DEFAULT_TEST_COMMAND = [
  *   sonarMcpUrl: string, allowedRules: readonly string[], tirionBin: string, gitBin: string, tirionModel: string,
  *   tirionProviderProfile: string, tirionMaxRequests: number, tirionTimeoutMs: number,
  *   maxChangedLines: number, targetTestCommand: readonly string[], strykerConfigPath: string,
- *   minMutationScore: number, pushStaging: boolean}>}
+ *   minMutationScore: number, pushStaging: boolean, maxMutateLines: number, confirmOnStaging: boolean}>}
  */
 export function loadConfig(env = process.env) {
   const home = env.HOME || homedir();
@@ -44,6 +44,8 @@ export function loadConfig(env = process.env) {
     strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', 'stryker.validator.json'),
     minMutationScore: fraction(env.MIN_MUTATION_SCORE, 0.8),
     pushStaging: env.PUSH_STAGING !== '0',
+    maxMutateLines: positiveInt(env.MAX_MUTATE_LINES, 200),
+    confirmOnStaging: env.CONFIRM_ON_STAGING !== '0',
   });
 }
 

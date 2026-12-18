@@ -296,6 +296,31 @@ test('a refused fix is recorded and reported back to Scout', async () => {
   }
 });
 
+test('prover_land logs whether SonarQube confirmed the issue closed on staging', async () => {
+  for (const [stagingConfirm, event, message] of [
+    [{ scanned: true, issueClosed: true, seconds: 42.5 }, 'land.confirmed',
+      'SonarQube confirms javascript:S7773 src/lib/isInt.js:10 is closed on staging (42.5s)'],
+    [{ scanned: false, issueClosed: null, seconds: 3, reason: 'SonarQube staging scan failed (exit 2)' }, 'land.unconfirmed',
+      'SonarQube did not confirm javascript:S7773 src/lib/isInt.js:10 is closed on staging: SonarQube staging scan failed (exit 2)'],
+  ]) {
+    const { config, runsDir, runDir } = await setup();
+    try {
+      const { deps } = fakeDeps({ landing: { landed: true, stagingCommit: 'abc1234', stagingConfirm } });
+      await runOneFix({ config, deps, runId: RUN_ID });
+      const state = await readJson(join(runDir, 'state.json'));
+      assert.deepEqual(state.steps.prover_land.stagingConfirm, stagingConfirm);
+      const log = await readLines(join(runDir, 'log.jsonl'));
+      const entry = log.find((l) => l.event === event);
+      assert.equal(entry?.message, message);
+      assert.ok(!log.some((l) => l.event === (event === 'land.confirmed' ? 'land.unconfirmed' : 'land.confirmed')));
+      const landedAt = log.findIndex((l) => l.event === 'land.landed');
+      assert.ok(landedAt !== -1 && landedAt < log.indexOf(entry));
+    } finally {
+      await rm(runsDir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('a proven fix whose merge fails is refused at merge', async () => {
   const { config, runsDir, runDir } = await setup();
   try {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import {
-  findNewIssues, isIssueGone, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeMutationReport,
+  enclosingBlock, findNewIssues, isIssueGone, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeMutationReport,
 } from '../src/crew/prover.js';
 
 const TOKEN = 'squ_secret_token_123';
@@ -128,6 +128,8 @@ test('score below threshold fails at mutation, with survivors', async () => {
   assert.deepEqual(m.survivors, [{ file: 'src/lib/isInt.js', line: 3, replacement: '""' }]);
   const stryker = calls.find((c) => c.cmd === 'node_modules/.bin/stryker');
   assert.deepEqual(stryker.args, ['run', config.strykerConfigPath, '--mutate', 'src/lib/isInt.js:1-6']);
+  assert.equal(m.mutate, 'src/lib/isInt.js:1-6');
+  assert.equal(m.scope, 'changed-lines');
   assert.equal(stryker.opts.cwd, config.targetDir);
   assert.equal(scanCalls.length, 0);
 });
@@ -335,9 +337,22 @@ const provenVerdict = {
 test('land merges ff-only, pushes, and writes the receipt and tag when proven', async () => {
   const { config } = await setup();
   const g = fakeGit();
-  const sonarClient = fakeSonar();
-  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git, token: TOKEN });
-  assert.deepEqual(out, { landed: true, stagingCommit: 'def5678', skipped: { merge: false, push: false, receipt: false } });
+  const sonarClient = fakeSonar({ stagingIssues: [] });
+  const sc = fakeScan();
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git, scan: sc.scan, token: TOKEN });
+  const { stagingConfirm, ...rest } = out;
+  assert.deepEqual(rest, { landed: true, stagingCommit: 'def5678', skipped: { merge: false, push: false, receipt: false } });
+  assert.deepEqual({ ...stagingConfirm, seconds: 0 }, { scanned: true, issueClosed: true, seconds: 0 });
+  assert.equal(typeof stagingConfirm.seconds, 'number');
+  assert.equal(sc.calls.length, 1);
+  assert.equal(sc.calls[0].branch, config.stagingBranch);
+  assert.equal(sc.calls[0].token, TOKEN);
+  assert.equal(sc.calls[0].pullRequest, undefined);
+  assert.ok(sonarClient.calls.some((c) => c[0] === 'waitForCeTask' && c[1] === 'ce-1'));
+  assert.ok(sonarClient.calls.some((c) => c[0] === 'searchIssues' && c[1].branch === config.stagingBranch));
+  // The receipt is written after the confirmation.
+  const order = sonarClient.calls.map((c) => c[0]);
+  assert.ok(order.indexOf('searchIssues') < order.indexOf('addComment'));
   assert.deepEqual(g.calls, [
     `checkout ${config.stagingBranch}`,
     `merge-base --is-ancestor ${fix.commit} ${config.stagingBranch}`,
@@ -353,7 +368,7 @@ test('land merges ff-only, pushes, and writes the receipt and tag when proven', 
   assert.match(comment[2], /commit abc1234/);
   assert.match(comment[2], /412 passing/);
   assert.match(comment[2], /killed 9\/10 \(score 90%\)/);
-  assert.match(comment[2], /gate OK/);
+  assert.match(comment[2], /gate OK; confirmed closed on staging\./);
   assert.match(comment[2], /Written by Tirion, proven by Graveyard Shift/);
   assert.ok(!comment[2].includes(TOKEN));
   assert.deepEqual(sonarClient.calls.find((c) => c[0] === 'setTags'), ['setTags', issue.key, ['convention', 'graveyard-shift-fixed']]);
@@ -363,7 +378,7 @@ test('land merges ff-only, pushes, and writes the receipt and tag when proven', 
 test('land does not push when pushStaging is off', async () => {
   const config = loadConfig({ HOME: '/home/x', PUSH_STAGING: '0' });
   const g = fakeGit();
-  await land({ verdict: provenVerdict, fix, issue, config, sonarClient: fakeSonar(), git: g.git });
+  await land({ verdict: provenVerdict, fix, issue, config, sonarClient: fakeSonar(), git: g.git, scan: fakeScan().scan });
   assert.ok(!g.calls.some((c) => c.startsWith('push')));
 });
 
@@ -374,7 +389,10 @@ test('land writes the refusal comment when not proven, and ignores not-found cle
   sonarClient.deleteBranch = async () => { throw new Error('SonarQube POST /api/project_branches/delete failed: HTTP 404: x'); };
   const verdict = { proven: false, failedAt: 'mutation', reason: 'no mutants on the changed lines', evidence: {} };
   const out = await land({ verdict, fix, issue: { ...issue, tags: undefined }, config, sonarClient, git: g.git });
-  assert.deepEqual(out, { landed: false, stagingCommit: 'def5678', skipped: { merge: null, push: null, receipt: false } });
+  assert.deepEqual(out, {
+    landed: false, stagingCommit: 'def5678', skipped: { merge: null, push: null, receipt: false },
+    stagingConfirm: { scanned: false, issueClosed: null, seconds: 0, reason: 'not landed' },
+  });
   assert.ok(!g.calls.some((c) => c.startsWith('merge') || c.startsWith('push')));
   assert.deepEqual(sonarClient.calls.find((c) => c[0] === 'addComment'), [
     'addComment', issue.key, 'Graveyard Shift refused to merge a fix: mutation — no mutants on the changed lines',
@@ -392,7 +410,7 @@ test('land refuses when the ff-only merge fails, and redacts errors', async () =
 
   sonarClient.addComment = async () => { throw new Error(`HTTP 500 ${TOKEN}`); };
   await assert.rejects(
-    land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: fakeGit().git, token: TOKEN }),
+    land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: fakeGit().git, scan: fakeScan().scan, token: TOKEN }),
     (err) => !err.message.includes(TOKEN) && /HTTP 500 \*\*\*/.test(err.message),
   );
 });
@@ -406,8 +424,13 @@ test('land after a crash skips the merge, push and receipt that were already don
     sonarClient.calls.push(['getIssue', key, branch]);
     return { key, status: 'CLOSED', tags: ['convention', 'graveyard-shift-fixed'] };
   };
-  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git });
-  assert.deepEqual(out, { landed: true, stagingCommit: 'def5678', skipped: { merge: true, push: true, receipt: true } });
+  const sc = fakeScan();
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git, scan: sc.scan });
+  assert.deepEqual(out, {
+    landed: true, stagingCommit: 'def5678', skipped: { merge: true, push: true, receipt: true },
+    stagingConfirm: { scanned: false, issueClosed: null, seconds: 0, reason: 'receipt already written' },
+  });
+  assert.equal(sc.calls.length, 0);
   assert.ok(!g.calls.some((c) => c.startsWith('merge --ff-only') || c.startsWith('push')));
   assert.deepEqual(sonarClient.calls.find((c) => c[0] === 'getIssue'), ['getIssue', issue.key, staging]);
   assert.ok(!sonarClient.calls.some((c) => c[0] === 'addComment' || c[0] === 'setTags'));
@@ -420,7 +443,7 @@ test('land after a crash does only the parts still missing', async () => {
   const g = fakeGit({ contains: [staging] });
   const sonarClient = fakeSonar();
   sonarClient.getIssue = async (key) => ({ key, status: 'OPEN', tags: ['convention', 'new-tag'] });
-  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git });
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git, scan: fakeScan().scan });
   assert.deepEqual(out.skipped, { merge: true, push: false, receipt: false });
   assert.ok(!g.calls.some((c) => c.startsWith('merge --ff-only')));
   assert.ok(g.calls.includes(`push origin ${staging}`));
@@ -458,6 +481,196 @@ test('land defaults git to exec and throws on git failure', async () => {
   };
   const verdict = { proven: false, failedAt: 'tests', reason: 'tests failed (exit 1)', evidence: {} };
   const out = await land({ verdict, fix, issue, config, sonarClient: fakeSonar(), exec });
-  assert.deepEqual(out, { landed: false, stagingCommit: 'aaa', skipped: { merge: null, push: null, receipt: false } });
+  assert.deepEqual(out, {
+    landed: false, stagingCommit: 'aaa', skipped: { merge: null, push: null, receipt: false },
+    stagingConfirm: { scanned: false, issueClosed: null, seconds: 0, reason: 'not landed' },
+  });
   assert.equal(calls[0], `git checkout ${config.stagingBranch}`);
+});
+
+// ---- staging confirmation ----
+
+const receiptOf = (sonarClient) => sonarClient.calls.find((c) => c[0] === 'addComment')[2];
+
+test('land records an issue still open on staging, without "confirmed" in the receipt', async () => {
+  const config = loadConfig({ HOME: '/home/x' });
+  const sonarClient = fakeSonar(); // staging still has the issue
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: fakeGit().git, scan: fakeScan().scan, token: TOKEN });
+  assert.equal(out.landed, true);
+  assert.equal(out.stagingConfirm.scanned, true);
+  assert.equal(out.stagingConfirm.issueClosed, false);
+  assert.equal(out.stagingConfirm.reason, `issue ${issue.rule} is still open on ${config.stagingBranch}`);
+  assert.doesNotMatch(receiptOf(sonarClient), /confirmed closed on staging/);
+  assert.match(receiptOf(sonarClient), /gate OK\./);
+});
+
+test('a failed staging scan or CE task does not undo the landing', async () => {
+  const config = loadConfig({ HOME: '/home/x' });
+  const failed = fakeSonar({ stagingIssues: [] });
+  const out = await land({
+    verdict: provenVerdict, fix, issue, config, sonarClient: failed, git: fakeGit().git, token: TOKEN,
+    scan: fakeScan({ ok: false, exitCode: 3, ceTaskId: null, seconds: 5 }).scan,
+  });
+  assert.equal(out.landed, true);
+  assert.deepEqual({ ...out.stagingConfirm, seconds: 0 }, {
+    scanned: false, issueClosed: null, seconds: 0, reason: 'SonarQube staging scan failed (exit 3)',
+  });
+  assert.doesNotMatch(receiptOf(failed), /confirmed/);
+  assert.ok(failed.calls.some((c) => c[0] === 'setTags'));
+
+  const ceFailed = fakeSonar({ stagingIssues: [], ceStatus: 'FAILED' });
+  const out2 = await land({ verdict: provenVerdict, fix, issue, config, sonarClient: ceFailed, git: fakeGit().git, scan: fakeScan().scan, token: TOKEN });
+  assert.equal(out2.landed, true);
+  assert.equal(out2.stagingConfirm.reason, 'SonarQube staging analysis FAILED');
+  assert.ok(!ceFailed.calls.some((c) => c[0] === 'searchIssues'));
+});
+
+test('a crashed staging confirmation is recorded, redacted, and keeps the landing', async () => {
+  const config = loadConfig({ HOME: '/home/x' });
+  const sonarClient = fakeSonar();
+  const scan = async () => { throw new Error(`scanner died with ${TOKEN}`); };
+  const g = fakeGit();
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: g.git, scan, token: TOKEN });
+  assert.equal(out.landed, true);
+  assert.equal(out.stagingConfirm.scanned, false);
+  assert.equal(out.stagingConfirm.issueClosed, null);
+  assert.equal(out.stagingConfirm.reason, 'staging confirmation crashed: scanner died with ***');
+  assert.ok(sonarClient.calls.some((c) => c[0] === 'addComment'));
+  assert.ok(g.calls.includes(`branch -D ${fix.branch}`));
+
+  // A search crash after a good scan: scanned is true, the issue state unknown.
+  const searchBroken = fakeSonar();
+  searchBroken.searchIssues = async () => { throw new Error('HTTP 502'); };
+  const out2 = await land({ verdict: provenVerdict, fix, issue, config, sonarClient: searchBroken, git: fakeGit().git, scan: fakeScan().scan, token: TOKEN });
+  assert.deepEqual([out2.stagingConfirm.scanned, out2.stagingConfirm.issueClosed], [true, null]);
+  assert.match(out2.stagingConfirm.reason, /HTTP 502/);
+});
+
+test('CONFIRM_ON_STAGING=0 turns the staging confirmation off', async () => {
+  const config = loadConfig({ HOME: '/home/x', CONFIRM_ON_STAGING: '0' });
+  const sc = fakeScan();
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient: fakeSonar(), git: fakeGit().git, scan: sc.scan });
+  assert.equal(out.landed, true);
+  assert.deepEqual(out.stagingConfirm, { scanned: false, issueClosed: null, seconds: 0, reason: 'staging confirmation is off' });
+  assert.equal(sc.calls.length, 0);
+});
+
+// ---- enclosingBlock ----
+
+const lines = (...ls) => ls.join('\n');
+
+const IS_DATE = lines(
+  /*  1 */ "import assertString from './util/assertString';",
+  /*  2 */ '',
+  /*  3 */ '/**',
+  /*  4 */ ' * Checks a date.',
+  /*  5 */ ' */',
+  /*  6 */ 'export default function isDate(input, options) {',
+  /*  7 */ '  if (typeof options === \'string\') {',
+  /*  8 */ '    options = { format: options };',
+  /*  9 */ '  }',
+  /* 10 */ '',
+  /* 11 */ '  // nested blocks below',
+  /* 12 */ '  for (const part of input.split(\'-\')) {',
+  /* 13 */ '    if (parseInt(part, 10) < 0) {',
+  /* 14 */ '      return false;',
+  /* 15 */ '    }',
+  /* 16 */ '  }',
+  /* 17 */ '  return true;',
+  /* 18 */ '}',
+  /* 19 */ '',
+);
+
+test('enclosingBlock covers a default-exported function with nested blocks', () => {
+  assert.deepEqual(enclosingBlock(IS_DATE, [13, 13]), [6, 18]);
+  assert.deepEqual(enclosingBlock(IS_DATE, [8, 14]), [6, 18]);
+  assert.deepEqual(enclosingBlock(IS_DATE, [6, 6]), [6, 18]);
+  assert.deepEqual(enclosingBlock(IS_DATE.replaceAll('\n', '\r\n'), [13, 13]), [6, 18]);
+});
+
+test('enclosingBlock picks the second of two helper functions', () => {
+  const src = lines(
+    /*  1 */ 'function pad(n) {',
+    /*  2 */ '  return String(n).padStart(2, \'0\');',
+    /*  3 */ '}',
+    /*  4 */ '',
+    /*  5 */ '// zips a date with its format',
+    /*  6 */ 'function zip(date, format) {',
+    /*  7 */ '  const out = [];',
+    /*  8 */ '  for (let i = 0; i < format.length; i++) {',
+    /*  9 */ '    out.push([date[i], format[i]]);',
+    /* 10 */ '  }',
+    /* 11 */ '  return out;',
+    /* 12 */ '}',
+  );
+  assert.deepEqual(enclosingBlock(src, [9, 9]), [6, 12]);
+  assert.deepEqual(enclosingBlock(src, [2, 2]), [1, 3]);
+  // A change spanning both functions is not inside one block.
+  assert.equal(enclosingBlock(src, [2, 9]), null);
+});
+
+test('enclosingBlock handles an arrow-function const', () => {
+  const src = lines(
+    /* 1 */ 'const toInt = (str, radix) => {',
+    /* 2 */ '  return parseInt(str, radix || 10);',
+    /* 3 */ '};',
+    /* 4 */ 'export default toInt;',
+  );
+  assert.deepEqual(enclosingBlock(src, [2, 2]), [1, 3]);
+});
+
+test('enclosingBlock returns null for a change outside any function', () => {
+  const src = lines(
+    /* 1 */ "import a from './a';",
+    /* 2 */ 'const LIMIT = parseInt(\'10\', 10);',
+    /* 3 */ '',
+    /* 4 */ 'function f() {',
+    /* 5 */ '  return LIMIT;',
+    /* 6 */ '}',
+    /* 7 */ '',
+    /* 8 */ 'export default f;',
+  );
+  assert.equal(enclosingBlock(src, [2, 2]), null); // would cross `function f() {`
+  assert.equal(enclosingBlock(src, [7, 7]), null); // below a closed block
+  assert.equal(enclosingBlock(src, [8, 8]), null); // no closing brace below
+  assert.equal(enclosingBlock('  indented only;\n', [1, 1]), null); // no head above
+  assert.equal(enclosingBlock(src, [0, 2]), null);
+  assert.equal(enclosingBlock(src, [5, 99]), null);
+});
+
+test('enclosingBlock returns null for a block longer than the limit', () => {
+  const body = Array.from({ length: 250 }, (_, i) => `  x += ${i};`);
+  const src = lines('function big(x) {', ...body, '  return x;', '}');
+  assert.equal(enclosingBlock(src, [100, 100]), null);
+  assert.deepEqual(enclosingBlock(src, [100, 100], { maxLines: 300 }), [1, 253]);
+  assert.equal(enclosingBlock(IS_DATE, [13, 13], { maxLines: 12 }), null);
+  assert.deepEqual(enclosingBlock(IS_DATE, [13, 13], { maxLines: 13 }), [6, 18]);
+});
+
+test('prove mutates the whole enclosing function when the fix file has one', async () => {
+  const { dir, config } = await setup();
+  try {
+    await mkdir(join(dir, 'src/lib'), { recursive: true });
+    await writeFile(join(dir, fix.file), lines('function isInt(str) {', '  const n = parseInt(str, 10);', '  if (n < 0) {', '    return false;', '  }', '  return true;', '}'));
+    const ex = fakeExec(dir, { mutants: killedAll });
+    const verdict = await prove({
+      fix: { ...fix, changedRange: [2, 2] }, issue, config, sonarClient: fakeSonar(), scan: fakeScan().scan, exec: ex.exec, now, token: TOKEN,
+    });
+    assert.equal(verdict.proven, true);
+    assert.equal(verdict.evidence.mutation.mutate, 'src/lib/isInt.js:1-7');
+    assert.equal(verdict.evidence.mutation.scope, 'function');
+    assert.equal(verdict.evidence.mutation.total, 5);
+    const stryker = ex.calls.find((c) => c.cmd === 'node_modules/.bin/stryker');
+    assert.deepEqual(stryker.args.slice(-2), ['--mutate', 'src/lib/isInt.js:1-7']);
+
+    // Over MAX_MUTATE_LINES: back to the changed lines ±2.
+    const small = loadConfig({ HOME: '/home/x', TARGET_DIR: dir, MAX_MUTATE_LINES: '3' });
+    const v2 = await prove({
+      fix: { ...fix, changedRange: [2, 2] }, issue, config: small, sonarClient: fakeSonar(), scan: fakeScan().scan,
+      exec: fakeExec(dir, { mutants: killedAll }).exec, now, token: TOKEN,
+    });
+    assert.deepEqual([v2.evidence.mutation.mutate, v2.evidence.mutation.scope], ['src/lib/isInt.js:1-4', 'changed-lines']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

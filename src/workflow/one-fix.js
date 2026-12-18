@@ -288,10 +288,26 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     }
     if (landing.landed) {
       rd.log('prover', 'land.landed', `Landed on staging ${landing.stagingCommit}`, { stagingCommit: landing.stagingCommit });
+      logStagingConfirm(rd, issue, landing.stagingConfirm);
     } else {
       rd.log('prover', 'land.refused', `Refused: ${failedAt} ${reason}`, { failedAt, reason });
     }
     return result;
+  }
+
+  function logStagingConfirm(rd, issue, confirm) {
+    if (!confirm) return;
+    const where = `${issue.rule} ${issue.file}:${issue.line}`;
+    if (confirm.issueClosed === true) {
+      rd.log('prover', 'land.confirmed', `SonarQube confirms ${where} is closed on staging (${confirm.seconds}s)`, {
+        stagingConfirm: confirm,
+      });
+    } else {
+      const reason = confirm.reason ?? 'unknown';
+      rd.log('prover', 'land.unconfirmed', `SonarQube did not confirm ${where} is closed on staging: ${reason}`, {
+        stagingConfirm: confirm, reason,
+      });
+    }
   }
 
   const logged = (name, role, fn) => async (args) => {

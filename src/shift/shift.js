@@ -88,6 +88,22 @@ function classify(state) {
 }
 
 /**
+ * Mutation scope/score/mutant count and the staging confirmation of a fix run, only the ones that are known,
+ * so the shift report can use them.
+ */
+export function proofFacts(state) {
+  const steps = state?.steps ?? {};
+  const mutation = steps.prover_prove?.evidence?.mutation;
+  const confirmed = steps.prover_land?.stagingConfirm?.issueClosed;
+  const facts = {};
+  if (mutation?.scope) facts.mutationScope = mutation.scope;
+  if (typeof mutation?.score === 'number') facts.mutationScore = mutation.score;
+  if (typeof mutation?.total === 'number') facts.mutants = mutation.total;
+  if (typeof confirmed === 'boolean') facts.stagingConfirmed = confirmed;
+  return facts;
+}
+
+/**
  * Runs (or resumes) one night shift: many crash-safe fixes in <runsDir>/<shiftId>/fix-NN, a ledger (shift.json),
  * a shared refuse-list, a pid lock and a deadline fixed at the first start.
  * @param {{config: object, deps?: {runOneFix?: Function, scan?: Function, git?: Function, now?: () => Date,
@@ -266,7 +282,10 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
 
     ledger.crewErrorStreak = 0;
     const c = classify(result.state);
-    const entry = { n, runId, issueKey: c.issue?.key ?? null, outcome: c.outcome, reason: c.reason, failedAt: c.failedAt };
+    const entry = {
+      n, runId, issueKey: c.issue?.key ?? null, outcome: c.outcome, reason: c.reason, failedAt: c.failedAt,
+      ...proofFacts(result.state),
+    };
     record(entry, c.issue);
     if (!c.issue) {
       log('shift.fix_done', `${runId}: Scout found no issue left to fix`, { fix: runId, outcome: c.outcome });

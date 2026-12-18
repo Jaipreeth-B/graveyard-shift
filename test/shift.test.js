@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { openRunDir } from '../src/run/run-dir.js';
 import { addRefusal, readRefuseList, refusedKeys } from '../src/shift/refuse-list.js';
-import { countLedger, fixId, isPidAlive, runShift, ShiftLockedError } from '../src/shift/shift.js';
+import { countLedger, fixId, isPidAlive, proofFacts, runShift, ShiftLockedError } from '../src/shift/shift.js';
 import { parseShiftArgs, shiftArgv } from '../src/shift/args.js';
 
 const SHIFT_ID = '2026-12-18T0100-shift';
@@ -72,9 +72,11 @@ function fakeRunOneFix(pool, plan) {
       rd.saveStep('prover_land', { skipped: true, outcome: 'nothing to land', reason: 'change too big' });
     } else {
       rd.saveStep('surgeon_fix', { ok: true, commit: 'abc' });
-      rd.saveStep('prover_prove', { proven: step === 'proven' });
+      rd.saveStep('prover_prove', step === 'proven'
+        ? { proven: true, evidence: { mutation: { scope: 'function', score: 0.9, total: 20 } } }
+        : { proven: false });
       rd.saveStep('prover_land', step === 'proven'
-        ? { landed: true, outcome: 'proven', reason: 'all good', failedAt: null }
+        ? { landed: true, outcome: 'proven', reason: 'all good', failedAt: null, stagingConfirm: { scanned: true, issueClosed: true, seconds: 50 } }
         : { landed: false, outcome: 'refused', reason: 'fake bugs survived', failedAt: 'mutation' });
     }
     rd.writeDone({ outcome: rd.readState().steps.prover_land.outcome });
@@ -127,6 +129,9 @@ test('a shift: ledger, refuse-list, exclude list, workspace reset and clock-out 
       { n: 3, runId: 'fix-03', issueKey: 'AZ-C', outcome: 'refused' },
       { n: 4, runId: 'fix-04', issueKey: null, outcome: 'nothing to land' },
     ]);
+    const facts = ({ mutationScope, mutationScore, mutants, stagingConfirmed }) => ({ mutationScope, mutationScore, mutants, stagingConfirmed });
+    assert.deepEqual(facts(ledger.fixes[0]), { mutationScope: 'function', mutationScore: 0.9, mutants: 20, stagingConfirmed: true });
+    assert.ok(!('mutationScope' in ledger.fixes[1]) && !('stagingConfirmed' in ledger.fixes[1]));
     assert.equal(ledger.stopped.reason, 'no issues left');
 
     const refused = readRefuseList(runsDir).issues;
@@ -397,6 +402,23 @@ test('countLedger and fixId', () => {
   assert.equal(fixId(123), 'fix-123');
   assert.deepEqual(countLedger({ fixes: [{ outcome: 'proven' }, { outcome: 'refused' }, { outcome: 'nothing to land' }], crewErrors: 2 }),
     { proven: 1, refused: 1, crewErrors: 2, fixes: 2 });
+});
+
+test('proofFacts keeps only the mutation and staging facts that are known', () => {
+  assert.deepEqual(proofFacts(undefined), {});
+  assert.deepEqual(proofFacts({ steps: { prover_prove: { skipped: true }, prover_land: { skipped: true } } }), {});
+  assert.deepEqual(proofFacts({
+    steps: {
+      prover_prove: { evidence: { mutation: { scope: 'changed-lines', score: null, total: 0 } } },
+      prover_land: { stagingConfirm: { scanned: false, issueClosed: null, seconds: 0, reason: 'not landed' } },
+    },
+  }), { mutationScope: 'changed-lines', mutants: 0 });
+  assert.deepEqual(proofFacts({
+    steps: {
+      prover_prove: { evidence: { mutation: { scope: 'function', score: 1, total: 12 } } },
+      prover_land: { stagingConfirm: { scanned: true, issueClosed: false, seconds: 40 } },
+    },
+  }), { mutationScope: 'function', mutationScore: 1, mutants: 12, stagingConfirmed: false });
 });
 
 test('shift arguments parse and round-trip with an explicit shift id', () => {

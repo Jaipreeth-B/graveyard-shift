@@ -7,6 +7,7 @@ import { runScan } from '../sonar/scan.js';
 const MAX_SAMPLES = 5;
 const MUTATION_REPORT = join('reports', 'mutation.json');
 const WIDEN_LINES = 2;
+const DEFAULT_MAX_MUTATE_LINES = 200;
 const MESSAGE_LINE_SLACK = 3;
 const KILLED = new Set(['Killed', 'Timeout']);
 
@@ -48,6 +49,47 @@ export function redact(text, token) {
 /** Lines changed by the fix, widened by 2 lines each side (start at least 1). */
 export function mutateRange([start, end]) {
   return [Math.max(1, start - WIDEN_LINES), end + WIDEN_LINES];
+}
+
+const startsAtColumn0 = (line) => line.length > 0 && line[0] !== ' ' && line[0] !== '\t';
+const isCloser = (line) => line[0] === '}' || line[0] === ')' || line[0] === ']';
+const isComment = (line) => line.startsWith('//') || line.startsWith('/*') || line[0] === '*';
+/** A top-level line that can open a block: column 0, not blank, not a closer, not a comment. */
+const isBlockHead = (line) => startsAtColumn0(line) && !isCloser(line) && !isComment(line);
+
+/**
+ * The 1-based line range [first, last] of the top-level block (function, class, const = ...) around the
+ * changed lines, or null when the change is outside any block or the block is longer than maxLines.
+ * Linear-time line scan: up from `start` to the nearest top-level head line (crossing a column-0 `}` fails),
+ * down to the first line starting with `}` at column 0, which must be at or below `end` (crossing another
+ * head line fails).
+ */
+export function enclosingBlock(sourceText, [start, end], { maxLines = DEFAULT_MAX_MUTATE_LINES } = {}) {
+  const lines = String(sourceText ?? '').split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > lines.length) return null;
+  let first = null;
+  for (let i = start; i >= 1; i--) {
+    const line = lines[i - 1];
+    if (isBlockHead(line)) {
+      first = i;
+      break;
+    }
+    if (i < start && line[0] === '}') return null;
+  }
+  if (first === null) return null;
+  // Down from just below the head, so a column-0 `}` between the head and `end` (the change spans two
+  // blocks) is seen; the first one at or after `end` closes the block.
+  let last = null;
+  for (let j = first + 1; j <= lines.length; j++) {
+    const line = lines[j - 1];
+    if (line[0] === '}') {
+      last = j;
+      break;
+    }
+    if (isBlockHead(line)) return null;
+  }
+  if (last === null || last < end || last - first + 1 > maxLines) return null;
+  return [first, last];
 }
 
 /**
@@ -121,7 +163,15 @@ async function runTests({ fix, config, exec }) {
 
 async function runMutation({ fix, config, exec }) {
   const cwd = config.targetDir;
-  const [start, end] = mutateRange(fix.changedRange);
+  let block = null;
+  try {
+    const source = await readFile(join(cwd, fix.file), 'utf8');
+    block = enclosingBlock(source, fix.changedRange, { maxLines: config.maxMutateLines ?? DEFAULT_MAX_MUTATE_LINES });
+  } catch {
+    block = null; // unreadable file: fall back to the changed lines
+  }
+  const scope = block ? 'function' : 'changed-lines';
+  const [start, end] = block ?? mutateRange(fix.changedRange);
   const mutate = `${fix.file}:${start}-${end}`;
   const reportPath = join(cwd, MUTATION_REPORT);
   await rm(reportPath, { force: true });
@@ -134,12 +184,13 @@ async function runMutation({ fix, config, exec }) {
     return {
       pass: false,
       reason: `Stryker produced no readable report (exit ${r.code})`,
-      evidence: { mutate, exitCode: r.code, seconds: r.seconds, tail: lastLines(r.stdout + r.stderr) },
+      evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, tail: lastLines(r.stdout + r.stderr) },
     };
   }
   const s = summarizeMutationReport(report);
   const evidence = {
     mutate,
+    scope,
     killed: s.killed,
     survived: s.survived,
     noCoverage: s.noCoverage,
@@ -255,7 +306,8 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
 }
 
 /**
- * Decides whether one Surgeon fix is proven: tests, fake-bug (mutation) test on the changed lines,
+ * Decides whether one Surgeon fix is proven: tests, fake-bug (mutation) test on the enclosing function
+ * (or the changed lines ±2 when no enclosing block is found),
  * then SonarQube (issue gone, no new issues, gate OK). Stops at the first failure.
  */
 export async function prove({
@@ -302,7 +354,7 @@ function verdict(proven, failedAt, reason, evidence, startedAt, now) {
   return { proven, failedAt, reason, evidence, startedAt, finishedAt: now().toISOString() };
 }
 
-function receipt(fix, verdict) {
+function receipt(fix, verdict, confirmedOnStaging = false) {
   const { tests, mutation, sonar } = verdict.evidence;
   const pct = typeof mutation?.score === 'number' ? `${Math.round(mutation.score * 100)}%` : 'n/a';
   return [
@@ -310,7 +362,7 @@ function receipt(fix, verdict) {
     `commit ${fix.commit};`,
     `tests ${tests?.passing ?? '?'} passing;`,
     `fake bugs killed ${mutation?.killed ?? '?'}/${mutation?.total ?? '?'} (score ${pct});`,
-    `SonarQube gate ${sonar?.gate ?? '?'}.`,
+    `SonarQube gate ${sonar?.gate ?? '?'}${confirmedOnStaging ? '; confirmed closed on staging' : ''}.`,
     'Written by Tirion, proven by Graveyard Shift.',
   ].join(' ');
 }
@@ -351,16 +403,50 @@ async function currentTags(sonarClient, issue, branch) {
 }
 
 /**
- * Lands a proven fix (ff-only merge into staging, optional push, receipt back into SonarQube),
+ * After a landing: scans staging, waits for the CE task and checks the target issue is no longer open there.
+ * Never throws; a failed or crashed confirmation is recorded with a reason.
+ * @returns {Promise<{scanned: boolean, issueClosed: boolean|null, seconds: number, reason?: string}>}
+ */
+async function confirmOnStaging({ issue, config, sonarClient, scan, token }) {
+  const started = Date.now();
+  let scanned = false;
+  let secret = token;
+  const result = (issueClosed, reason) => ({
+    scanned, issueClosed, seconds: elapsed(started), ...(reason ? { reason: redact(reason, secret) } : {}),
+  });
+  try {
+    secret ??= readToken(config);
+    const projectKey = config.targetProjectKey;
+    const branch = config.stagingBranch;
+    const opts = { cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token: secret, branch };
+    const s = await scanAndWait({ scan, sonarClient, label: 'staging', opts });
+    if (!s.ok) return result(null, s.reason);
+    scanned = true;
+    const stagingIssues = await sonarClient.searchIssues({ projectKey, branch });
+    const closed = isIssueGone(issue, stagingIssues);
+    return closed ? result(true) : result(false, `issue ${issue.rule} is still open on ${branch}`);
+  } catch (err) {
+    return result(null, `staging confirmation crashed: ${err?.message ?? err}`);
+  }
+}
+
+/**
+ * Lands a proven fix (ff-only merge into staging, optional push, staging rescan to confirm the issue is closed,
+ * receipt back into SonarQube),
  * or records the refusal. Always deletes the fix branch locally and in SonarQube.
  * Check-first, so it is safe to run again after a crash: the merge is skipped when the fix commit is already in
  * staging, the push when origin/<staging> already has it, and the receipt when the issue already has its tag.
  * `skipped` says which parts were already done (null = not applicable).
+ * The staging confirmation (config.confirmOnStaging) runs before the receipt so the receipt can say
+ * "confirmed closed on staging"; it is skipped when the receipt is already there, and it never undoes a landing.
  * `git(args)` may be sync or async and must throw on failure; it defaults to `exec('git', ...)`.
  * @returns {Promise<{landed: boolean, stagingCommit: string|null,
- *   skipped: {merge: boolean|null, push: boolean|null, receipt: boolean}}>}
+ *   skipped: {merge: boolean|null, push: boolean|null, receipt: boolean},
+ *   stagingConfirm: {scanned: boolean, issueClosed: boolean|null, seconds: number, reason?: string}}>}
  */
-export async function land({ verdict: v, fix, issue, config, sonarClient, git, exec = spawnExec, token }) {
+export async function land({
+  verdict: v, fix, issue, config, sonarClient, git, exec = spawnExec, scan = runScan, token,
+}) {
   const cwd = config.targetDir;
   const run =
     git ??
@@ -373,6 +459,7 @@ export async function land({ verdict: v, fix, issue, config, sonarClient, git, e
   let landed = false;
   let stagingCommit = null;
   const skipped = { merge: null, push: null, receipt: false };
+  let stagingConfirm = { scanned: false, issueClosed: null, seconds: 0, reason: 'not landed' };
   try {
     await run(['checkout', staging]);
     let refusal = v.proven ? null : `${v.failedAt} — ${v.reason}`;
@@ -400,8 +487,16 @@ export async function land({ verdict: v, fix, issue, config, sonarClient, git, e
     const tags = await currentTags(sonarClient, issue, staging);
     if (tags?.includes(tag)) {
       skipped.receipt = true;
+      if (landed) stagingConfirm = { scanned: false, issueClosed: null, seconds: 0, reason: 'receipt already written' };
     } else {
-      const text = landed ? receipt(fix, v) : `Graveyard Shift refused to merge a fix: ${refusal}`;
+      if (landed) {
+        stagingConfirm = config.confirmOnStaging
+          ? await confirmOnStaging({ issue, config, sonarClient, scan, token })
+          : { scanned: false, issueClosed: null, seconds: 0, reason: 'staging confirmation is off' };
+      }
+      const text = landed
+        ? receipt(fix, v, stagingConfirm.issueClosed === true)
+        : `Graveyard Shift refused to merge a fix: ${refusal}`;
       await sonarClient.addComment(issue.key, redact(text, token));
       await sonarClient.setTags(issue.key, withTag(tags ?? issue.tags, tag));
     }
@@ -413,7 +508,7 @@ export async function land({ verdict: v, fix, issue, config, sonarClient, git, e
       sonarClient.deleteBranch({ projectKey: config.targetProjectKey, branch: fix.branch }),
     );
   }
-  return { landed, stagingCommit, skipped };
+  return { landed, stagingCommit, skipped, stagingConfirm };
 }
 
 function withTag(tags, tag) {

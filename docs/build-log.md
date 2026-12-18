@@ -29,3 +29,5 @@ Milestone 2: shift loop with refuse-list, automatic restart supervisor and a lab
 Supervisor now runs the crew in its own process group and sweeps leftover child processes after a crash.
 
 SonarQube's gate caught an unhandled promise (S9383) in the new supervisor; Tirion fixed it. First supervised shift: 3 fixes, 1 planned kill, recovered with no repeated work.
+
+Milestone 3 started: the fake-bug test now covers the whole enclosing function, and SonarQube rescans staging after each landing to confirm the issue is closed there (prove slow).
