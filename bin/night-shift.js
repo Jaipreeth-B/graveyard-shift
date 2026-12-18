@@ -24,4 +24,10 @@ const supervisor = superviseShift({
   onLog: printLine,
 });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => supervisor.stop(signal));
-supervisor.done.then((code) => process.exit(code));
+supervisor.done.then(
+  (code) => process.exit(code),
+  (err) => {
+    console.error(`night-shift failed: ${err?.message ?? err}`);
+    process.exit(1);
+  },
+);

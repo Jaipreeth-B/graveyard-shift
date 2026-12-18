@@ -128,6 +128,38 @@ test('supervisor gives up after the restart limit', async () => {
   }
 });
 
+test('a failing exit handler ends the supervisor with code 1 instead of hanging', { timeout: 15000 }, async () => {
+  const { runsDir, shiftDir } = await setup();
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    // The restart line's log write fails; the supervisor.error line can still be written.
+    const failRestart = (entry) => {
+      if (entry.event === 'supervisor.restart') throw new Error('disk full');
+    };
+    assert.equal(await supervise(runsDir, shiftDir, 'die-once', { onLog: failRestart }).done, 1);
+    assert.equal(starts(shiftDir), 1);
+    const lines = readLines(join(shiftDir, 'log.jsonl'));
+    const error = lines.find((l) => l.event === 'supervisor.error');
+    assert.equal(error.role, 'supervisor');
+    assert.equal(error.message, 'Supervisor failed while handling the crew\'s exit: disk full; not restarting');
+    assert.equal(error.error, 'disk full');
+
+    // Every log write fails, supervisor.error included: still exit code 1, no restart, no hang.
+    await rm(shiftDir, { recursive: true, force: true });
+    const failAll = () => { throw new Error('log unavailable'); };
+    assert.equal(await supervise(runsDir, shiftDir, 'die-once', { onLog: failAll }).done, 1);
+    assert.equal(starts(shiftDir), 1);
+
+    await new Promise((r) => setImmediate(r));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('supervisor does not restart a crew that cannot get the shift lock', async () => {
   const { runsDir, shiftDir } = await setup();
   try {

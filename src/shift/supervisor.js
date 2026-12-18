@@ -42,8 +42,27 @@ export function superviseShift({
     // detached: the crew leads its own process group, so its children can be swept after a crash.
     const crew = spawn(process.execPath, childArgv, { stdio: 'inherit', env, detached: true });
     child = crew;
-    crew.on('exit', (code, signal) => { onExit(crew.pid, code, signal); });
+    crew.on('exit', (code, signal) => {
+      onExit(crew.pid, code, signal).catch(onExitFailed);
+    });
   };
+
+  /**
+   * onExit rejected (for example a log write failed): logs supervisor.error if the log still works and ends the
+   * supervisor with exit code 1, so there is no unhandled rejection and `done` never hangs.
+   */
+  function onExitFailed(err) {
+    child = null;
+    wake = null;
+    const reason = err?.message ?? String(err);
+    try {
+      shift.log('supervisor', 'supervisor.error',
+        `Supervisor failed while handling the crew's exit: ${reason}; not restarting`, { error: reason });
+    } catch {
+      // The log itself is what failed; the exit code still reports the failure.
+    }
+    finish(1);
+  }
 
   /** SIGKILLs what is left of the crew's process group; logs supervisor.sweep when something was still there. */
   function sweep(crewPid) {
