@@ -94,7 +94,8 @@ export function stageResults(verdict) {
  * Each tool keeps its result in runs/<runId>/state.json and returns it on a repeat call.
  * @param {{config: ReturnType<import('../config.js').loadConfig>, deps?: {scout?: Function,
  *   surgeon?: Function, prove?: Function, land?: Function, sonarClient?: object, mcpReader?: object,
- *   token?: string, now?: () => Date, onLog?: (entry: object) => void}, rerunProof?: boolean}} options
+ *   token?: string, exclude?: string[], now?: () => Date, onLog?: (entry: object) => void}, rerunProof?: boolean}} options
+ *   deps.exclude: issue keys Scout must not pick (refused or already tried this shift).
  *   rerunProof: this is a resumed run that had a fix but no proof yet, so prover_prove logs "prover.rerun".
  */
 export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) {
@@ -106,6 +107,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     sonarClient,
     mcpReader,
     token,
+    exclude = [],
     now = () => new Date(),
     onLog,
   } = deps;
@@ -125,7 +127,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     const rd = runDir(runId);
     const saved = rd.readState().steps.scout_pick;
     if (saved) return saved;
-    const picked = await scout({ config, mcpReader, sonarClient, ...(token ? { token } : {}) });
+    const picked = await scout({ config, mcpReader, sonarClient, exclude, ...(token ? { token } : {}) });
     const result = { issue: picked.issue ?? null, source: picked.source ?? null, candidates: picked.candidates ?? 0 };
     if (result.source === 'api') result.fallbackReason = picked.fallbackReason ?? 'unknown (no reason given)';
     rd.saveStep('scout_pick', result);

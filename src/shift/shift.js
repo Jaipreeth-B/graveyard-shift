@@ -1,0 +1,289 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { defaultGit } from '../crew/surgeon.js';
+import { runScan as realRunScan } from '../sonar/scan.js';
+import { assertRunId, istIso, openRunDir } from '../run/run-dir.js';
+import { runOneFix as realRunOneFix, STEP_IDS } from '../workflow/one-fix.js';
+import { addRefusal, readJsonFile, refusedKeys, writeJsonFileAtomic } from './refuse-list.js';
+
+export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true });
+export const MAX_CREW_ERRORS_IN_A_ROW = 3;
+const FIX_FOLDER = /^fix-(\d+)$/;
+
+/** Thrown when a live crew already holds the shift lock. */
+export class ShiftLockedError extends Error {
+  constructor(pid) {
+    super(`another crew is working on this shift (pid ${pid})`);
+    this.name = 'ShiftLockedError';
+    this.pid = pid;
+  }
+}
+
+/** fix-01, fix-02, ... */
+export function fixId(n) {
+  return `fix-${String(n).padStart(2, '0')}`;
+}
+
+/** True when a process with this pid exists (EPERM means it exists but belongs to someone else). */
+export function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+function fixFolders(dir) {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && FIX_FOLDER.test(e.name))
+    .map((e) => Number(FIX_FOLDER.exec(e.name)[1]))
+    .sort((a, b) => a - b);
+}
+
+/** Counts from a ledger: proven, refused, crew errors and fixes tried. */
+export function countLedger(ledger) {
+  const fixes = ledger.fixes ?? [];
+  const proven = fixes.filter((f) => f.outcome === 'proven').length;
+  const refused = fixes.filter((f) => f.outcome === 'refused').length;
+  return { proven, refused, crewErrors: ledger.crewErrors ?? 0, fixes: proven + refused };
+}
+
+function resetWorkspace(git, config) {
+  let mergeHead = null;
+  try {
+    mergeHead = String(git(['rev-parse', '-q', '--verify', 'MERGE_HEAD']) ?? '').trim() || null;
+  } catch {
+    mergeHead = null;
+  }
+  if (mergeHead) git(['merge', '--abort']);
+  git(['reset', '--hard']);
+  git(['clean', '-fd']);
+  git(['checkout', config.stagingBranch]);
+}
+
+function lastFinishedStep(steps) {
+  return STEP_IDS.filter((id) => steps?.[id] !== undefined).at(-1) ?? null;
+}
+
+/** What a finished fix run means for the shift: outcome, reason and where it failed. */
+function classify(state) {
+  const steps = state?.steps ?? {};
+  const issue = steps.scout_pick?.issue ?? null;
+  const landing = steps.prover_land;
+  if (!issue) return { issue: null, outcome: 'nothing to land', reason: 'no issues left', failedAt: null };
+  if (landing?.outcome === 'proven') {
+    return { issue, outcome: 'proven', reason: landing.reason ?? 'proven and landed', failedAt: null };
+  }
+  if (landing?.outcome === 'refused') {
+    return { issue, outcome: 'refused', reason: landing.reason ?? 'refused', failedAt: landing.failedAt ?? null };
+  }
+  const fix = steps.surgeon_fix;
+  if (fix && !fix.ok) {
+    return { issue, outcome: 'refused', reason: `Surgeon gave up: ${fix.reason ?? 'no reason given'}`, failedAt: 'surgeon' };
+  }
+  return { issue, outcome: 'refused', reason: landing?.reason ?? 'nothing to land', failedAt: landing?.failedAt ?? null };
+}
+
+/**
+ * Runs (or resumes) one night shift: many crash-safe fixes in <runsDir>/<shiftId>/fix-NN, a ledger (shift.json),
+ * a shared refuse-list, a pid lock and a deadline fixed at the first start.
+ * @param {{config: object, deps?: {runOneFix?: Function, scan?: Function, git?: Function, now?: () => Date,
+ *   onLog?: Function, token?: string, sonarClient?: object, mcpReader?: object, pid?: number,
+ *   isPidAlive?: (pid: number) => boolean}, shiftId: string,
+ *   options?: {hours?: number, maxFixes?: number|null, retryRefused?: boolean, stagingScan?: boolean}}} args
+ *   Other deps are passed through to runOneFix (scout, surgeon, prove, land, ...).
+ * @returns {Promise<{status: 'finished'|'already-finished', counts: object, stopReason: string}>}
+ */
+export async function runShift({ config, deps = {}, shiftId, options = {} }) {
+  const {
+    runOneFix = realRunOneFix,
+    scan = realRunScan,
+    git = defaultGit(config),
+    now = () => new Date(),
+    onLog,
+    token,
+    sonarClient,
+    pid = process.pid,
+    isPidAlive: alive = isPidAlive,
+  } = deps;
+  const shift = openRunDir({ runsDir: config.runsDir, runId: assertRunId(shiftId), now, secrets: token ? [token] : [], onLog });
+  const dir = shift.paths.dir;
+  if (shift.isDone()) {
+    const done = shift.readDone();
+    return { status: 'already-finished', counts: done?.counts ?? null, stopReason: done?.stopReason ?? null };
+  }
+  mkdirSync(dir, { recursive: true });
+  const log = (event, message, details) => shift.log('shift', event, message, details);
+
+  // Lock: one crew per shift.
+  const lockPath = join(dir, 'lock');
+  if (existsSync(lockPath)) {
+    const holder = Number.parseInt(readFileSync(lockPath, 'utf8').trim(), 10);
+    if (holder !== pid && alive(holder)) throw new ShiftLockedError(holder);
+    if (holder !== pid) {
+      log('shift.stale_lock', `Previous crew (pid ${Number.isNaN(holder) ? '?' : holder}) stopped without clocking out; taking over`, {
+        stalePid: Number.isNaN(holder) ? null : holder,
+      });
+    }
+  }
+  writeFileSync(lockPath, `${pid}\n`);
+
+  // Ledger: the deadline is fixed at the first start and never moves.
+  const ledgerPath = join(dir, 'shift.json');
+  const saveLedger = () => writeJsonFileAtomic(ledgerPath, ledger);
+  let ledger = readJsonFile(ledgerPath, null);
+  const inLedger = (runId) => ledger.fixes.some((f) => f.runId === runId);
+  if (ledger) {
+    const folders = fixFolders(dir);
+    const last = folders.at(-1);
+    const pendingId = last !== undefined && !inLedger(fixId(last)) ? fixId(last) : null;
+    let message = 'Restarted after a crash: no fix was in progress';
+    if (pendingId) {
+      const steps = openRunDir({ runsDir: dir, runId: pendingId }).readState().steps;
+      const step = lastFinishedStep(steps);
+      message = step
+        ? `Restarted after a crash: ${pendingId} had finished ${step}; finished steps will not run again`
+        : `Restarted after a crash: ${pendingId} had finished no steps yet; it starts from its first step`;
+    }
+    log('shift.resumed', message, { fix: pendingId, deadline: ledger.deadline });
+  } else {
+    const start = now();
+    const opts = { ...DEFAULT_OPTIONS, ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) };
+    ledger = {
+      shiftId,
+      startedAt: istIso(start),
+      deadline: istIso(new Date(start.getTime() + opts.hours * 3600 * 1000)),
+      options: opts,
+      clockedIn: false,
+      crewErrors: 0,
+      crewErrorStreak: 0,
+      fixes: [],
+    };
+    saveLedger();
+    log('shift.started', `Shift ${shiftId} started; deadline ${ledger.deadline}`, { deadline: ledger.deadline, options: opts });
+  }
+  const opts = ledger.options;
+
+  // Clock-in: scan staging so issues fixed in earlier shifts show as closed (first start only).
+  if (opts.stagingScan && !ledger.clockedIn) {
+    resetWorkspace(git, config);
+    let message;
+    let details;
+    try {
+      const s = await scan({
+        cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg,
+        projectKey: config.targetProjectKey, branch: config.stagingBranch, token,
+      });
+      let task = null;
+      if (s.ok && s.ceTaskId && sonarClient?.waitForCeTask) task = await sonarClient.waitForCeTask(s.ceTaskId);
+      const status = task?.status ?? (s.ok ? 'not checked' : `scan failed (exit ${s.exitCode})`);
+      message = `Clock-in: scanned ${config.stagingBranch} so issues fixed in earlier shifts show as closed (${status})`;
+      details = { ok: Boolean(s.ok), ceTaskId: s.ceTaskId ?? null, taskStatus: task?.status ?? null, seconds: s.seconds ?? null };
+    } catch (err) {
+      message = `Clock-in: staging scan failed (${err?.message ?? err}); Scout may see issues that are already fixed`;
+      details = { ok: false };
+    }
+    log('shift.clock_in', message, details);
+    ledger.clockedIn = true;
+    saveLedger();
+  }
+
+  const fixConfig = { ...config, runsDir: dir };
+  const attempts = new Map();
+
+  const record = (entry, issue) => {
+    ledger.fixes.push(entry);
+    saveLedger();
+    if (entry.outcome === 'refused' && issue?.key) {
+      addRefusal(config.runsDir, issue.key, {
+        rule: issue.rule, file: issue.file, line: issue.line, reason: entry.reason, failedAt: entry.failedAt ?? null,
+        shiftId, fix: `${shiftId}/${entry.runId}`,
+      }, now);
+    }
+  };
+
+  const stopCheck = () => {
+    if (ledger.stopped?.reason) return ledger.stopped.reason;
+    const last = ledger.fixes.at(-1);
+    if (last && !last.issueKey && last.outcome === 'nothing to land') return 'no issues left';
+    if (ledger.crewErrorStreak >= MAX_CREW_ERRORS_IN_A_ROW) return `${MAX_CREW_ERRORS_IN_A_ROW} crew errors in a row`;
+    if (now().getTime() >= Date.parse(ledger.deadline)) return 'deadline passed';
+    if (opts.maxFixes && countLedger(ledger).fixes >= opts.maxFixes) return 'max fixes reached';
+    return null;
+  };
+
+  let stopReason = null;
+  for (;;) {
+    const folders = fixFolders(dir);
+    const lastFolder = folders.at(-1);
+    let n;
+    if (lastFolder !== undefined && !inLedger(fixId(lastFolder))) {
+      n = lastFolder; // resume the unfinished fix; no workspace reset
+    } else {
+      stopReason = stopCheck();
+      if (stopReason) break;
+      n = Math.max(0, lastFolder ?? 0, ...ledger.fixes.map((f) => f.n)) + 1;
+      resetWorkspace(git, config);
+    }
+    const runId = fixId(n);
+    const exclude = [...new Set([
+      ...(opts.retryRefused ? [] : refusedKeys(config.runsDir)),
+      ...ledger.fixes.map((f) => f.issueKey).filter(Boolean),
+    ])];
+    const journal = join(dir, runId, 'journal');
+    mkdirSync(journal, { recursive: true });
+    process.env.OMEGA_TOOL_JOURNAL_DIR = journal;
+
+    let result = null;
+    let error = null;
+    try {
+      result = await runOneFix({ config: fixConfig, deps: { ...deps, exclude }, runId });
+      if (result?.status === 'failed') error = `workflow ${result.workflowStatus ?? 'failed'}`;
+    } catch (err) {
+      error = err?.message ?? String(err);
+    }
+
+    if (error) {
+      const attempt = (attempts.get(runId) ?? 0) + 1;
+      attempts.set(runId, attempt);
+      ledger.crewErrors += 1;
+      ledger.crewErrorStreak += 1;
+      saveLedger();
+      if (attempt < 2) {
+        log('shift.crew_error', `Crew error on ${runId}: ${error}; retrying ${runId} once (it resumes)`, { fix: runId, attempt });
+        continue;
+      }
+      log('shift.crew_error', `Crew error on ${runId} again: ${error}; refusing the issue and moving on`, { fix: runId, attempt });
+      const issue = openRunDir({ runsDir: dir, runId }).readState().steps.scout_pick?.issue ?? null;
+      record({
+        n, runId, issueKey: issue?.key ?? null, outcome: 'refused', reason: `crew error: ${error}`, failedAt: 'crew', crewError: true,
+      }, issue);
+      continue;
+    }
+
+    ledger.crewErrorStreak = 0;
+    const c = classify(result.state);
+    const entry = { n, runId, issueKey: c.issue?.key ?? null, outcome: c.outcome, reason: c.reason, failedAt: c.failedAt };
+    record(entry, c.issue);
+    if (!c.issue) {
+      log('shift.fix_done', `${runId}: Scout found no issue left to fix`, { fix: runId, outcome: c.outcome });
+      continue;
+    }
+    log('shift.fix_done', `${runId}: ${c.outcome} ${c.issue.rule} ${c.issue.file}:${c.issue.line}${c.outcome === 'proven' ? '' : ` (${c.reason})`}`, {
+      fix: runId, issueKey: c.issue.key, outcome: c.outcome, reason: c.reason,
+    });
+  }
+
+  // Clock-out.
+  const counts = countLedger(ledger);
+  log('shift.stopped', `Shift stopped: ${stopReason}`, { reason: stopReason });
+  ledger.stopped = { reason: stopReason, at: istIso(now()) };
+  saveLedger();
+  shift.writeDone({ shiftId, stopReason, counts });
+  rmSync(lockPath, { force: true });
+  log('shift.clocked_out', `Clocked out: ${counts.proven} proven, ${counts.refused} refused, ${counts.crewErrors} crew errors, ${counts.fixes} fixes`, { counts });
+  return { status: 'finished', counts, stopReason };
+}

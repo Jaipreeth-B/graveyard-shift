@@ -1,0 +1,414 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadConfig } from '../src/config.js';
+import { openRunDir } from '../src/run/run-dir.js';
+import { addRefusal, readRefuseList, refusedKeys } from '../src/shift/refuse-list.js';
+import { countLedger, fixId, isPidAlive, runShift, ShiftLockedError } from '../src/shift/shift.js';
+import { parseShiftArgs, shiftArgv } from '../src/shift/args.js';
+
+const SHIFT_ID = '2026-12-18T0100-shift';
+const T0 = new Date('2026-12-17T19:30:00Z'); // 01:00 IST
+const ISSUES = ['A', 'B', 'C', 'D'].map((k, i) => ({
+  key: `AZ-${k}`, rule: 'javascript:S7773', file: `src/lib/${k}.js`, line: 10 + i, message: `fix ${k}`,
+}));
+
+const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'));
+const readLines = async (path) => (await readFile(path, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l));
+
+async function setup() {
+  const runsDir = await mkdtemp(join(tmpdir(), 'gs-shift-'));
+  const config = loadConfig({ HOME: '/home/x', RUNS_DIR: runsDir });
+  return { runsDir, config, shiftDir: join(runsDir, SHIFT_ID) };
+}
+
+function clock(start = T0) {
+  let t = start.getTime();
+  const now = () => new Date(t);
+  now.advance = (ms) => { t += ms; };
+  return now;
+}
+
+function fakeGit() {
+  const calls = [];
+  const git = (args) => {
+    calls.push(args.join(' '));
+    if (args[0] === 'rev-parse') throw new Error('no MERGE_HEAD');
+    return '';
+  };
+  return { git, calls };
+}
+
+/**
+ * A fake runOneFix: picks the first pool issue not in deps.exclude (or the one already saved in the fix folder),
+ * then acts out the next planned outcome: proven | refused | gaveup | throw | fail.
+ */
+function fakeRunOneFix(pool, plan) {
+  const calls = [];
+  const queue = [...plan];
+  const fn = async ({ config, deps, runId }) => {
+    calls.push({ runId, exclude: [...deps.exclude], journal: process.env.OMEGA_TOOL_JOURNAL_DIR });
+    const rd = openRunDir({ runsDir: config.runsDir, runId, now: deps.now });
+    if (rd.isDone()) return { status: 'already-finished', runId, state: rd.readState() };
+    let issue = rd.readState().steps.scout_pick?.issue;
+    if (issue === undefined) {
+      issue = pool.find((i) => !deps.exclude.includes(i.key)) ?? null;
+      rd.saveStep('scout_pick', { issue, source: 'mcp', candidates: issue ? 1 : 0 });
+    }
+    if (!issue) {
+      rd.saveStep('prover_land', { skipped: true, outcome: 'nothing to land', reason: 'no issue picked' });
+      rd.writeDone({ outcome: 'nothing to land' });
+      return { status: 'finished', runId, state: rd.readState() };
+    }
+    const step = queue.shift() ?? 'proven';
+    if (step === 'throw') throw new Error('Omega exploded');
+    if (step === 'fail') return { status: 'failed', runId, state: rd.readState(), workflowStatus: 'failed' };
+    if (step === 'gaveup') {
+      rd.saveStep('surgeon_fix', { ok: false, reason: 'change too big' });
+      rd.saveStep('prover_land', { skipped: true, outcome: 'nothing to land', reason: 'change too big' });
+    } else {
+      rd.saveStep('surgeon_fix', { ok: true, commit: 'abc' });
+      rd.saveStep('prover_prove', { proven: step === 'proven' });
+      rd.saveStep('prover_land', step === 'proven'
+        ? { landed: true, outcome: 'proven', reason: 'all good', failedAt: null }
+        : { landed: false, outcome: 'refused', reason: 'fake bugs survived', failedAt: 'mutation' });
+    }
+    rd.writeDone({ outcome: rd.readState().steps.prover_land.outcome });
+    return { status: 'finished', runId, state: rd.readState() };
+  };
+  return { fn, calls };
+}
+
+function deps({ run, git = fakeGit().git, now = clock(), ...rest }) {
+  return { runOneFix: run.fn, git, now, isPidAlive: () => false, ...rest };
+}
+
+test('refuse-list: addRefusal writes atomically with an IST time; refusedKeys lists the keys', async () => {
+  const { runsDir } = await setup();
+  try {
+    assert.deepEqual(readRefuseList(runsDir), { issues: {} });
+    assert.deepEqual(refusedKeys(runsDir), []);
+    addRefusal(runsDir, 'AZ-A', { rule: 'r', file: 'f.js', line: 3, reason: 'nope', failedAt: 'tests', shiftId: 's', fix: 's/fix-01' }, () => T0);
+    addRefusal(runsDir, 'AZ-B', { reason: 'also nope', shiftId: 's', fix: 's/fix-02' }, () => T0);
+    const list = await readJson(join(runsDir, 'refuse-list.json'));
+    assert.deepEqual(list.issues['AZ-A'], {
+      rule: 'r', file: 'f.js', line: 3, reason: 'nope', failedAt: 'tests', refusedAt: '2026-12-18T01:00:00.000+05:30', shiftId: 's', fix: 's/fix-01',
+    });
+    assert.deepEqual(refusedKeys(runsDir), ['AZ-A', 'AZ-B']);
+    assert.deepEqual(readdirSync(runsDir).filter((f) => f.endsWith('.tmp')), []);
+    assert.throws(() => addRefusal(runsDir, '', { reason: 'x' }), /issue key/);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a shift: ledger, refuse-list, exclude list, workspace reset and clock-out when no issues are left', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 3), ['proven', 'refused', 'gaveup']);
+    const g = fakeGit();
+    const result = await runShift({ config, deps: deps({ run, git: g.git }), shiftId: SHIFT_ID, options: { stagingScan: false } });
+    assert.deepEqual(result, {
+      status: 'finished', stopReason: 'no issues left', counts: { proven: 1, refused: 2, crewErrors: 0, fixes: 3 },
+    });
+    assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01', 'fix-02', 'fix-03', 'fix-04']);
+    assert.deepEqual(run.calls.map((c) => c.exclude), [[], ['AZ-A'], ['AZ-B', 'AZ-A'], ['AZ-B', 'AZ-C', 'AZ-A']]);
+    assert.equal(run.calls[1].journal, join(shiftDir, 'fix-02', 'journal'));
+
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(ledger.deadline, '2026-12-18T07:30:00.000+05:30');
+    assert.deepEqual(ledger.fixes.map(({ n, runId, issueKey, outcome }) => ({ n, runId, issueKey, outcome })), [
+      { n: 1, runId: 'fix-01', issueKey: 'AZ-A', outcome: 'proven' },
+      { n: 2, runId: 'fix-02', issueKey: 'AZ-B', outcome: 'refused' },
+      { n: 3, runId: 'fix-03', issueKey: 'AZ-C', outcome: 'refused' },
+      { n: 4, runId: 'fix-04', issueKey: null, outcome: 'nothing to land' },
+    ]);
+    assert.equal(ledger.stopped.reason, 'no issues left');
+
+    const refused = readRefuseList(runsDir).issues;
+    assert.deepEqual(Object.keys(refused).sort(), ['AZ-B', 'AZ-C']);
+    assert.equal(refused['AZ-B'].reason, 'fake bugs survived');
+    assert.equal(refused['AZ-B'].failedAt, 'mutation');
+    assert.equal(refused['AZ-B'].fix, `${SHIFT_ID}/fix-02`);
+    assert.equal(refused['AZ-C'].reason, 'Surgeon gave up: change too big');
+    assert.equal(refused['AZ-C'].file, 'src/lib/C.js');
+
+    // Each new fix starts from a clean staging checkout.
+    assert.equal(g.calls.filter((c) => c === 'checkout night-shift/staging').length, 4);
+    assert.deepEqual(g.calls.slice(0, 4), ['rev-parse -q --verify MERGE_HEAD', 'reset --hard', 'clean -fd', 'checkout night-shift/staging']);
+
+    const done = await readJson(join(shiftDir, 'done.json'));
+    assert.deepEqual(done.counts, result.counts);
+    assert.equal(existsSync(join(shiftDir, 'lock')), false);
+    const events = (await readLines(join(shiftDir, 'log.jsonl'))).map((e) => e.event);
+    assert.deepEqual(events.slice(-2), ['shift.stopped', 'shift.clocked_out']);
+    assert.equal(events.includes('shift.clock_in'), false);
+
+    const again = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID });
+    assert.deepEqual(again, { status: 'already-finished', counts: result.counts, stopReason: 'no issues left' });
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('refused issues stay excluded on a new shift unless retryRefused', async () => {
+  const { runsDir, config } = await setup();
+  try {
+    addRefusal(runsDir, 'AZ-A', { reason: 'old refusal', shiftId: 'old', fix: 'old/fix-01' });
+    const run = fakeRunOneFix(ISSUES.slice(0, 2), ['proven']);
+    await runShift({ config, deps: deps({ run }), shiftId: 'shift-two', options: { stagingScan: false, maxFixes: 1 } });
+    assert.deepEqual(run.calls[0].exclude, ['AZ-A']);
+    assert.equal((await readJson(join(runsDir, 'shift-two', 'shift.json'))).fixes[0].issueKey, 'AZ-B');
+
+    const retry = fakeRunOneFix(ISSUES.slice(0, 2), ['proven']);
+    await runShift({ config, deps: deps({ run: retry }), shiftId: 'shift-three', options: { stagingScan: false, maxFixes: 1, retryRefused: true } });
+    assert.deepEqual(retry.calls[0].exclude, []);
+    assert.equal((await readJson(join(runsDir, 'shift-three', 'shift.json'))).fixes[0].issueKey, 'AZ-A');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('stops: max fixes reached and deadline passed', async () => {
+  const { runsDir, config } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES, []);
+    const max = await runShift({ config, deps: deps({ run }), shiftId: 'max', options: { stagingScan: false, maxFixes: 2 } });
+    assert.equal(max.stopReason, 'max fixes reached');
+    assert.equal(max.counts.fixes, 2);
+
+    const now = clock();
+    const slow = fakeRunOneFix(ISSUES, []);
+    const slowFn = slow.fn;
+    slow.fn = async (args) => { now.advance(40 * 60 * 1000); return slowFn(args); };
+    const late = await runShift({ config, deps: deps({ run: slow, now }), shiftId: 'late', options: { stagingScan: false, hours: 1 } });
+    assert.equal(late.stopReason, 'deadline passed');
+    assert.equal(late.counts.fixes, 2); // started at 0 and 40 minutes; at 80 minutes the deadline had passed
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a crew error retries the same fix folder once (it resumes) and succeeds', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw', 'proven']);
+    const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
+    assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01', 'fix-01', 'fix-02']);
+    assert.deepEqual(result.counts, { proven: 1, refused: 0, crewErrors: 1, fixes: 1 });
+    const lines = await readLines(join(shiftDir, 'log.jsonl'));
+    assert.match(lines.find((l) => l.event === 'shift.crew_error').message, /Crew error on fix-01: Omega exploded; retrying fix-01 once/);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a crew error twice refuses the issue; 3 crew errors in a row stop the shift', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES, ['throw', 'fail', 'throw', 'throw']);
+    const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
+    assert.equal(result.stopReason, '3 crew errors in a row');
+    assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01', 'fix-01', 'fix-02', 'fix-02']);
+    assert.deepEqual(result.counts, { proven: 0, refused: 2, crewErrors: 4, fixes: 2 });
+    const refused = readRefuseList(runsDir).issues;
+    assert.equal(refused['AZ-A'].reason, 'crew error: workflow failed');
+    assert.equal(refused['AZ-B'].reason, 'crew error: Omega exploded');
+    assert.equal(refused['AZ-B'].failedAt, 'crew');
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(ledger.fixes[0].crewError, true);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a restart resumes the unfinished fix folder first, without a reset, and takes over a stale lock', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    mkdirSync(shiftDir, { recursive: true });
+    writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({
+      shiftId: SHIFT_ID, startedAt: '2026-12-18T01:00:00.000+05:30', deadline: '2026-12-18T07:30:00.000+05:30',
+      options: { hours: 6.5, maxFixes: 1, retryRefused: false, stagingScan: true }, clockedIn: true,
+      crewErrors: 0, crewErrorStreak: 0, fixes: [],
+    }));
+    const fix = openRunDir({ runsDir: shiftDir, runId: 'fix-01' });
+    fix.saveStep('scout_pick', { issue: ISSUES[2], source: 'mcp', candidates: 1 });
+    fix.saveStep('surgeon_fix', { ok: true, commit: 'abc' });
+    const dead = spawnSync(process.execPath, ['-e', '0']).pid;
+    writeFileSync(join(shiftDir, 'lock'), `${dead}\n`);
+
+    const run = fakeRunOneFix(ISSUES, ['proven']);
+    const g = fakeGit();
+    const scans = [];
+    const result = await runShift({
+      config, shiftId: SHIFT_ID, options: { maxFixes: 5 },
+      deps: { ...deps({ run, git: g.git }), isPidAlive, scan: async () => { scans.push(1); return { ok: true }; } },
+    });
+    assert.equal(result.stopReason, 'max fixes reached'); // the saved options win over this restart's options
+    assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01']);
+    assert.deepEqual(g.calls, []);
+    assert.deepEqual(scans, []);
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(ledger.fixes[0].issueKey, 'AZ-C');
+    const lines = await readLines(join(shiftDir, 'log.jsonl'));
+    assert.equal(lines[0].event, 'shift.stale_lock');
+    assert.equal(lines[0].message, `Previous crew (pid ${dead}) stopped without clocking out; taking over`);
+    assert.equal(lines[1].event, 'shift.resumed');
+    assert.equal(lines[1].message, 'Restarted after a crash: fix-01 had finished surgeon_fix; finished steps will not run again');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a live lock refuses to start; isPidAlive tells live from dead', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    mkdirSync(shiftDir, { recursive: true });
+    writeFileSync(join(shiftDir, 'lock'), '4242\n');
+    const run = fakeRunOneFix(ISSUES, []);
+    await assert.rejects(
+      runShift({ config, deps: { ...deps({ run }), isPidAlive: (pid) => pid === 4242 }, shiftId: SHIFT_ID }),
+      (err) => err instanceof ShiftLockedError && /another crew is working on this shift \(pid 4242\)/.test(err.message),
+    );
+    assert.equal(run.calls.length, 0);
+    assert.equal(existsSync(join(shiftDir, 'shift.json')), false);
+    assert.equal(isPidAlive(process.pid), true);
+    assert.equal(isPidAlive(spawnSync(process.execPath, ['-e', '0']).pid), false);
+    assert.equal(isPidAlive(Number.NaN), false);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('the deadline is fixed at the first start and does not move on a restart', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const now = clock();
+    const run = fakeRunOneFix(ISSUES, ['proven']);
+    let resets = 0;
+    const crashingGit = (args) => {
+      if (args[0] === 'checkout' && ++resets === 2) throw new Error('simulated crash');
+      if (args[0] === 'rev-parse') throw new Error('none');
+      return '';
+    };
+    await assert.rejects(
+      runShift({ config, deps: deps({ run, git: crashingGit, now }), shiftId: SHIFT_ID, options: { stagingScan: false, hours: 1 } }),
+      /simulated crash/,
+    );
+    const first = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(first.deadline, '2026-12-18T02:00:00.000+05:30');
+
+    now.advance(2 * 3600 * 1000);
+    const result = await runShift({ config, deps: deps({ run, now }), shiftId: SHIFT_ID, options: { stagingScan: false, hours: 6.5 } });
+    assert.equal(result.stopReason, 'deadline passed');
+    const after = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(after.deadline, first.deadline);
+    assert.equal(after.startedAt, first.startedAt);
+    const resumed = (await readLines(join(shiftDir, 'log.jsonl'))).find((l) => l.event === 'shift.resumed');
+    assert.equal(resumed.message, 'Restarted after a crash: no fix was in progress');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('clock-in scans staging in the target dir and waits for the analysis, once', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix([], []);
+    const scans = [];
+    const waited = [];
+    const result = await runShift({
+      config, shiftId: SHIFT_ID, options: {},
+      deps: {
+        ...deps({ run }),
+        token: 'squ_shift_secret',
+        scan: async (opts) => { scans.push(opts); return { ok: true, ceTaskId: 'ce-1', seconds: 9 }; },
+        sonarClient: { waitForCeTask: async (id) => { waited.push(id); return { status: 'SUCCESS' }; } },
+      },
+    });
+    assert.equal(result.stopReason, 'no issues left');
+    assert.equal(scans.length, 1);
+    assert.equal(scans[0].cwd, config.targetDir);
+    assert.equal(scans[0].branch, 'night-shift/staging');
+    assert.equal(scans[0].projectKey, config.targetProjectKey);
+    assert.deepEqual(waited, ['ce-1']);
+    const lines = await readLines(join(shiftDir, 'log.jsonl'));
+    const clockIn = lines.find((l) => l.event === 'shift.clock_in');
+    assert.match(clockIn.message, /^Clock-in: scanned night-shift\/staging .*\(SUCCESS\)$/);
+    assert.match(clockIn.at, /\+05:30$/);
+    assert.equal((await readJson(join(shiftDir, 'shift.json'))).clockedIn, true);
+
+    // A failing scan is logged and the shift carries on.
+    const failing = await runShift({
+      config, shiftId: 'scan-fails', options: {},
+      deps: { ...deps({ run }), scan: async () => { throw new Error('scanner missing'); } },
+    });
+    assert.equal(failing.status, 'finished');
+    const failLine = (await readLines(join(runsDir, 'scan-fails', 'log.jsonl'))).find((l) => l.event === 'shift.clock_in');
+    assert.match(failLine.message, /staging scan failed \(scanner missing\)/);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('with the real runOneFix: Scout gets the exclude list and each fix folder is a normal run folder', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const excludes = [];
+    const fakeCrew = {
+      async scout({ exclude }) {
+        excludes.push(exclude);
+        const issue = ISSUES.slice(0, 2).find((i) => !exclude.includes(i.key)) ?? null;
+        return { issue, source: 'mcp', candidates: issue ? 1 : 0 };
+      },
+      async surgeon({ issue }) {
+        return { ok: true, branch: `night-shift/fix-${issue.key}`, commit: 'c0ffee1', file: issue.file, changedRange: [1, 1], linesChanged: 1 };
+      },
+      async prove() {
+        return { proven: true, failedAt: null, reason: 'all good', evidence: {} };
+      },
+      async land() {
+        return { landed: true, stagingCommit: 'c0ffee1' };
+      },
+    };
+    const result = await runShift({
+      config, shiftId: SHIFT_ID, options: { stagingScan: false },
+      deps: { ...fakeCrew, git: fakeGit().git, now: clock(), isPidAlive: () => false },
+    });
+    assert.deepEqual(result, { status: 'finished', stopReason: 'no issues left', counts: { proven: 2, refused: 0, crewErrors: 0, fixes: 2 } });
+    assert.deepEqual(excludes, [[], ['AZ-A'], ['AZ-A', 'AZ-B']]);
+    for (const n of [1, 2, 3]) {
+      assert.equal(existsSync(join(shiftDir, fixId(n), 'done.json')), true);
+      assert.equal(existsSync(join(shiftDir, fixId(n), 'state.json')), true);
+    }
+    const fixLog = await readLines(join(shiftDir, 'fix-01', 'log.jsonl'));
+    assert.ok(fixLog.some((l) => l.event === 'surgeon.fixed'));
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('countLedger and fixId', () => {
+  assert.equal(fixId(2), 'fix-02');
+  assert.equal(fixId(123), 'fix-123');
+  assert.deepEqual(countLedger({ fixes: [{ outcome: 'proven' }, { outcome: 'refused' }, { outcome: 'nothing to land' }], crewErrors: 2 }),
+    { proven: 1, refused: 1, crewErrors: 2, fixes: 2 });
+});
+
+test('shift arguments parse and round-trip with an explicit shift id', () => {
+  const parsed = parseShiftArgs(['--hours', '2.5', '--max-fixes=3', '--retry-refused', '--no-staging-scan'], () => T0);
+  assert.deepEqual(parsed, {
+    shiftId: '2026-12-18T0100-shift', options: { hours: 2.5, maxFixes: 3, retryRefused: true, stagingScan: false },
+  });
+  assert.deepEqual(shiftArgv(parsed), ['--shift-id', '2026-12-18T0100-shift', '--hours', '2.5', '--max-fixes', '3', '--retry-refused', '--no-staging-scan']);
+  assert.deepEqual(parseShiftArgs(shiftArgv(parsed)), parsed);
+  assert.deepEqual(shiftArgv(parseShiftArgs(['--shift-id', 'x'])), ['--shift-id', 'x']);
+  assert.throws(() => parseShiftArgs(['--max-fixes', '1.5']), /whole number/);
+  assert.throws(() => parseShiftArgs(['--hours', '0']), /positive number/);
+  assert.throws(() => parseShiftArgs(['--bogus']), /Unknown argument: --bogus/);
+  assert.throws(() => parseShiftArgs(['--shift-id', '../x']), /Invalid run id/);
+});

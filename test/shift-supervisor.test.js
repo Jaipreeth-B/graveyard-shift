@@ -1,0 +1,164 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { countFixEvents, runKillDrill } from '../src/shift/kill-drill.js';
+import { superviseShift } from '../src/shift/supervisor.js';
+
+// test/fixtures/shift-child.js stands in for bin/shift.js: it kills itself, finishes, waits or reports a lock.
+const FIXTURE = fileURLToPath(new URL('./fixtures/shift-child.js', import.meta.url));
+const SHIFT_ID = 'drill-shift';
+
+const childEnv = () => {
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  return env;
+};
+const readLines = (path) => readFileSync(path, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const starts = (dir) => readFileSync(join(dir, 'starts'), 'utf8').split('\n').filter(Boolean).length;
+
+async function waitFor(check, timeoutMs = 10000) {
+  const started = Date.now();
+  while (!check()) {
+    if (Date.now() - started > timeoutMs) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+async function setup() {
+  const runsDir = await mkdtemp(join(tmpdir(), 'gs-supervisor-'));
+  return { runsDir, shiftDir: join(runsDir, SHIFT_ID) };
+}
+
+const supervise = (runsDir, shiftDir, mode, extra = {}) => superviseShift({
+  runsDir, shiftId: SHIFT_ID, childArgv: [FIXTURE, shiftDir, mode], delaysMs: [10, 20], env: childEnv(), ...extra,
+});
+
+test('supervisor restarts a crew killed with SIGKILL and exits 0 once done.json exists', async () => {
+  const { runsDir, shiftDir } = await setup();
+  try {
+    const code = await supervise(runsDir, shiftDir, 'die-once').done;
+    assert.equal(code, 0);
+    assert.equal(starts(shiftDir), 2);
+    assert.equal(readFileSync(join(shiftDir, 'supervisor.pid'), 'utf8').trim(), String(process.pid));
+    const restart = readLines(join(shiftDir, 'log.jsonl')).filter((l) => l.event === 'supervisor.restart');
+    assert.equal(restart.length, 1);
+    assert.equal(restart[0].role, 'supervisor');
+    assert.equal(restart[0].message, 'Crew stopped unexpectedly (signal SIGKILL); restarting in 0.01s, restart 1 of 20');
+    assert.match(restart[0].at, /\+05:30$/);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('supervisor gives up after the restart limit', async () => {
+  const { runsDir, shiftDir } = await setup();
+  try {
+    const code = await supervise(runsDir, shiftDir, 'die-always', { maxRestarts: 2 }).done;
+    assert.equal(code, 1);
+    assert.equal(starts(shiftDir), 3);
+    const lines = readLines(join(shiftDir, 'log.jsonl'));
+    assert.deepEqual(lines.map((l) => l.event), ['supervisor.restart', 'supervisor.restart', 'supervisor.gave_up']);
+    assert.match(lines[1].message, /restarting in 0\.02s, restart 2 of 2$/);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('supervisor does not restart a crew that cannot get the shift lock', async () => {
+  const { runsDir, shiftDir } = await setup();
+  try {
+    assert.equal(await supervise(runsDir, shiftDir, 'locked').done, 1);
+    assert.equal(starts(shiftDir), 1);
+    assert.match(readLines(join(shiftDir, 'log.jsonl'))[0].message, /another crew holds the shift lock; not restarting/);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('SIGTERM to the supervisor is forwarded to the crew and nothing restarts', async () => {
+  const { runsDir, shiftDir } = await setup();
+  try {
+    const sup = supervise(runsDir, shiftDir, 'wait');
+    await waitFor(() => existsSync(join(shiftDir, 'ready')));
+    const childPid = sup.child.pid;
+    sup.stop('SIGTERM');
+    assert.equal(await sup.done, 143);
+    assert.equal(starts(shiftDir), 1);
+    assert.throws(() => process.kill(childPid, 0));
+    const lines = readLines(join(shiftDir, 'log.jsonl'));
+    assert.deepEqual(lines.map((l) => [l.event, l.message]), [['supervisor.stopped', 'Stopped by a human; not restarting']]);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('SIGINT during the restart wait ends the supervisor with 130', async () => {
+  const { runsDir, shiftDir } = await setup();
+  try {
+    const sup = supervise(runsDir, shiftDir, 'die-always', { delaysMs: [60000] });
+    await waitFor(() => existsSync(join(shiftDir, 'log.jsonl')));
+    sup.stop('SIGINT');
+    assert.equal(await sup.done, 130);
+    assert.equal(starts(shiftDir), 1);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('kill drill waits for the nth event, writes the labelled drill line and SIGKILLs the crew', async () => {
+  const { runsDir, shiftDir } = await setup();
+  const child = spawn(process.execPath, [FIXTURE, shiftDir, 'wait'], { env: childEnv(), stdio: 'ignore' });
+  try {
+    const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve(signal)));
+    await waitFor(() => existsSync(join(shiftDir, 'ready')));
+    writeFileSync(join(shiftDir, 'worker.pid'), `${child.pid}\n`);
+    writeFileSync(join(shiftDir, 'supervisor.pid'), '999999\n');
+    mkdirSync(join(shiftDir, 'fix-01'), { recursive: true });
+    mkdirSync(join(shiftDir, 'fix-02'), { recursive: true });
+    const fixed = (n) => `${JSON.stringify({ at: 'x', role: 'surgeon', event: 'surgeon.fixed', message: `fixed ${n}` })}\n`;
+    writeFileSync(join(shiftDir, 'fix-01', 'log.jsonl'), fixed(1));
+
+    const drill = runKillDrill({ runsDir, shiftId: SHIFT_ID, afterEvent: 'surgeon.fixed', nth: 2, delaySeconds: 0.05, pollMs: 20 });
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(existsSync(join(shiftDir, 'log.jsonl')), false); // still waiting for the 2nd surgeon.fixed
+    writeFileSync(join(shiftDir, 'fix-02', 'log.jsonl'), `${fixed(2)}{"half`);
+    assert.deepEqual(await drill, { pid: child.pid });
+    assert.equal(await exited, 'SIGKILL');
+    assert.equal(countFixEvents(shiftDir, 'surgeon.fixed'), 2);
+
+    const [line] = readLines(join(shiftDir, 'log.jsonl'));
+    assert.equal(line.role, 'drill');
+    assert.equal(line.event, 'drill.kill');
+    assert.equal(line.message, `PLANNED DRILL: killing the crew (pid ${child.pid}) with SIGKILL mid-shift to prove crash recovery`);
+  } finally {
+    child.kill('SIGKILL');
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('kill drill never kills the supervisor', async () => {
+  const { runsDir, shiftDir } = await setup();
+  try {
+    mkdirSync(join(shiftDir, 'fix-01'), { recursive: true });
+    writeFileSync(join(shiftDir, 'fix-01', 'log.jsonl'), '{"event":"surgeon.fixed"}\n');
+    writeFileSync(join(shiftDir, 'worker.pid'), '4242\n');
+    writeFileSync(join(shiftDir, 'supervisor.pid'), '4242\n');
+    const killed = [];
+    await assert.rejects(
+      runKillDrill({ runsDir, shiftId: SHIFT_ID, afterEvent: 'surgeon.fixed', delaySeconds: 0, kill: (pid) => killed.push(pid) }),
+      /Refusing to kill pid 4242/,
+    );
+    assert.deepEqual(killed, []);
+    await assert.rejects(
+      runKillDrill({ runsDir, shiftId: SHIFT_ID, afterEvent: 'prover.verdict', delaySeconds: 0, pollMs: 5, timeoutMs: 30 }),
+      /No prover.verdict #1 within 30 ms/,
+    );
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});

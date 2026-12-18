@@ -23,3 +23,5 @@ Tirion fixed three problems from the first real run (runs/2026-12-18T0008-one-fi
 SonarQube's gate caught 2 ReDoS-prone regexes (S8786) and a PATH-dependent command (S4036) in Tirion's crew code; Tirion fixed them.
 
 Milestone 2 started: one fix made crash-safe (Surgeon reuses a committed fix instead of calling Tirion again; landing is check-first; Omega's refusal to repeat an indeterminate step is reconciled against git and SonarQube).
+
+Milestone 2: shift loop with refuse-list, automatic restart supervisor and a labelled kill drill.
