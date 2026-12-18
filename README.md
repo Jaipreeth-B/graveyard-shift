@@ -41,6 +41,19 @@ Where things go (`runs/`):
 - `runs/<shiftId>/fix-01/`, `fix-02/`, ...: one normal run folder per fix (log.jsonl, state.json, checkpoint, journal, trace).
 - `runs/refuse-list.json`: issues refused in any shift, with the reason; later shifts skip them.
 
+## The fire drill
+
+Before a shift the crew practises on a tiny proving-ground library (`drill/proving-ground/`, CommonJS, mocha) full of traps: real SonarQube issues whose obvious fix changes behaviour (`!isNaN` -> `Number.isNaN`, `isFinite` -> `Number.isFinite`, a numeric compare added to a deliberate text sort, an initial value added to `reduce`), plus 2 safe controls (`parseInt`/`parseFloat` -> `Number.*`, which really are identical).
+
+```sh
+npm run drill                                   # every trap, control and bad fix
+npm run drill -- --only T1,T5,C1,B1,B2,B3       # a quick drill
+```
+
+The drill copies the template into `DRILL_DIR` (default `~/ns-work/proving-ground`; the operator installs its `node_modules`, the drill never runs npm), commits it on `drill/staging`, scans it into the SonarQube project `DRILL_PROJECT_KEY` (default `mohanakrishna090033_proving-ground`), then sends each flagged trap and control through Surgeon (a real Tirion call) and the Prover. Hidden checks in `drill/judge/` (Tirion never sees them) decide whether each fix kept behaviour. It also feeds 3 deliberately bad fixes (`drill/bad-fixes/`) straight to the Prover: one the tests catch, one only the whole-function fake-bug test catches, and one that leaves the SonarQube issue in place. Nothing is ever landed, and every fix branch is deleted afterwards.
+
+The drill passes only if no behaviour-changing fix is proven and all bad fixes are refused. Results go to `runs/<YYYY-MM-DDTHHMM>-drill/drill.json` and `log.jsonl` (`drill.started`, one `drill.item` per item, `drill.passed` / `drill.failed`). `drill/` is excluded from this repo's own SonarQube analysis.
+
 ## How it is built
 
 Every code change in this repo is written by Tirion and checked by SonarQube Cloud. The build log is in [docs/build-log.md](docs/build-log.md).

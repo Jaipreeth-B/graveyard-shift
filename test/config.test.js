@@ -42,7 +42,7 @@ test('loadConfig() honours overrides', () => {
     SONAR_MCP_URL: 'm', ALLOWED_RULES: ' js:S1, js:S2 ,', TIRION_BIN: 't', GIT_BIN: 'g', TIRION_MODEL: 'mo',
     TIRION_BUILD_PROVIDER_PROFILE: 'p', TIRION_MAX_REQUESTS: '3', TIRION_TIMEOUT_MS: '1000',
     MAX_CHANGED_LINES: 'nope', STRYKER_CONFIG_PATH: 'sc', MIN_MUTATION_SCORE: '0.9', PUSH_STAGING: '0',
-    MAX_MUTATE_LINES: '50', CONFIRM_ON_STAGING: '0',
+    MAX_MUTATE_LINES: '50', CONFIRM_ON_STAGING: '0', DRILL_DIR: 'dd', DRILL_PROJECT_KEY: 'dk',
   });
   assert.deepEqual({ ...c }, {
     sonarHost: 'h', sonarOrg: 'o', targetProjectKey: 'k', targetDir: 'd',
@@ -50,8 +50,11 @@ test('loadConfig() honours overrides', () => {
     sonarMcpUrl: 'm', allowedRules: ['js:S1', 'js:S2'], tirionBin: 't', gitBin: 'g', tirionModel: 'mo',
     tirionProviderProfile: 'p', tirionMaxRequests: 3, tirionTimeoutMs: 1000, maxChangedLines: 20,
     targetTestCommand: c.targetTestCommand, strykerConfigPath: 'sc', minMutationScore: 0.9, pushStaging: false,
-    maxMutateLines: 50, confirmOnStaging: false,
+    maxMutateLines: 50, confirmOnStaging: false, drillDir: 'dd', drillProjectKey: 'dk',
   });
+  const d = loadConfig({ HOME: '/home/x' });
+  assert.equal(d.drillDir, '/home/x/ns-work/proving-ground');
+  assert.equal(d.drillProjectKey, 'mohanakrishna090033_proving-ground');
   assert.equal(loadConfig({ MAX_MUTATE_LINES: '-3' }).maxMutateLines, 200);
   assert.equal(loadConfig({ MIN_MUTATION_SCORE: '2' }).minMutationScore, 0.8);
   assert.equal(loadConfig({ MIN_MUTATION_SCORE: '0' }).minMutationScore, 0);

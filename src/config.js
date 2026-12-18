@@ -18,7 +18,8 @@ const DEFAULT_TEST_COMMAND = [
  *   sonarMcpUrl: string, allowedRules: readonly string[], tirionBin: string, gitBin: string, tirionModel: string,
  *   tirionProviderProfile: string, tirionMaxRequests: number, tirionTimeoutMs: number,
  *   maxChangedLines: number, targetTestCommand: readonly string[], strykerConfigPath: string,
- *   minMutationScore: number, pushStaging: boolean, maxMutateLines: number, confirmOnStaging: boolean}>}
+ *   minMutationScore: number, pushStaging: boolean, maxMutateLines: number, confirmOnStaging: boolean,
+ *   drillDir: string, drillProjectKey: string}>}
  */
 export function loadConfig(env = process.env) {
   const home = env.HOME || homedir();
@@ -46,6 +47,8 @@ export function loadConfig(env = process.env) {
     pushStaging: env.PUSH_STAGING !== '0',
     maxMutateLines: positiveInt(env.MAX_MUTATE_LINES, 200),
     confirmOnStaging: env.CONFIRM_ON_STAGING !== '0',
+    drillDir: env.DRILL_DIR || `${home}/ns-work/proving-ground`,
+    drillProjectKey: env.DRILL_PROJECT_KEY || 'mohanakrishna090033_proving-ground',
   });
 }
 
