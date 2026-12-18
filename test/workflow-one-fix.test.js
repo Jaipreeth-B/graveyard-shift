@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as defaultFs from 'node:fs';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -93,12 +94,21 @@ test('run dir writes state atomically, redacts secrets and appends trace', async
   const runsDir = await mkdtemp(join(tmpdir(), 'gs-rundir-'));
   try {
     const seen = [];
-    const rd = openRunDir({ runsDir, runId: 'r1', secrets: [TOKEN], onLog: (e) => seen.push(e) });
+    let fsyncCalled = 0;
+    const customFs = {
+      ...defaultFs,
+      fsyncSync(...args) {
+        fsyncCalled += 1;
+        return defaultFs.fsyncSync(...args);
+      },
+    };
+    const rd = openRunDir({ runsDir, runId: 'r1', secrets: [TOKEN], onLog: (e) => seen.push(e), fs: customFs });
     assert.deepEqual(rd.readState(), { runId: 'r1', steps: {} });
     assert.equal(rd.readCheckpoint(), null);
     assert.deepEqual(rd.readTrace(), []);
     assert.deepEqual(rd.readLog(), []);
     rd.saveStep('a', { value: `token ${TOKEN}` });
+    assert.ok(fsyncCalled > 0, 'fsyncSync should be called on atomic write');
     assert.equal(rd.readState().steps.a.value, 'token ***');
     assert.equal(existsSync(`${rd.paths.state}.tmp`), false);
     rd.log('scout', 'e', `msg ${TOKEN}`, { extra: 1 });

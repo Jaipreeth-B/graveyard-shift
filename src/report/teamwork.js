@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runCommand } from './exec.js';
+import { writeAtomicDurable } from '../run/run-dir.js';
 
 const FIX_DIR = /^fix-\d+$/;
 export const TEAMWORK_TIMEOUT_MS = 60000;
@@ -31,8 +32,7 @@ export function mergeTraces(shiftDir) {
     }
   }
   const out = join(shiftDir, 'trace.json');
-  writeFileSync(`${out}.tmp`, `${JSON.stringify(events, null, 2)}\n`);
-  renameSync(`${out}.tmp`, out);
+  writeAtomicDurable(out, `${JSON.stringify(events, null, 2)}\n`);
   return { path: out, events: events.length };
 }
 
@@ -46,7 +46,13 @@ export function mergeTraces(shiftDir) {
  */
 export async function runTeamworkCheck({ shiftDir, omegaBin, run = runCommand, timeoutMs = TEAMWORK_TIMEOUT_MS, tracePath }) {
   try {
-    const trace = tracePath ?? mergeTraces(shiftDir).path;
+    const traceRes = tracePath
+      ? { path: tracePath, events: (existsSync(tracePath) ? (JSON.parse(readFileSync(tracePath, 'utf8'))?.length ?? 0) : 0) }
+      : mergeTraces(shiftDir);
+    if (traceRes.events === 0) {
+      return { status: 'n/a', score: null, passed: true, notApplicable: true, events: 0 };
+    }
+    const trace = traceRes.path;
     if (!omegaBin || !existsSync(omegaBin)) return { passed: false, error: `omega binary not found at ${omegaBin}` };
     const r = await run(omegaBin, ['trace', 'communication-review', '--trace-file', trace, '--check', '--json'], { timeoutMs });
     if (r.code === null || r.code === undefined) return { passed: false, error: r.error ?? 'omega did not run' };

@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { istIso } from '../run/run-dir.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { istIso, writeAtomicDurable } from '../run/run-dir.js';
 
 /** Reads a JSON file, or returns `fallback` when it does not exist. */
 export function readJsonFile(path, fallback = null) {
@@ -9,11 +9,8 @@ export function readJsonFile(path, fallback = null) {
 }
 
 /** Writes a JSON file atomically: a tmp file in the same folder, then rename over the target. */
-export function writeJsonFileAtomic(path, value) {
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
-  renameSync(tmp, path);
+export function writeJsonFileAtomic(path, value, fsModule) {
+  writeAtomicDurable(path, `${JSON.stringify(value, null, 2)}\n`, fsModule);
 }
 
 /** The refuse-list path, shared by every shift: <runsDir>/refuse-list.json. */

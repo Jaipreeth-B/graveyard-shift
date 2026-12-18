@@ -29,7 +29,7 @@ async function makeRepo() {
   return { dir, git, config };
 }
 
-function fakeRunner(edit, stdout = '') {
+function fakeRunner(edit, stdout = JSON.stringify({ outcome: { status: 'success' }, usage: { turn: { estimated_usd_micros: 125000 } } })) {
   const inputs = [];
   return {
     inputs,
@@ -236,6 +236,46 @@ test('changedRange spans the new side of all hunks', () => {
   const diff = '@@ -2 +2 @@\n-a\n+b\n@@ -10,3 +10,4 @@\n@@ -20,2 +21,0 @@\n';
   assert.deepEqual(changedRange(diff), [2, 21]);
   assert.equal(changedRange(''), null);
+});
+
+test('surgeon marks infrastructure failures with infra: true', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    // 1. Runner throws exception
+    const throwingRunner = {
+      async run() {
+        throw new Error('Workspace record corrupt or network failed');
+      },
+    };
+    const res1 = await surgeon({ issue, config, git, runner: throwingRunner, sandbox });
+    assert.equal(res1.ok, false);
+    assert.equal(res1.infra, true);
+    assert.match(res1.reason, /Workspace record corrupt/);
+
+    // 2. Tirion returns error status
+    const errorStatusRunner = {
+      async run() {
+        return { stdout: JSON.stringify({ outcome: { status: 'error', reason: 'Provider auth failed' } }), exitCode: 0 };
+      },
+    };
+    const res2 = await surgeon({ issue, config, git, runner: errorStatusRunner, sandbox });
+    assert.equal(res2.ok, false);
+    assert.equal(res2.infra, true);
+    assert.match(res2.reason, /Provider auth failed/);
+
+    // 3. No result JSON output
+    const noJsonRunner = {
+      async run() {
+        return { stdout: 'not json', exitCode: 0 };
+      },
+    };
+    const res3 = await surgeon({ issue, config, git, runner: noJsonRunner, sandbox });
+    assert.equal(res3.ok, false);
+    assert.equal(res3.infra, true);
+    assert.match(res3.reason, /no result JSON/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('tirionProfile wraps Tirion in setpriv --pdeathsig KILL', () => {

@@ -1,8 +1,48 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, appendFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import * as defaultFs from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** Writes a file atomically and fsyncs the tmp file and parent directory. */
+export function writeAtomicDurable(path, content, fsModule = defaultFs) {
+  const dir = dirname(path);
+  fsModule.mkdirSync(dir, { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  const fd = fsModule.openSync(tmp, 'w');
+  try {
+    fsModule.writeSync(fd, content);
+    fsModule.fsyncSync(fd);
+  } finally {
+    fsModule.closeSync(fd);
+  }
+  fsModule.renameSync(tmp, path);
+  try {
+    const dirFd = fsModule.openSync(dir, 'r');
+    try {
+      fsModule.fsyncSync(dirFd);
+    } finally {
+      fsModule.closeSync(dirFd);
+    }
+  } catch (err) {
+    if (!['EINVAL', 'EISDIR', 'EPERM', 'EBADF'].includes(err.code)) {
+      throw err;
+    }
+  }
+}
+
+/** Appends a line to a file and fsyncs the descriptor. */
+export function appendDurable(path, content, fsModule = defaultFs) {
+  const dir = dirname(path);
+  fsModule.mkdirSync(dir, { recursive: true });
+  const fd = fsModule.openSync(path, 'a');
+  try {
+    fsModule.writeSync(fd, content);
+    fsModule.fsyncSync(fd);
+  } finally {
+    fsModule.closeSync(fd);
+  }
+}
 
 /** ISO time in India Standard Time, e.g. 2026-12-18T01:30:00.000+05:30. */
 export function istIso(date = new Date()) {
@@ -37,7 +77,7 @@ function redactAll(text, secrets) {
  * @param {{runsDir: string, runId: string, now?: () => Date, secrets?: string[],
  *   onLog?: (entry: object) => void}} options
  */
-export function openRunDir({ runsDir, runId, now = () => new Date(), secrets = [], onLog }) {
+export function openRunDir({ runsDir, runId, now = () => new Date(), secrets = [], onLog, fs: customFs = defaultFs }) {
   const dir = join(runsDir, assertRunId(runId));
   const paths = {
     dir,
@@ -49,18 +89,15 @@ export function openRunDir({ runsDir, runId, now = () => new Date(), secrets = [
     journal: join(dir, 'journal'),
   };
   const clean = (text) => redactAll(text, secrets);
-  const ensureDir = () => mkdirSync(dir, { recursive: true });
+  const ensureDir = () => customFs.mkdirSync(dir, { recursive: true });
 
   function readJson(path, fallback) {
-    if (!existsSync(path)) return fallback;
-    return JSON.parse(readFileSync(path, 'utf8'));
+    if (!customFs.existsSync(path)) return fallback;
+    return JSON.parse(customFs.readFileSync(path, 'utf8'));
   }
 
   function writeJsonAtomic(path, value) {
-    ensureDir();
-    const tmp = `${path}.tmp`;
-    writeFileSync(tmp, `${clean(JSON.stringify(value, null, 2))}\n`);
-    renameSync(tmp, path);
+    writeAtomicDurable(path, `${clean(JSON.stringify(value, null, 2))}\n`, customFs);
   }
 
   function readState() {
@@ -86,14 +123,14 @@ export function openRunDir({ runsDir, runId, now = () => new Date(), secrets = [
     log(role, event, message, details = {}) {
       ensureDir();
       const entry = JSON.parse(clean(JSON.stringify({ at: istIso(now()), role, event, message, ...details })));
-      appendFileSync(paths.log, `${JSON.stringify(entry)}\n`);
+      appendDurable(paths.log, `${JSON.stringify(entry)}\n`, customFs);
       onLog?.(entry);
       return entry;
     },
 
     readLog() {
-      if (!existsSync(paths.log)) return [];
-      return readFileSync(paths.log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      if (!customFs.existsSync(paths.log)) return [];
+      return customFs.readFileSync(paths.log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     },
 
     readCheckpoint() {
@@ -117,7 +154,7 @@ export function openRunDir({ runsDir, runId, now = () => new Date(), secrets = [
     },
 
     isDone() {
-      return existsSync(paths.done);
+      return customFs.existsSync(paths.done);
     },
 
     readDone() {

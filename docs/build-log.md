@@ -39,3 +39,5 @@ Morning report v1: receipts, refusals, drill, incidents, rule scoreboard, fixing
 Hard caps: allowed paths (src/ only, never tests/config/manifests), Tirion call cap, 15-minute command cap, Gemini fallback with a $10 budget when the Claude plan runs out; the fire drill runs at clock-in and a failed drill refuses the night.
 
 Correction: from 2026-12-17 14:27 IST the operator's Claude Code was configured to route through a local OmniRoute gateway (model alias 'claude-code-free'). Tirion's 'claude_code' provider uses that Claude Code, so the model that served Tirion's calls from then until 2026-12-18 ~09:50 IST is unverified (not necessarily Claude Opus). From 2026-12-18 ~19:30 IST Tirion runs on Google Gemini (gemini-3.5-flash) with our own API key.
+
+First Milestone 3 shift: the WSL VM restarted mid-drill (unplanned). The crew resumed, found the drill workspace's git repo corrupted by the crash and refused the night, as designed. Fixes: fsync'd state writes, self-healing drill workspace, unplanned crashes shown in the report, a Windows-side keep-alive for real nights.

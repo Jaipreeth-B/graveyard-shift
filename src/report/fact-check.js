@@ -38,24 +38,53 @@ function readShiftEvents(shiftDir) {
 }
 
 /** The numbers the fact-check knows from saved state alone. */
-export function savedNumbers(shiftDir) {
+export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = {}) {
   const states = readFixStates(shiftDir);
   const tried = states.filter((s) => s.steps?.scout_pick?.issue);
   const proven = tried.filter((s) => s.steps?.prover_land?.outcome === 'proven');
   const events = readShiftEvents(shiftDir);
   let killsWaiting = 0;
+  let sawSupervisorRestart = false;
   let restarts = 0;
   let plannedKills = 0;
+  let unplannedCrashes = 0;
   for (const e of events) {
-    if (e.event === 'drill.kill') killsWaiting += 1;
-    else if (e.event === 'supervisor.restart') {
+    if (e.event === 'drill.kill') {
+      killsWaiting += 1;
+    } else if (e.event === 'supervisor.restart') {
       restarts += 1;
+      sawSupervisorRestart = true;
       if (e.signal === 'SIGKILL' && killsWaiting > 0) {
         killsWaiting -= 1;
         plannedKills += 1;
+      } else {
+        unplannedCrashes += 1;
       }
+    } else if (e.event === 'shift.stale_lock') {
+      if (!sawSupervisorRestart) {
+        restarts += 1;
+        if (killsWaiting > 0) {
+          killsWaiting -= 1;
+          plannedKills += 1;
+        } else {
+          unplannedCrashes += 1;
+        }
+      }
+      sawSupervisorRestart = false;
     }
   }
+
+  let commitsAhead = null;
+  if (git) {
+    try {
+      const raw = String(git(['rev-list', '--count', `${mainBranch}..${stagingBranch}`])).trim();
+      const n = parseInt(raw, 10);
+      if (!isNaN(n)) commitsAhead = n;
+    } catch {
+      commitsAhead = null;
+    }
+  }
+
   const drill = rawJson(join(shiftDir, 'drill.json'));
   return {
     tried: tried.length,
@@ -63,6 +92,8 @@ export function savedNumbers(shiftDir) {
     refused: tried.length - proven.length,
     restarts,
     plannedKills,
+    unplannedCrashes,
+    commitsAhead,
     drillPassed: drill ? drill.passed === true : null,
     receipts: proven.map((s) => {
       const evidence = s.steps.prover_prove?.evidence ?? {};
@@ -111,6 +142,7 @@ export function parseSummary(markdown) {
     refused: firstNumber(text, /(\d+) refused/),
     restarts: firstNumber(text, /(\d+) restarts?\b/),
     plannedKills: firstNumber(text, /(\d+) planned kills?\b/),
+    unplannedCrashes: firstNumber(text, /(\d+) unplanned (?:crash|crashes)\b/),
   };
 }
 
@@ -161,8 +193,8 @@ async function onStaging(git, commit, stagingBranch) {
  *   git runs in the target repo and throws when a command fails (merge-base --is-ancestor exits 1 when not contained).
  * @returns {Promise<{passed: boolean, checked: number, mismatches: {fact: string, report: unknown, saved: unknown}[]}>}
  */
-export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch = 'night-shift/staging' } = {}) {
-  const saved = savedNumbers(shiftDir);
+export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = {}) {
+  const saved = savedNumbers(shiftDir, { git, stagingBranch, mainBranch });
   const mismatches = [];
   let checked = 0;
   const compare = (fact, report, truth) => {
@@ -173,8 +205,11 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
   // (a) the facts block
   const block = parseFactsBlock(reportMarkdown);
   if (block) {
-    for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills']) {
+    for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills', 'unplannedCrashes']) {
       compare(`facts block: ${key}`, block.counts?.[key], saved[key]);
+    }
+    if (git && saved.commitsAhead !== null) {
+      compare('facts block: commitsAhead', block.commitsAhead, saved.commitsAhead);
     }
     compare('facts block: drill passed', block.drill ? block.drill.passed : null, saved.drillPassed);
     const landed = (block.fixes ?? []).filter((f) => f.landed);
@@ -191,7 +226,7 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
 
   // (b) the printed numbers
   const summary = parseSummary(reportMarkdown);
-  for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills']) compare(`summary: ${key}`, summary[key], saved[key]);
+  for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills', 'unplannedCrashes']) compare(`summary: ${key}`, summary[key], saved[key]);
   compare('fire drill: passed', parseDrill(reportMarkdown), saved.drillPassed);
   const rows = parseReceipts(reportMarkdown);
   compare('receipts table: rows', rows.length, saved.receipts.length);

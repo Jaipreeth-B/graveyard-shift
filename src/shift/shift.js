@@ -340,26 +340,29 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       error = err?.message ?? String(err);
     }
 
-    if (error) {
+    const fixStep = result?.state?.steps?.surgeon_fix;
+    const isInfraError = Boolean(error || (fixStep && !fixStep.ok && fixStep.infra));
+
+    if (isInfraError) {
+      const errMessage = error || fixStep?.reason || 'Surgeon infrastructure error';
       const attempt = (attempts.get(runId) ?? 0) + 1;
       attempts.set(runId, attempt);
       ledger.crewErrors += 1;
       ledger.crewErrorStreak += 1;
       saveLedger();
       if (attempt < 2) {
-        log('shift.crew_error', `Crew error on ${runId}: ${error}; retrying ${runId} once (it resumes)`, { fix: runId, attempt });
+        log('shift.crew_error', `Crew error on ${runId}: ${errMessage}; retrying ${runId} once (it resumes)`, { fix: runId, attempt });
         continue;
       }
-      log('shift.crew_error', `Crew error on ${runId} again: ${error}; refusing the issue and moving on`, { fix: runId, attempt });
+      log('shift.crew_error', `Crew error on ${runId} again: ${errMessage}; counted as crew error`, { fix: runId, attempt });
       const issue = openRunDir({ runsDir: dir, runId }).readState().steps.scout_pick?.issue ?? null;
       record({
-        n, runId, issueKey: issue?.key ?? null, outcome: 'refused', reason: `crew error: ${error}`, failedAt: 'crew', crewError: true,
+        n, runId, issueKey: issue?.key ?? null, outcome: 'crew_error', reason: `crew error: ${errMessage}`, failedAt: fixStep?.infra ? 'surgeon' : 'crew', crewError: true,
       }, issue);
       continue;
     }
 
     ledger.crewErrorStreak = 0;
-    const fixStep = result?.state?.steps?.surgeon_fix;
     if (fixStep?.tirion && !fixStep?.reused) {
       ledger.tirionCalls = (ledger.tirionCalls ?? 0) + 1;
       if (typeof fixStep.tirion.usd === 'number') {

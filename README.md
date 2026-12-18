@@ -27,6 +27,16 @@ npm run night-shift -- --shift-id 2026-12-18T2300-shift --max-fixes 5 --no-stagi
 
 The supervisor always passes an explicit `--shift-id`, so a restart continues the same shift: an unfinished fix resumes from its last finished step and the deadline never moves. Stop it with Ctrl-C (it does not restart then). Options: `--hours`, `--max-fixes`, `--retry-refused` (try issues refused in earlier shifts again), `--no-staging-scan` (skip the clock-in scan of staging), `--drill full|quick|off` (control the clock-in fire drill). `npm run shift` runs one crew without the supervisor.
 
+## Running the real night
+
+To survive host-level WSL VM restarts that kill both the crew and supervisor inside Linux, run the PowerShell keep-alive script from Windows:
+
+```powershell
+.\scripts\keep-night-alive.ps1 -ShiftId 2026-12-18T1955-shift -Hours 6.5 -MaxFixes 5 -Drill quick
+```
+
+Every 60 seconds, `keep-night-alive.ps1` runs `scripts/night-shift-once.sh` inside WSL. If the supervisor process stopped or the WSL VM restarted, `night-shift-once.sh` sources `~/.nvm/nvm.sh` and starts `node bin/night-shift.js` detached (`setsid nohup`), appending to `runs/<shiftId>/console.log`. The loop stops automatically when `runs/<shiftId>/done.json` is present.
+
 Hard caps protect the night:
 - **Allowed paths**: `src/` only (never `test/`, config, lockfiles, manifests or `.github/`).
 - **Tirion call cap**: 150 calls per shift.

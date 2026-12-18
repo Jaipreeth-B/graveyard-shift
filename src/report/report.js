@@ -64,10 +64,20 @@ export async function writeShiftReport({ config, shiftDir, shiftId, log, deps = 
   }
 
   log('report.written', `Morning report written: ${reportPath}`, { path: reportPath });
-  log('report.teamwork', teamwork.error
-    ? `Teamwork check not available: ${teamwork.error}`
-    : `Teamwork check ${teamwork.passed ? 'PASS' : 'FAIL'}: ${teamwork.status ?? '?'}, score ${teamwork.score ?? '?'}`,
-  { status: teamwork.status ?? null, score: teamwork.score ?? null, passed: teamwork.passed, error: teamwork.error ?? null });
+  let teamworkMsg;
+  if (teamwork.notApplicable || teamwork.status === 'n/a') {
+    teamworkMsg = 'Teamwork check: not applicable (no crew handoffs tonight)';
+  } else if (teamwork.error) {
+    teamworkMsg = `Teamwork check not available: ${teamwork.error}`;
+  } else {
+    teamworkMsg = `Teamwork check ${teamwork.passed ? 'PASS' : 'FAIL'}: ${teamwork.status ?? '?'}, score ${teamwork.score ?? '?'}`;
+  }
+  log('report.teamwork', teamworkMsg, {
+    status: teamwork.status ?? null,
+    score: teamwork.score ?? null,
+    passed: teamwork.passed,
+    error: teamwork.error ?? null,
+  });
   log('report.fact_check', `Fact-check ${fc.passed ? 'PASS' : 'FAIL'} (${fc.checked} numbers checked against saved state)`, {
     passed: fc.passed, checked: fc.checked, mismatches: fc.mismatches,
   });

@@ -216,18 +216,16 @@ test('a crew error retries the same fix folder once (it resumes) and succeeds', 
   }
 });
 
-test('a crew error twice refuses the issue; 3 crew errors in a row stop the shift', async () => {
+test('a crew error twice moves on without refusing the issue; 3 crew errors in a row stop the shift', async () => {
   const { runsDir, config, shiftDir } = await setup();
   try {
     const run = fakeRunOneFix(ISSUES, ['throw', 'fail', 'throw', 'throw']);
     const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
     assert.equal(result.stopReason, '3 crew errors in a row');
     assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01', 'fix-01', 'fix-02', 'fix-02']);
-    assert.deepEqual(result.counts, { proven: 0, refused: 2, crewErrors: 4, fixes: 2 });
+    assert.deepEqual(result.counts, { proven: 0, refused: 0, crewErrors: 4, fixes: 0 });
     const refused = readRefuseList(runsDir).issues;
-    assert.equal(refused['AZ-A'].reason, 'crew error: workflow failed');
-    assert.equal(refused['AZ-B'].reason, 'crew error: Omega exploded');
-    assert.equal(refused['AZ-B'].failedAt, 'crew');
+    assert.deepEqual(refused, {});
     const ledger = await readJson(join(shiftDir, 'shift.json'));
     assert.equal(ledger.fixes[0].crewError, true);
   } finally {
@@ -260,8 +258,10 @@ test('a restart resumes the unfinished fix folder first, without a reset, and ta
     assert.equal(result.stopReason, 'max fixes reached'); // the saved options win over this restart's options
     assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01']);
     assert.deepEqual(g.calls, [
+      'rev-list --count master..night-shift/staging',
       'log -1 --format=%B abc',
       'show --numstat --format= abc',
+      'rev-list --count master..night-shift/staging',
       'merge-base --is-ancestor abc night-shift/staging',
     ]);
     assert.deepEqual(scans, []);

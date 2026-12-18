@@ -50,7 +50,10 @@ function summary(facts, opts) {
   const lines = [
     `${plural(c.tried, 'fix', 'fixes')} tried: ${c.proven} proven and landed on ${opts.stagingBranch}, ${c.refused} refused.`,
   ];
-  const restarts = `${plural(c.restarts, 'restart')} (${plural(c.plannedKills, 'planned kill')})`;
+  const plannedStr = plural(c.plannedKills, 'planned kill');
+  const unplannedCount = c.unplannedCrashes ?? (c.restarts - (c.plannedKills ?? 0));
+  const unplannedStr = plural(unplannedCount, 'unplanned crash', 'unplanned crashes');
+  const restarts = `${plural(c.restarts, 'restart')} (${plannedStr}, ${unplannedStr})`;
   if (c.restarts === 0) lines.push(`${restarts}.`);
   else if (repeated === 0) lines.push(`${restarts}, recovered with no repeated work.`);
   else lines.push(`${restarts}, recovered, but Tirion was asked again on ${plural(repeated, 'fix', 'fixes')}.`);
@@ -89,7 +92,9 @@ function incidentSentence(i) {
     case 'supervisor.restart':
       if (i.planned) return 'The supervisor restarted the crew after the planned kill.';
       return `The crew stopped unexpectedly (${i.signal ? `signal ${i.signal}` : `exit code ${i.code}`}); the supervisor restarted it.`;
-    case 'shift.stale_lock': return "The restarted crew found the old crew's lock and took over.";
+    case 'shift.stale_lock':
+      if (i.unplannedCrash) return 'Unplanned crash: the whole crew (including the supervisor) stopped; restarted at ' + time(i.at);
+      return "The restarted crew found the old crew's lock and took over.";
     case 'shift.resumed':
       return i.fix
         ? `The shift resumed: ${i.fix} picked up where it stopped; finished steps were not run again.`
@@ -118,6 +123,7 @@ function drillSection(drill) {
 
 function teamworkLine(t) {
   if (!t) return 'Teamwork check: not run.';
+  if (t.notApplicable || t.status === 'n/a') return 'Teamwork check: not applicable (no crew handoffs tonight).';
   if (t.error) return `Teamwork check: not available (${t.error}).`;
   return `Teamwork check: ${t.passed ? 'PASS' : 'FAIL'} (Omega communication review: ${t.status ?? '?'}, score ${t.score ?? '?'}).`;
 }
@@ -149,11 +155,24 @@ export function renderReport(facts, opts = {}) {
   const out = [`# Graveyard Shift: night of ${date} (IST)`, '', `Shift \`${facts.shiftId}\`.`, '', SUMMARY_HEADING, '', summary(facts, o), ''];
 
   out.push('## What needs you', '');
-  if (proven.length) {
-    out.push(`- Sign the ${o.stagingBranch} → ${o.mainBranch} pull request on ${o.targetRepo} (${plural(proven.length, 'proven fix', 'proven fixes')} tonight; the crew never merges it).`);
+  const whatNeeds = [];
+  if (facts.drill && !facts.drill.passed) {
+    const reason = facts.drill.reason ?? (facts.drill.setupError ? facts.drill.setupError.trim().split('\n')[0] : 'fire drill failed');
+    whatNeeds.push(`Tonight's fire drill failed: ${reason}; the crew did not touch real code.`);
   }
-  if (unsure.length) out.push(`- Look at the ${plural(unsure.length, 'unsure item')} below.`);
-  if (!proven.length && !unsure.length) out.push('Nothing tonight.');
+  if (proven.length) {
+    whatNeeds.push(`Sign the ${o.stagingBranch} → ${o.mainBranch} pull request on ${o.targetRepo} (${plural(proven.length, 'proven fix', 'proven fixes')} tonight; the crew never merges it).`);
+  } else if ((facts.commitsAhead ?? 0) > 0) {
+    whatNeeds.push(`Sign the ${o.stagingBranch} → ${o.mainBranch} pull request: ${plural(facts.commitsAhead, 'fix', 'fixes')} from earlier nights are waiting.`);
+  }
+  if (unsure.length) {
+    whatNeeds.push(`Look at the ${plural(unsure.length, 'unsure item')} below.`);
+  }
+  if (whatNeeds.length) {
+    for (const item of whatNeeds) out.push(`- ${item}`);
+  } else {
+    out.push('Nothing tonight.');
+  }
   out.push('');
 
   out.push(RECEIPTS_HEADING, '');

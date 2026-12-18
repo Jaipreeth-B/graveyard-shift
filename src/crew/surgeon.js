@@ -246,7 +246,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   };
 
   let isLimit = hasLimit();
-  const isFailed = Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || !out || out?.outcome?.status === 'error');
+  const isFailed = Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
 
   if (isFailed && isLimit && currentProvider === 'main') {
     currentProvider = 'fallback';
@@ -265,18 +265,39 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     model: currentModel,
   };
 
-  if (tirionRunError) {
-    return { ...abandon(`Tirion failed to run: ${tirionRunError?.message ?? tirionRunError}`), tirion, providerLimit: isLimit };
-  }
-
-  if (result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0) {
-    const limitReason = (isLimit && currentProvider === 'fallback') ? 'no model available' : null;
-    const reason = limitReason || `Tirion did not finish (exit ${result?.exitCode}, status ${tirion.status})`;
-    return { ...abandon(reason), tirion, providerLimit: isLimit };
-  }
-
   const check = checkChange(run, issue, config.maxChangedLines);
-  if (check.reason) return { ...abandon(check.reason), tirion };
+
+  const isInfraStatus = out?.outcome?.status === 'error' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error';
+  const infraErrPattern = /provider|workspace record|auth|network|crash/i;
+  const errText = [out?.error, out?.outcome?.reason, result?.stderr].filter(Boolean).join(' ');
+
+  const isInfraError = Boolean(
+    tirionRunError ||
+    result?.timedOut ||
+    result?.cancelled ||
+    (result?.exitCode !== undefined && result?.exitCode !== 0) ||
+    !out ||
+    isInfraStatus ||
+    infraErrPattern.test(errText)
+  );
+
+  if (isInfraError) {
+    let reason = (isLimit && currentProvider === 'fallback') ? 'no model available' : null;
+    if (!reason && tirionRunError) reason = `Tirion failed to run: ${tirionRunError.message ?? tirionRunError}`;
+    if (!reason) reason = out?.outcome?.reason || out?.error;
+    if (!reason) {
+      if (result?.exitCode !== undefined && result?.exitCode !== 0) {
+        reason = `Tirion did not finish (exit ${result.exitCode}, status ${tirion.status})`;
+      } else if (!out) {
+        reason = 'Tirion produced no result JSON output';
+      } else {
+        reason = `Tirion execution error (${out?.outcome?.status ?? result?.status ?? 'failed'})`;
+      }
+    }
+    return { ...abandon(reason), tirion, providerLimit: isLimit, infra: true };
+  }
+
+  if (check.reason) return { ...abandon(check.reason), tirion, providerLimit: isLimit };
 
   run(['add', '--', issue.file]);
   run([

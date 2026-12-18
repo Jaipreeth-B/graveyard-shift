@@ -91,6 +91,13 @@ test('isPathAllowed checks allowed src file vs denied files and dirs', () => {
   assert.equal(isPathAllowed('.eslintrc', config), false);
   assert.equal(isPathAllowed('.github/workflows/ci.yml', config), false);
   assert.equal(isPathAllowed('lib/foo.js', config), false);
+  // Path traversal & invalid paths:
+  assert.equal(isPathAllowed('../src/foo.js', config), false);
+  assert.equal(isPathAllowed('src/../foo.js', config), false);
+  assert.equal(isPathAllowed('src/./foo.js', config), false);
+  assert.equal(isPathAllowed('/src/foo.js', config), false);
+  assert.equal(isPathAllowed('C:/src/foo.js', config), false);
+  assert.equal(isPathAllowed('C:\\src\\foo.js', config), false);
 });
 
 test('readToken() prefers SONAR_TOKEN, then the trimmed file, else throws', async () => {

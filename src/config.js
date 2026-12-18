@@ -138,7 +138,11 @@ const DENIED_DIR_NAMES = new Set([
 export function isPathAllowed(path, config) {
   if (typeof path !== 'string' || !path.trim()) return false;
   const norm = path.replace(/\\/g, '/');
-  const parts = norm.split('/').filter(Boolean);
+  if (norm.startsWith('/')) return false;
+  if (/^[a-zA-Z]:/.test(norm)) return false;
+  const rawSegments = norm.split('/');
+  if (rawSegments.includes('.') || rawSegments.includes('..')) return false;
+  const parts = rawSegments.filter(Boolean);
   if (parts.length === 0) return false;
 
   if (parts[0] === '.github' || parts.includes('.github')) return false;

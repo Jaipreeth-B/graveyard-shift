@@ -96,13 +96,28 @@ function resetLeftovers(git) {
  * node_modules installed by the operator; node_modules is never touched and npm is never run.
  * @returns {{commit: string, changed: boolean}}
  */
-export function prepareWorkspace({ dir, git, templateDir = TEMPLATE_DIR }) {
+export function prepareWorkspace({ dir, git, templateDir = TEMPLATE_DIR, log }) {
   if (!existsSync(dir)) {
     throw new Error(`drill workspace ${dir} does not exist; create it and run npm install there (the operator does this)`);
+  }
+  if (existsSync(join(dir, '.git'))) {
+    let damaged = false;
+    try {
+      git(['rev-parse', '--verify', 'HEAD']);
+      git(['fsck', '--no-progress', '--connectivity-only']);
+    } catch {
+      damaged = true;
+    }
+    if (damaged) {
+      rmSync(join(dir, '.git'), { recursive: true, force: true });
+      log?.('drill.repaired', "The proving ground's git repo was damaged (likely by a crash); rebuilt it from the template");
+    }
   }
   if (!existsSync(join(dir, '.git'))) {
     git(['init', '-q']);
     git(['symbolic-ref', 'HEAD', `refs/heads/${DRILL_STAGING}`]);
+    git(['config', 'core.fsync', 'committed']);
+    git(['config', 'core.fsyncMethod', 'fsync']);
   }
   git(['config', 'user.name', 'Graveyard Shift drill']);
   git(['config', 'user.email', 'drill@graveyard-shift.invalid']);
@@ -363,7 +378,7 @@ export async function runDrill({ config, deps = {}, shiftDir, options = {} }) {
 
   let issues = [];
   try {
-    prepareWorkspace({ dir: dc.targetDir, git, templateDir });
+    prepareWorkspace({ dir: dc.targetDir, git, templateDir, log });
     issues = await baselineIssues({ dc, scan, sonarClient, token });
   } catch (err) {
     setupError = err?.message ?? String(err);

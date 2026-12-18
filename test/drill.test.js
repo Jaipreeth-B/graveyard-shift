@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
@@ -201,6 +201,27 @@ test('prepareWorkspace() moves an existing repo on another branch onto drill/sta
     prepareWorkspace({ dir, git });
     assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), 'drill/staging');
     assert.ok(existsSync(join(dir, 'node_modules', 'marker.txt')));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('prepareWorkspace() self-heals a corrupted git repo (truncated object file)', async () => {
+  const { root, dir, git } = await setup();
+  try {
+    prepareWorkspace({ dir, git });
+    const refPath = join(dir, '.git', 'refs', 'heads', 'drill', 'staging');
+    chmodSync(refPath, 0o666);
+    await writeFile(refPath, '');
+
+    const logs = [];
+    const log = (event, msg) => logs.push({ event, msg });
+    const res = prepareWorkspace({ dir, git, log });
+    assert.ok(res.commit);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0].event, 'drill.repaired');
+    assert.match(logs[0].msg, /was damaged/);
+    assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), 'drill/staging');
   } finally {
     await rm(root, { recursive: true, force: true });
   }

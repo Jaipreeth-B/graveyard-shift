@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { COMMIT_MARKER } from '../crew/surgeon.js';
-import { badFixSentence, itemSentence } from '../drill/drill.js';
+import { badFixSentence, failureSummary, itemSentence } from '../drill/drill.js';
 import { isPathAllowed } from '../config.js';
 
 /** Shift-log (and fix-log) events that make the incident timeline. */
@@ -21,6 +21,7 @@ export const RULES = Object.freeze({
   fallbackBudget: 'Fallback budget respected',
   noMain: 'Never merged to main',
   kills: 'Planned kills labelled',
+  unplannedCrashes: 'Unplanned crashes (reported, not hidden)',
 });
 
 const FIX_FOLDER = /^fix-(\d+)$/;
@@ -57,23 +58,36 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
  * @returns {{restarts: object[], planned: object[], unlabelled: object[]}}
  */
 export function classifyKills(shiftLog) {
-  let pending = 0;
+  let pendingDrillKill = 0;
+  let sawSupervisorRestart = false;
   const restarts = [];
   const planned = [];
-  const unlabelled = [];
+  const unplanned = [];
   for (const line of shiftLog) {
-    if (line.event === 'drill.kill') pending += 1;
-    if (line.event !== 'supervisor.restart') continue;
-    restarts.push(line);
-    if (line.signal !== 'SIGKILL') continue;
-    if (pending > 0) {
-      pending -= 1;
-      planned.push(line);
-    } else {
-      unlabelled.push(line);
+    if (line.event === 'drill.kill') pendingDrillKill += 1;
+    else if (line.event === 'supervisor.restart') {
+      restarts.push(line);
+      sawSupervisorRestart = true;
+      if (pendingDrillKill > 0) {
+        pendingDrillKill -= 1;
+        planned.push(line);
+      } else {
+        unplanned.push(line);
+      }
+    } else if (line.event === 'shift.stale_lock') {
+      if (!sawSupervisorRestart) {
+        restarts.push(line);
+        if (pendingDrillKill > 0) {
+          pendingDrillKill -= 1;
+          planned.push(line);
+        } else {
+          unplanned.push(line);
+        }
+      }
+      sawSupervisorRestart = false;
     }
   }
-  return { restarts, planned, unlabelled };
+  return { restarts, planned, unplanned, unlabelled: unplanned };
 }
 
 function fixFacts(entry, dir) {
@@ -123,7 +137,9 @@ function fixFacts(entry, dir) {
 }
 
 function incidentsFrom(shiftLog, fixLogs) {
-  const planned = new Set(classifyKills(shiftLog).planned);
+  const kills = classifyKills(shiftLog);
+  const planned = new Set(kills.planned);
+  const restartsSet = new Set(kills.restarts);
   const fromShift = shiftLog.filter((l) => INCIDENT_EVENTS.includes(l.event) && !FIX_LOG_INCIDENTS.has(l.event));
   const fromFixes = fixLogs.flatMap(({ runId, log }) =>
     log.filter((l) => FIX_LOG_INCIDENTS.has(l.event)).map((l) => ({ ...l, fix: runId })));
@@ -136,6 +152,7 @@ function incidentsFrom(shiftLog, fixLogs) {
       fix: l.fix ?? null,
       message: l.message ?? '',
       ...(l.event === 'supervisor.restart' ? { planned: planned.has(l) } : {}),
+      ...(l.event === 'shift.stale_lock' ? { unplannedCrash: restartsSet.has(l) } : {}),
       ...(l.signal !== undefined ? { signal: l.signal } : {}),
       ...(l.code !== undefined ? { code: l.code } : {}),
       ...(l.pid !== undefined ? { pid: l.pid } : {}),
@@ -149,7 +166,9 @@ function drillFacts(shiftDir) {
     ...(drill.items ?? []).map((i) => ({ id: i.id, kind: i.kind, outcome: i.outcome, sentence: itemSentence(i) })),
     ...(drill.badFixes ?? []).map((b) => ({ id: b.id, kind: 'bad-fix', outcome: b.outcome, sentence: badFixSentence(b) })),
   ];
-  return { passed: drill.passed === true, setupError: drill.setupError ?? null, counts: drill.counts ?? {}, items };
+  const setupErrFirstLine = drill.setupError ? drill.setupError.trim().split('\n')[0] : null;
+  const reason = setupErrFirstLine ?? (failureSummary({ items: drill.items ?? [], badFixes: drill.badFixes ?? [], setupError: drill.setupError }) ?? 'fire drill failed');
+  return { passed: drill.passed === true, setupError: drill.setupError ?? null, reason, counts: drill.counts ?? {}, items };
 }
 
 async function gitText(git, args) {
@@ -250,6 +269,9 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, c
       rule: RULES.kills, checked: sigkills, broken: kills.unlabelled.length,
       ...(kills.unlabelled.length ? { note: `${kills.unlabelled.length} SIGKILL restart(s) with no drill.kill line before them: a real crash` } : {}),
     },
+    {
+      rule: RULES.unplannedCrashes, checked: kills.restarts.length, broken: kills.unplanned.length,
+    },
   ];
 }
 
@@ -262,7 +284,7 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, c
  *   git runs in the target repo and throws on failure; without it, rule checks fall back to state.json.
  * @returns {Promise<object>} a plain JSON facts object
  */
-export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config } = {}) {
+export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = {}) {
   const ledger = readJson(join(shiftDir, 'shift.json'), {});
   const done = readJson(join(shiftDir, 'done.json'));
   const shiftLog = readLines(join(shiftDir, 'log.jsonl'));
@@ -284,6 +306,17 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
   const refused = entries.filter((e) => e.outcome === 'refused').length;
   const sum = (list, pick) => round1(list.reduce((acc, f) => acc + (pick(f) ?? 0), 0));
 
+  let commitsAhead = null;
+  if (git) {
+    try {
+      const raw = await gitText(git, ['rev-list', '--count', `${mainBranch}..${stagingBranch}`]);
+      const n = parseInt(raw, 10);
+      if (!isNaN(n)) commitsAhead = n;
+    } catch {
+      commitsAhead = null;
+    }
+  }
+
   return {
     version: 1,
     shiftId: ledger.shiftId ?? done?.shiftId ?? null,
@@ -292,6 +325,7 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     stopReason: done?.stopReason ?? ledger.stopped?.reason ?? null,
     wallClockSeconds,
     wallClockHours: wallClockSeconds === null ? null : Math.round(wallClockSeconds / 36) / 100,
+    commitsAhead,
     counts: {
       tried: proven + refused,
       proven,
@@ -299,6 +333,7 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
       crewErrors: ledger.crewErrors ?? 0,
       restarts: kills.restarts.length,
       plannedKills: kills.planned.length,
+      unplannedCrashes: kills.unplanned.length,
       sweeps: shiftLog.filter((l) => l.event === 'supervisor.sweep').length,
     },
     fixes,
