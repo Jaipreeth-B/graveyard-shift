@@ -9,19 +9,23 @@ export const MAX_RESTARTS = 20;
 export const LOCKED_EXIT_CODE = 3;
 const SIGNAL_EXIT_CODES = Object.freeze({ SIGINT: 130, SIGTERM: 143 });
 
+const defaultKillGroup = (pgid, signal) => { process.kill(-pgid, signal); };
 const seconds = (ms) => `${Math.round(ms / 10) / 100}s`;
 
 /**
  * Keeps a shift crew running: spawns `node <childArgv...>` (stdio inherited) and restarts it when it stops before
  * <shift>/done.json exists, waiting delaysMs[i] (the last delay repeats) before restart i+1, at most maxRestarts times.
- * stop(signal) forwards the signal to the child and ends without restarting.
+ * The crew runs in its own process group (detached), so after it dies the supervisor SIGKILLs whatever is left in
+ * that group (test runner, Stryker, scanner) before restarting or giving up; a re-run must not collide with orphans.
+ * stop(signal) forwards the signal to the crew's whole group and ends without restarting.
  * @param {{runsDir: string, shiftId: string, childArgv: string[], delaysMs?: number[], maxRestarts?: number,
- *   now?: () => Date, onLog?: Function, spawn?: Function, env?: object}} options
+ *   now?: () => Date, onLog?: Function, spawn?: Function, env?: object,
+ *   killGroup?: (pgid: number, signal: string) => void}} options
  * @returns {{done: Promise<number>, stop: (signal: 'SIGINT'|'SIGTERM') => void, readonly child: object|null}}
  */
 export function superviseShift({
   runsDir, shiftId, childArgv, delaysMs = DEFAULT_RESTART_DELAYS_MS, maxRestarts = MAX_RESTARTS,
-  now = () => new Date(), onLog, spawn = realSpawn, env = process.env,
+  now = () => new Date(), onLog, spawn = realSpawn, env = process.env, killGroup = defaultKillGroup,
 }) {
   const shift = openRunDir({ runsDir, runId: shiftId, now, onLog });
   mkdirSync(shift.paths.dir, { recursive: true });
@@ -35,14 +39,33 @@ export function superviseShift({
   const done = new Promise((resolve) => { finish = resolve; });
 
   const start = () => {
-    child = spawn(process.execPath, childArgv, { stdio: 'inherit', env });
-    child.on('exit', (code, signal) => { onExit(code, signal); });
+    // detached: the crew leads its own process group, so its children can be swept after a crash.
+    const crew = spawn(process.execPath, childArgv, { stdio: 'inherit', env, detached: true });
+    child = crew;
+    crew.on('exit', (code, signal) => { onExit(crew.pid, code, signal); });
   };
 
-  async function onExit(code, signal) {
+  /** SIGKILLs what is left of the crew's process group; logs supervisor.sweep when something was still there. */
+  function sweep(crewPid) {
+    if (!crewPid) return;
+    try {
+      killGroup(crewPid, 'SIGKILL');
+    } catch (err) {
+      if (err?.code !== 'ESRCH') {
+        shift.log('supervisor', 'supervisor.sweep_failed',
+          `Could not stop leftover processes from the crashed crew (process group ${crewPid}): ${err?.message ?? err}`, { pgid: crewPid });
+      }
+      return;
+    }
+    shift.log('supervisor', 'supervisor.sweep',
+      `Stopped leftover processes from the crashed crew (process group ${crewPid}) before restarting`, { pgid: crewPid });
+  }
+
+  async function onExit(crewPid, code, signal) {
     child = null;
     if (stopped) return finish(SIGNAL_EXIT_CODES[stopped] ?? 1);
     if (shift.isDone()) return finish(0);
+    sweep(crewPid);
     const how = signal ? `signal ${signal}` : `exit code ${code}`;
     if (code === LOCKED_EXIT_CODE) {
       shift.log('supervisor', 'supervisor.gave_up', `Crew could not start (${how}): another crew holds the shift lock; not restarting`, { code, signal });
@@ -71,8 +94,13 @@ export function superviseShift({
     if (stopped) return;
     stopped = signal;
     shift.log('supervisor', 'supervisor.stopped', 'Stopped by a human; not restarting', { signal });
-    if (child) child.kill(signal);
-    else wake?.();
+    if (child) {
+      try {
+        killGroup(child.pid, signal);
+      } catch {
+        child.kill(signal);
+      }
+    } else wake?.();
   }
 
   start();

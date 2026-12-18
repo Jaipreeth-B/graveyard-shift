@@ -25,3 +25,5 @@ SonarQube's gate caught 2 ReDoS-prone regexes (S8786) and a PATH-dependent comma
 Milestone 2 started: one fix made crash-safe (Surgeon reuses a committed fix instead of calling Tirion again; landing is check-first; Omega's refusal to repeat an indeterminate step is reconciled against git and SonarQube).
 
 Milestone 2: shift loop with refuse-list, automatic restart supervisor and a labelled kill drill.
+
+Supervisor now runs the crew in its own process group and sweeps leftover child processes after a crash.

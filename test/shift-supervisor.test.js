@@ -55,6 +55,65 @@ test('supervisor restarts a crew killed with SIGKILL and exits 0 once done.json 
   }
 });
 
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test('supervisor sweeps the crashed crew\'s leftover processes before restarting', async () => {
+  const { runsDir, shiftDir } = await setup();
+  let grandchild;
+  try {
+    const code = await supervise(runsDir, shiftDir, 'orphan-once').done;
+    assert.equal(code, 0);
+    assert.equal(starts(shiftDir), 2);
+    grandchild = Number(readFileSync(join(shiftDir, 'grandchild.pid'), 'utf8').trim());
+    await waitFor(() => !alive(grandchild), 5000);
+    const lines = readLines(join(shiftDir, 'log.jsonl'));
+    const crewPid = Number(readFileSync(join(shiftDir, 'starts'), 'utf8').split('\n')[0]);
+    assert.deepEqual(lines.map((l) => l.event), ['supervisor.sweep', 'supervisor.restart']);
+    assert.equal(lines[0].role, 'supervisor');
+    assert.equal(lines[0].message,
+      `Stopped leftover processes from the crashed crew (process group ${crewPid}) before restarting`);
+  } finally {
+    if (grandchild && alive(grandchild)) process.kill(grandchild, 'SIGKILL');
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a failing group kill is logged as supervisor.sweep_failed and stop() falls back to child.kill', async () => {
+  const { runsDir, shiftDir } = await setup();
+  const calls = [];
+  const killGroup = (pgid, signal) => {
+    calls.push([pgid, signal]);
+    throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+  };
+  try {
+    const sup = supervise(runsDir, shiftDir, 'die-once', { killGroup });
+    assert.equal(await sup.done, 0);
+    const lines = readLines(join(shiftDir, 'log.jsonl'));
+    assert.deepEqual(lines.map((l) => l.event), ['supervisor.sweep_failed', 'supervisor.restart']);
+    assert.match(lines[0].message, /^Could not stop leftover processes .*: operation not permitted$/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][1], 'SIGKILL');
+
+    await rm(join(shiftDir, 'ready'), { force: true });
+    const waiting = supervise(runsDir, shiftDir, 'wait', { killGroup });
+    await waitFor(() => existsSync(join(shiftDir, 'ready')));
+    const childPid = waiting.child.pid;
+    waiting.stop('SIGTERM');
+    assert.equal(await waiting.done, 143);
+    assert.deepEqual(calls.at(-1), [childPid, 'SIGTERM']);
+    assert.equal(alive(childPid), false);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('supervisor gives up after the restart limit', async () => {
   const { runsDir, shiftDir } = await setup();
   try {
