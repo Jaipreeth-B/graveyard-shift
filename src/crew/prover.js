@@ -15,13 +15,25 @@ const KILLED = new Set(['Killed', 'Timeout']);
  * Default command runner: spawns without a shell and resolves on close.
  * @returns {Promise<{code: number, stdout: string, stderr: string, seconds: number}>}
  */
-export function spawnExec(cmd, args, { cwd } = {}) {
+export function spawnExec(cmd, args, { cwd, timeoutMs } = {}) {
   return new Promise((resolvePromise) => {
     const started = Date.now();
     let stdout = '';
     let stderr = '';
-    const done = (code, extra = '') =>
+    let timer = null;
+    let timedOut = false;
+    let settled = false;
+
+    const done = (code, extra = '') => {
+      if (settled) return;
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
       resolvePromise({ code, stdout, stderr: stderr + extra, seconds: elapsed(started) });
+    };
+
     let child;
     try {
       child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -29,10 +41,26 @@ export function spawnExec(cmd, args, { cwd } = {}) {
       done(127, String(err?.message ?? err));
       return;
     }
+
+    if (typeof timeoutMs === 'number' && timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        try {
+          child.kill('SIGKILL');
+        } catch {}
+        const secs = Math.round(timeoutMs / 1000);
+        const note = stderr ? `\ntimed out after ${secs} s` : `timed out after ${secs} s`;
+        done(124, note);
+      }, timeoutMs);
+    }
+
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));
     child.on('error', (err) => done(127, String(err?.message ?? err)));
-    child.on('close', (code) => done(code ?? 1));
+    child.on('close', (code) => {
+      if (timedOut) return;
+      done(code ?? 1);
+    });
   });
 }
 
@@ -152,11 +180,12 @@ async function runTests({ fix, config, exec }) {
     return { pass: false, reason: `could not check out ${fix.branch}: ${lastLines(co.stderr, 3)}`, evidence: null };
   }
   const [cmd, ...args] = config.targetTestCommand;
-  const r = await exec(cmd, args, { cwd });
+  const r = await exec(cmd, args, { cwd, timeoutMs: config.commandTimeoutMs });
   const passing = passingCount(`${r.stdout}\n${r.stderr}`);
   const evidence = { exitCode: r.code, seconds: r.seconds, passing };
   if (r.code !== 0) {
-    return { pass: false, reason: `tests failed (exit ${r.code})`, evidence: { ...evidence, tail: lastLines(r.stdout + r.stderr) } };
+    const reason = r.code === 124 ? (r.stderr.trim() || 'timed out') : `tests failed (exit ${r.code})`;
+    return { pass: false, reason, evidence: { ...evidence, tail: lastLines(r.stdout + r.stderr) } };
   }
   return { pass: true, evidence };
 }
@@ -175,7 +204,15 @@ async function runMutation({ fix, config, exec }) {
   const mutate = `${fix.file}:${start}-${end}`;
   const reportPath = join(cwd, MUTATION_REPORT);
   await rm(reportPath, { force: true });
-  const r = await exec('node_modules/.bin/stryker', ['run', config.strykerConfigPath, '--mutate', mutate], { cwd });
+  const r = await exec('node_modules/.bin/stryker', ['run', config.strykerConfigPath, '--mutate', mutate], { cwd, timeoutMs: config.commandTimeoutMs });
+
+  if (r.code === 124) {
+    return {
+      pass: false,
+      reason: r.stderr.trim() || 'Stryker timed out',
+      evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, tail: lastLines(r.stdout + r.stderr) },
+    };
+  }
 
   let report;
   try {
@@ -261,7 +298,7 @@ async function scanAndWait({ scan, sonarClient, label, opts }) {
  */
 async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
   const projectKey = config.targetProjectKey;
-  const common = { cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token };
+  const common = { cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token, timeoutMs: config.commandTimeoutMs };
   const evidence = { branchScan: null, pullRequestScan: null };
 
   const b = await scanAndWait({ scan, sonarClient, label: 'branch', opts: { ...common, branch: fix.branch } });

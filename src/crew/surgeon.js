@@ -1,5 +1,17 @@
 import { execFileSync } from 'node:child_process';
 import { CommandSubagentRunner, createShellSubagentProfile, LocalSandbox } from '@future-agi/omega-core';
+import { isPathAllowed } from '../config.js';
+
+/**
+ * Returns true if text (or JSON object text) indicates a provider usage/rate limit.
+ * @param {unknown} text
+ * @returns {boolean}
+ */
+export function isProviderLimit(text) {
+  if (!text) return false;
+  const s = typeof text === 'string' ? text : typeof text === 'object' ? JSON.stringify(text) : String(text);
+  return /usage limit|rate limit|429|quota|overloaded/i.test(s);
+}
 
 /**
  * The instruction Tirion receives on stdin for one SonarQube issue.
@@ -28,8 +40,11 @@ export function buildTirionPrompt(issue) {
  * The Omega shell profile that runs Tirion headless under setpriv, so Linux kills Tirion if the crew dies.
  * @param {ReturnType<import('../config.js').loadConfig>} config
  * @param {string} repoDir
+ * @param {{profile?: string, model?: string}} [options]
  */
-export function tirionProfile(config, repoDir) {
+export function tirionProfile(config, repoDir, options = {}) {
+  const providerProfile = options.profile ?? config.tirionProviderProfile;
+  const baseModel = options.model ?? config.tirionModel;
   return createShellSubagentProfile({
     id: 'tirion-surgeon',
     name: 'Tirion (Surgeon)',
@@ -39,14 +54,14 @@ export function tirionProfile(config, repoDir) {
       config.tirionBin,
       '--cd', repoDir,
       '--in-process',
-      '--build-base-model', config.tirionModel,
+      '--build-base-model', baseModel,
       '--access', 'workspace',
       '--max-model-requests', String(config.tirionMaxRequests),
       '--format', 'result-json',
       '--quiet',
       '--prompt', '-',
     ],
-    env: { TIRION_BUILD_PROVIDER_PROFILE: config.tirionProviderProfile },
+    env: { TIRION_BUILD_PROVIDER_PROFILE: providerProfile },
     timeoutMs: config.tirionTimeoutMs,
   });
 }
@@ -169,12 +184,16 @@ export function defaultGit(config) {
  * Resume-safe: a fix a killed run already committed is returned (reused: true) without calling Tirion, and any
  * other leftovers of a killed run (merge in progress, dirty tree, stale fix branch) are reset first.
  */
-export async function surgeon({ issue, config, git, runner, trace, sandbox }) {
+export async function surgeon({ issue, config, git, runner, trace, sandbox, provider, model }) {
   const run = git ?? defaultGit(config);
   const agentRunner = runner ?? new CommandSubagentRunner();
   const box = sandbox ?? new LocalSandbox({ mode: 'local', root: config.targetDir, inheritEnv: false });
 
   const branch = `night-shift/fix-${issue.key.slice(-8)}`;
+  if (!isPathAllowed(issue.file, config)) {
+    return { ok: false, reason: `file ${issue.file} is not allowed`, branch };
+  }
+
   const committed = findCommittedFix(run, issue, config, branch);
   if (committed) return committed;
   resetLeftovers(run, config, branch);
@@ -188,27 +207,72 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox }) {
     return { ok: false, reason, branch };
   };
 
+  let currentProvider = provider ?? (config.useFallback ? 'fallback' : 'main');
+  let currentProfile = currentProvider === 'fallback' ? config.tirionFallbackProfile : (config.tirionProviderProfile);
+  let currentModel = currentProvider === 'fallback' ? config.tirionFallbackModel : (config.tirionModel);
+  if (model) currentModel = model;
+
   let result;
-  try {
-    result = await agentRunner.run({
-      task: buildTirionPrompt(issue),
-      profile: tirionProfile(config, config.targetDir),
-      sandbox: box,
-      trace,
-      parent: { agentId: 'surgeon' },
-    });
-  } catch (err) {
-    return abandon(`Tirion failed to run: ${err?.message ?? err}`);
+  let out;
+  let tirionRunError = null;
+
+  const executeRun = async (prof, mod) => {
+    try {
+      const res = await agentRunner.run({
+        task: buildTirionPrompt(issue),
+        profile: tirionProfile(config, config.targetDir, { profile: prof, model: mod }),
+        sandbox: box,
+        trace,
+        parent: { agentId: 'surgeon' },
+      });
+      return { res, parsed: parseJson(res?.stdout ?? ''), err: null };
+    } catch (err) {
+      return { res: null, parsed: null, err };
+    }
+  };
+
+  ({ res: result, parsed: out, err: tirionRunError } = await executeRun(currentProfile, currentModel));
+
+  const hasLimit = () => {
+    const texts = [
+      tirionRunError?.message ?? '',
+      result?.stderr ?? '',
+      result?.stdout ?? '',
+      out?.error ?? '',
+      out?.outcome?.reason ?? '',
+      out?.outcome?.status ?? '',
+    ];
+    return texts.some((t) => isProviderLimit(t));
+  };
+
+  let isLimit = hasLimit();
+  const isFailed = Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || !out || out?.outcome?.status === 'error');
+
+  if (isFailed && isLimit && currentProvider === 'main') {
+    currentProvider = 'fallback';
+    currentProfile = config.tirionFallbackProfile;
+    currentModel = config.tirionFallbackModel;
+    ({ res: result, parsed: out, err: tirionRunError } = await executeRun(currentProfile, currentModel));
+    isLimit = hasLimit();
   }
-  const out = parseJson(result?.stdout ?? '');
+
   const micros = out?.usage?.turn?.estimated_usd_micros;
   const tirion = {
     status: out?.outcome?.status ?? result?.status ?? 'unknown',
     usd: typeof micros === 'number' ? micros / 1e6 : null,
     seconds: typeof result?.durationMs === 'number' ? result.durationMs / 1000 : null,
+    provider: currentProvider,
+    model: currentModel,
   };
+
+  if (tirionRunError) {
+    return { ...abandon(`Tirion failed to run: ${tirionRunError?.message ?? tirionRunError}`), tirion, providerLimit: isLimit };
+  }
+
   if (result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0) {
-    return { ...abandon(`Tirion did not finish (exit ${result?.exitCode}, status ${tirion.status})`), tirion };
+    const limitReason = (isLimit && currentProvider === 'fallback') ? 'no model available' : null;
+    const reason = limitReason || `Tirion did not finish (exit ${result?.exitCode}, status ${tirion.status})`;
+    return { ...abandon(reason), tirion, providerLimit: isLimit };
   }
 
   const check = checkChange(run, issue, config.maxChangedLines);

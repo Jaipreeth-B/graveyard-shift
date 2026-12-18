@@ -20,11 +20,17 @@ const DEFAULT_TEST_COMMAND = [
  *   maxChangedLines: number, targetTestCommand: readonly string[], strykerConfigPath: string,
  *   minMutationScore: number, pushStaging: boolean, maxMutateLines: number, confirmOnStaging: boolean,
  *   drillDir: string, drillProjectKey: string, omegaBin: string, ghBin: string, targetRepo: string,
- *   targetMainBranch: string, openPr: boolean}>}
+ *   targetMainBranch: string, openPr: boolean, allowedPaths: readonly string[], maxTirionCalls: number,
+ *   commandTimeoutMs: number, tirionFallbackProfile: string, tirionFallbackModel: string,
+ *   fallbackBudgetUsd: number, maxShiftUsd: number}>}
  */
 export function loadConfig(env = process.env) {
   const home = env.HOME || homedir();
   const rules = (env.ALLOWED_RULES ?? '').split(',').map((r) => r.trim()).filter(Boolean);
+  const paths = (env.ALLOWED_PATHS !== undefined ? env.ALLOWED_PATHS : 'src/')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
   return Object.freeze({
     sonarHost: env.SONAR_HOST || 'https://sonarcloud.io',
     sonarOrg: env.SONAR_ORG || 'mohanakrishna090033',
@@ -35,6 +41,13 @@ export function loadConfig(env = process.env) {
     runsDir: env.RUNS_DIR || join(REPO_ROOT, 'runs'),
     sonarMcpUrl: env.SONAR_MCP_URL || 'https://api.sonarcloud.io/mcp',
     allowedRules: Object.freeze(rules.length ? rules : ['javascript:S7773']),
+    allowedPaths: Object.freeze(paths.length ? paths : ['src/']),
+    maxTirionCalls: positiveInt(env.MAX_TIRION_CALLS, 150),
+    commandTimeoutMs: positiveInt(env.COMMAND_TIMEOUT_MS, 900000),
+    tirionFallbackProfile: env.TIRION_FALLBACK_PROFILE || 'google',
+    tirionFallbackModel: env.TIRION_FALLBACK_MODEL || 'gemini-3.5-flash',
+    fallbackBudgetUsd: positiveNumber(env.FALLBACK_BUDGET_USD, 10),
+    maxShiftUsd: positiveNumber(env.MAX_SHIFT_USD, 10),
     tirionBin: env.TIRION_BIN || `${home}/.local/bin/tirion`,
     gitBin: env.GIT_BIN || '/usr/bin/git',
     tirionModel: env.TIRION_MODEL || 'claude-opus-5-5',
@@ -56,6 +69,12 @@ export function loadConfig(env = process.env) {
     targetMainBranch: env.TARGET_MAIN_BRANCH || 'master',
     openPr: env.OPEN_PR !== '0',
   });
+}
+
+function positiveNumber(value, fallback) {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 function fraction(value, fallback) {
@@ -93,4 +112,57 @@ export function readToken(config, env = process.env) {
     throw new Error(`No SonarQube token: SONAR_TOKEN is not set and the token file ${config.tokenFile} is empty`);
   }
   return token;
+}
+
+const DENIED_EXACT_FILES = new Set([
+  'package.json',
+  'package-lock.json',
+  'npm-shrinkwrap.json',
+  'yarn.lock',
+  'pnpm-lock.yaml',
+]);
+
+const DENIED_DIR_NAMES = new Set([
+  'test',
+  'tests',
+  '__tests__',
+  'spec',
+]);
+
+/**
+ * Checks whether a file path is allowed for modification by Graveyard Shift.
+ * @param {string} path
+ * @param {{allowedPaths?: readonly string[]}} config
+ * @returns {boolean}
+ */
+export function isPathAllowed(path, config) {
+  if (typeof path !== 'string' || !path.trim()) return false;
+  const norm = path.replace(/\\/g, '/');
+  const parts = norm.split('/').filter(Boolean);
+  if (parts.length === 0) return false;
+
+  if (parts[0] === '.github' || parts.includes('.github')) return false;
+
+  const dirParts = parts.length > 1 ? parts.slice(0, -1) : [];
+  for (const dir of dirParts) {
+    if (DENIED_DIR_NAMES.has(dir)) return false;
+  }
+
+  const filename = parts[parts.length - 1];
+  if (DENIED_EXACT_FILES.has(filename)) return false;
+  if (/\.test\./i.test(filename) || /\.spec\./i.test(filename) || /\.config\./i.test(filename)) {
+    return false;
+  }
+  if (/^\..*rc(\..*)?$/i.test(filename)) {
+    return false;
+  }
+
+  const allowed = config?.allowedPaths ?? ['src/'];
+  const isAllowed = allowed.some((prefix) => {
+    const pNorm = prefix.replace(/\\/g, '/');
+    const pPrefix = pNorm.endsWith('/') ? pNorm : `${pNorm}/`;
+    return norm === pNorm || norm.startsWith(pPrefix);
+  });
+
+  return isAllowed;
 }

@@ -1,7 +1,7 @@
 import { assertRunId, makeRunId } from '../run/run-dir.js';
 
 export const SHIFT_USAGE =
-  'Usage: node bin/shift.js [--shift-id ID] [--hours 6.5] [--max-fixes N] [--retry-refused] [--no-staging-scan]';
+  'Usage: node bin/shift.js [--shift-id ID] [--hours 6.5] [--max-fixes N] [--retry-refused] [--no-staging-scan] [--drill full|quick|off]';
 
 function positiveNumber(name, value, integer) {
   const n = Number(value);
@@ -17,7 +17,7 @@ function positiveNumber(name, value, integer) {
  */
 export function parseShiftArgs(argv, now = () => new Date()) {
   let shiftId;
-  const options = { retryRefused: false, stagingScan: true };
+  const options = { retryRefused: false, stagingScan: true, drill: 'full' };
   for (let i = 0; i < argv.length; i++) {
     const raw = argv[i];
     const eq = raw.indexOf('=');
@@ -28,6 +28,13 @@ export function parseShiftArgs(argv, now = () => new Date()) {
     else if (name === '--max-fixes') options.maxFixes = positiveNumber('--max-fixes', value(), true);
     else if (raw === '--retry-refused') options.retryRefused = true;
     else if (raw === '--no-staging-scan') options.stagingScan = false;
+    else if (name === '--drill') {
+      const v = value();
+      if (!['full', 'quick', 'off'].includes(v)) {
+        throw new Error(`--drill needs full, quick, or off, got ${JSON.stringify(v)}\n${SHIFT_USAGE}`);
+      }
+      options.drill = v;
+    }
     else throw new Error(`Unknown argument: ${raw}\n${SHIFT_USAGE}`);
   }
   return { shiftId: assertRunId(shiftId ?? makeRunId(now(), 'shift')), options };
@@ -40,5 +47,6 @@ export function shiftArgv({ shiftId, options = {} }) {
   if (options.maxFixes !== undefined) argv.push('--max-fixes', String(options.maxFixes));
   if (options.retryRefused) argv.push('--retry-refused');
   if (options.stagingScan === false) argv.push('--no-staging-scan');
+  if (options.drill !== undefined && options.drill !== 'full') argv.push('--drill', options.drill);
   return argv;
 }

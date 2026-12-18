@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
-import { buildTirionPrompt, changedRange, defaultGit, surgeon, tirionProfile } from '../src/crew/surgeon.js';
+import { buildTirionPrompt, changedRange, defaultGit, isProviderLimit, surgeon, tirionProfile } from '../src/crew/surgeon.js';
 
 const issue = {
   key: 'AZabcdef-0123456789', rule: 'javascript:S7773', file: 'src/a.js', line: 3,
@@ -57,7 +57,7 @@ test('surgeon commits a one-file fix on the fix branch', async () => {
     assert.equal(out.file, 'src/a.js');
     assert.deepEqual(out.changedRange, [3, 3]);
     assert.equal(out.linesChanged, 2);
-    assert.deepEqual(out.tirion, { status: 'success', usd: 0.125, seconds: 4.2 });
+    assert.deepEqual(out.tirion, { status: 'success', usd: 0.125, seconds: 4.2, provider: 'main', model: 'claude-opus-5-5' });
     assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), out.branch);
     assert.equal(git(['rev-parse', 'HEAD']).trim(), out.commit);
     assert.equal(
@@ -251,6 +251,57 @@ test('tirionProfile wraps Tirion in setpriv --pdeathsig KILL', () => {
   ]);
   assert.deepEqual(p.env, { TIRION_BUILD_PROVIDER_PROFILE: 'claude_code' });
   assert.equal(p.timeoutMs, 300000);
+});
+
+test('isProviderLimit identifies rate limit, usage limit, quota, overloaded, 429', () => {
+  assert.equal(isProviderLimit('rate limit reached'), true);
+  assert.equal(isProviderLimit('HTTP 429 Too Many Requests'), true);
+  assert.equal(isProviderLimit('quota exceeded'), true);
+  assert.equal(isProviderLimit('usage limit hit'), true);
+  assert.equal(isProviderLimit('server overloaded'), true);
+  assert.equal(isProviderLimit('syntax error'), false);
+  assert.equal(isProviderLimit(null), false);
+});
+
+test('surgeon refuses a denied path without calling the runner', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const deniedIssue = { ...issue, file: 'test/a.js' };
+    const runner = fakeRunner(async () => assert.fail('runner must not be called'));
+    const out = await surgeon({ issue: deniedIssue, config, git, runner, sandbox });
+    assert.equal(out.ok, false);
+    assert.match(out.reason, /not allowed/);
+    assert.equal(runner.inputs.length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('surgeon retries once on fallback after provider limit, records provider/model', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const file = join(dir, 'src/a.js');
+    let calls = 0;
+    const runner = {
+      inputs: [],
+      async run(input) {
+        calls++;
+        if (calls === 1) {
+          return { status: 'failed', exitCode: 1, stderr: 'rate limit 429', stdout: '' };
+        }
+        const text = await readFile(file, 'utf8');
+        await writeFile(file, text.replace('parseInt(x)', 'Number.parseInt(x)'));
+        return { status: 'completed', exitCode: 0, stdout: JSON.stringify({ outcome: { status: 'success' }, usage: { turn: { estimated_usd_micros: 200000 } } }) };
+      },
+    };
+    const out = await surgeon({ issue, config, git, runner, sandbox });
+    assert.equal(out.ok, true);
+    assert.equal(calls, 2);
+    assert.equal(out.tirion.provider, 'fallback');
+    assert.equal(out.tirion.model, 'gemini-3.5-flash');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('buildTirionPrompt names the issue and the limits', () => {

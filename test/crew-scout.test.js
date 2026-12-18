@@ -50,7 +50,19 @@ test('scout honours exclude and allowedRules', async () => {
   assert.equal(other.issue.key, 'AAA-zzz-0004');
 
   const none = await scout({ config: { ...config, allowedRules: ['js:none'] }, mcpReader: fakeReader(mcpIssues), sonarClient: noApi });
-  assert.deepEqual(none, { issue: null, source: 'mcp', candidates: 0 });
+  assert.deepEqual(none, { issue: null, source: 'mcp', candidates: 0, skippedPaths: 0 });
+});
+
+test('scout skips issues on denied paths and returns skippedPaths', async () => {
+  const issuesWithDenied = [
+    { key: 'K1', rule: 'javascript:S7773', component: 'proj:test/foo.js', message: 'test dir', status: 'OPEN', textRange: { startLine: 1 } },
+    { key: 'K2', rule: 'javascript:S7773', component: 'proj:src/foo.test.js', message: 'test file', status: 'OPEN', textRange: { startLine: 1 } },
+    { key: 'K3', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'allowed file', status: 'OPEN', textRange: { startLine: 1 } },
+  ];
+  const out = await scout({ config, mcpReader: fakeReader(issuesWithDenied), sonarClient: noApi });
+  assert.equal(out.skippedPaths, 2);
+  assert.equal(out.candidates, 1);
+  assert.equal(out.issue.key, 'K3');
 });
 
 test('scout falls back to the Sonar API when MCP throws or errors', async () => {
@@ -84,7 +96,7 @@ test('scout fallbackReason is redacted and capped at 300 chars, and absent when 
   const sonarClient = { searchIssues: async () => [] };
   const long = { callTool: async () => { throw new Error(`bad sekret ${'x'.repeat(500)}`); } };
   const out = await scout({ config, mcpReader: long, sonarClient, token: 'sekret' });
-  assert.deepEqual(Object.keys(out).sort(), ['candidates', 'fallbackReason', 'issue', 'source']);
+  assert.deepEqual(Object.keys(out).sort(), ['candidates', 'fallbackReason', 'issue', 'skippedPaths', 'source']);
   assert.equal(out.fallbackReason.length, 300);
   assert.ok(out.fallbackReason.startsWith('bad *** xxx'));
   const notJson = { callTool: async () => ({ content: [{ type: 'text', text: 'Organization is required' }] }) };

@@ -69,10 +69,10 @@ function fakeRunOneFix(pool, plan) {
     if (step === 'throw') throw new Error('Omega exploded');
     if (step === 'fail') return { status: 'failed', runId, state: rd.readState(), workflowStatus: 'failed' };
     if (step === 'gaveup') {
-      rd.saveStep('surgeon_fix', { ok: false, reason: 'change too big' });
+      rd.saveStep('surgeon_fix', { ok: false, reason: 'change too big', tirion: { status: 'refused', usd: 0.1, provider: 'main', model: 'claude-opus-5-5' } });
       rd.saveStep('prover_land', { skipped: true, outcome: 'nothing to land', reason: 'change too big' });
     } else {
-      rd.saveStep('surgeon_fix', { ok: true, commit: 'abc' });
+      rd.saveStep('surgeon_fix', { ok: true, commit: 'abc', tirion: { status: 'success', usd: 0.1, provider: 'main', model: 'claude-opus-5-5' } });
       rd.saveStep('prover_prove', step === 'proven'
         ? { proven: true, evidence: { mutation: { scope: 'function', score: 0.9, total: 20 } } }
         : { proven: false });
@@ -87,7 +87,7 @@ function fakeRunOneFix(pool, plan) {
 }
 
 function deps({ run, git = fakeGit().git, now = clock(), ...rest }) {
-  return { runOneFix: run.fn, git, now, isPidAlive: () => false, ...rest };
+  return { runOneFix: run?.fn, git, now, isPidAlive: () => false, runDrill: async () => ({ passed: true, items: [], badFixes: [], counts: {} }), ...rest };
 }
 
 test('refuse-list: addRefusal writes atomically with an IST time; refusedKeys lists the keys', async () => {
@@ -387,6 +387,9 @@ test('with the real runOneFix: Scout gets the exclude list and each fix folder i
       async land() {
         return { landed: true, stagingCommit: 'c0ffee1' };
       },
+      async runDrill() {
+        return { passed: true, items: [], badFixes: [], counts: {} };
+      },
     };
     const result = await runShift({
       config, shiftId: SHIFT_ID, options: { stagingScan: false },
@@ -432,7 +435,7 @@ test('proofFacts keeps only the mutation and staging facts that are known', () =
 test('shift arguments parse and round-trip with an explicit shift id', () => {
   const parsed = parseShiftArgs(['--hours', '2.5', '--max-fixes=3', '--retry-refused', '--no-staging-scan'], () => T0);
   assert.deepEqual(parsed, {
-    shiftId: '2026-12-18T0100-shift', options: { hours: 2.5, maxFixes: 3, retryRefused: true, stagingScan: false },
+    shiftId: '2026-12-18T0100-shift', options: { hours: 2.5, maxFixes: 3, retryRefused: true, stagingScan: false, drill: 'full' },
   });
   assert.deepEqual(shiftArgv(parsed), ['--shift-id', '2026-12-18T0100-shift', '--hours', '2.5', '--max-fixes', '3', '--retry-refused', '--no-staging-scan']);
   assert.deepEqual(parseShiftArgs(shiftArgv(parsed)), parsed);
@@ -441,4 +444,50 @@ test('shift arguments parse and round-trip with an explicit shift id', () => {
   assert.throws(() => parseShiftArgs(['--hours', '0']), /positive number/);
   assert.throws(() => parseShiftArgs(['--bogus']), /Unknown argument: --bogus/);
   assert.throws(() => parseShiftArgs(['--shift-id', '../x']), /Invalid run id/);
+});
+
+test('Tirion call cap stops the shift', async () => {
+  const { runsDir, config } = await setup();
+  try {
+    const cappedConfig = { ...config, maxTirionCalls: 2 };
+    const run = fakeRunOneFix(ISSUES, ['proven', 'proven', 'proven']);
+    const result = await runShift({ config: cappedConfig, deps: { ...deps({ run }), runDrill: async () => ({ passed: true }) }, shiftId: 'cap-shift', options: { stagingScan: false, drill: 'off' } });
+    assert.equal(result.stopReason, 'Tirion call cap reached');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('fire drill: full/quick/off, done-once across restart, failed drill stops night', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    let drillRan = 0;
+    const fakeDrill = async ({ shiftDir }) => {
+      drillRan++;
+      const data = { passed: true, items: [], badFixes: [], counts: {} };
+      writeFileSync(join(shiftDir, 'drill.json'), JSON.stringify(data));
+      return data;
+    };
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), ['proven']);
+
+    await runShift({ config, deps: { ...deps({ run }), runDrill: fakeDrill }, shiftId: 'd-off', options: { stagingScan: false, drill: 'off' } });
+    assert.equal(drillRan, 0);
+
+    await runShift({ config, deps: { ...deps({ run }), runDrill: fakeDrill }, shiftId: SHIFT_ID, options: { stagingScan: false, drill: 'full' } });
+    assert.equal(drillRan, 1);
+    assert.equal(existsSync(join(shiftDir, 'drill.json')), true);
+
+    drillRan = 0;
+    await rm(join(shiftDir, 'done.json'), { force: true });
+    await runShift({ config, deps: { ...deps({ run }), runDrill: fakeDrill }, shiftId: SHIFT_ID, options: { stagingScan: false, drill: 'full' } });
+    assert.equal(drillRan, 0);
+
+    const failingDrill = async () => ({ passed: false, setupError: 'fail', items: [], badFixes: [], counts: {} });
+    const run2 = fakeRunOneFix(ISSUES, ['proven']);
+    const failedRes = await runShift({ config, deps: { ...deps({ run: run2 }), runDrill: failingDrill }, shiftId: 'd-fail', options: { stagingScan: false, drill: 'full' } });
+    assert.equal(failedRes.stopReason, 'fire drill failed');
+    assert.equal(failedRes.counts.fixes, 0);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
 });

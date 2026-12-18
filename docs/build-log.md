@@ -35,3 +35,7 @@ Milestone 3 started: the fake-bug test now covers the whole enclosing function, 
 Fire drill: proving ground with 8 SonarQube-flagged traps, 2 safe controls and 3 deliberately bad fixes; the drill fails if any behaviour-changing fix is proven.
 
 Morning report v1: receipts, refusals, drill, incidents, rule scoreboard, fixing-vs-proving time, teamwork check and a fact-check of every number against saved state; handover PR on the fork.
+
+Hard caps: allowed paths (src/ only, never tests/config/manifests), Tirion call cap, 15-minute command cap, Gemini fallback with a $10 budget when the Claude plan runs out; the fire drill runs at clock-in and a failed drill refuses the night.
+
+Correction: from 2026-12-17 14:27 IST the operator's Claude Code was configured to route through a local OmniRoute gateway (model alias 'claude-code-free'). Tirion's 'claude_code' provider uses that Claude Code, so the model that served Tirion's calls from then until 2026-12-18 ~09:50 IST is unverified (not necessarily Claude Opus). From 2026-12-18 ~19:30 IST Tirion runs on Google Gemini (gemini-3.5-flash) with our own API key.

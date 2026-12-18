@@ -225,7 +225,7 @@ test('all good is proven', async () => {
   assert.ok(verdict.startedAt < verdict.finishedAt);
   const common = {
     cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg,
-    projectKey: config.targetProjectKey, token: TOKEN,
+    projectKey: config.targetProjectKey, token: TOKEN, timeoutMs: config.commandTimeoutMs,
   };
   assert.equal(scanCalls.length, 2);
   assert.deepEqual(scanCalls[0], { ...common, branch: fix.branch });
@@ -306,6 +306,12 @@ test('redact and spawnExec', async () => {
   assert.equal(typeof ok.seconds, 'number');
   const missing = await spawnExec('/nonexistent/graveyard-binary', []);
   assert.notEqual(missing.code, 0);
+});
+
+test('spawnExec timeout kills a sleeping child and returns 124', async () => {
+  const r = await spawnExec(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], { timeoutMs: 100 });
+  assert.equal(r.code, 124);
+  assert.match(r.stderr, /timed out after 0 s/);
 });
 
 // ---- land() ----

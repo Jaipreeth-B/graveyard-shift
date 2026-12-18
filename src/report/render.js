@@ -96,6 +96,7 @@ function incidentSentence(i) {
         : 'The shift resumed; no fix was in progress.';
     case 'land.reconciled': return `${i.fix}: the landing was finished after the crash by checking git and SonarQube (nothing done twice).`;
     case 'land.unconfirmed': return `${i.fix}: SonarQube did not confirm the issue closed on staging.`;
+    case 'shift.fallback': return i.message;
     default: return i.message;
   }
 }
@@ -205,7 +206,36 @@ export function renderReport(facts, opts = {}) {
   out.push('## Checks', '', teamworkLine(o.teamwork), '', ...factCheckLines(o.factCheck), '');
 
   const usd = facts.fixes.reduce((acc, f) => acc + (f.tirionUsdEstimate ?? 0), 0);
-  out.push('## Cost', '', `$${usd.toFixed(2)} estimated by Tirion (Claude Pro plan: not billed per call).`, '');
+  const groups = new Map();
+  for (const f of facts.fixes) {
+    const key = `${f.tirionProvider ?? ''}|${f.tirionModel ?? ''}`;
+    if (!groups.has(key)) {
+      groups.set(key, { provider: f.tirionProvider, model: f.tirionModel, calls: 0, usd: 0 });
+    }
+    const g = groups.get(key);
+    g.calls += (f.tirionCalls > 0 ? f.tirionCalls : 1);
+    g.usd += (f.tirionUsdEstimate ?? 0);
+  }
+
+  out.push('## Cost', '');
+  if (groups.size === 0 || (groups.size === 1 && Array.from(groups.values())[0].provider === null)) {
+    out.push(`$${usd.toFixed(2)} estimated by Tirion (provider not recorded).`);
+  } else {
+    for (const g of groups.values()) {
+      if (!g.provider && !g.model) {
+        out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls (provider not recorded).`);
+      } else if (g.provider === 'claude_code') {
+        out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls on ${g.provider}/${g.model ?? 'claude-opus-5-5'} (Claude plan: not billed per call).`);
+      } else {
+        const provName = g.provider === 'google' ? 'Gemini' : (g.provider ?? 'API');
+        out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls on ${g.provider}/${g.model} (${provName} API: billed to our credits).`);
+      }
+    }
+  }
+  if (facts.fallbackSwitchedAt) {
+    out.push(`Fallback to ${facts.tirionFallbackModel ?? 'gemini-3.5-flash'} started at ${time(facts.fallbackSwitchedAt)}.`);
+  }
+  out.push('');
   out.push(factsBlock(facts), '');
   return out.join('\n');
 }

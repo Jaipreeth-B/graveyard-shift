@@ -25,7 +25,14 @@ npm run night-shift -- --hours 6.5            # supervisor: runs bin/shift.js an
 npm run night-shift -- --shift-id 2026-12-18T2300-shift --max-fixes 5 --no-staging-scan
 ```
 
-The supervisor always passes an explicit `--shift-id`, so a restart continues the same shift: an unfinished fix resumes from its last finished step and the deadline never moves. Stop it with Ctrl-C (it does not restart then). Options: `--hours`, `--max-fixes`, `--retry-refused` (try issues refused in earlier shifts again), `--no-staging-scan` (skip the clock-in scan of staging). `npm run shift` runs one crew without the supervisor.
+The supervisor always passes an explicit `--shift-id`, so a restart continues the same shift: an unfinished fix resumes from its last finished step and the deadline never moves. Stop it with Ctrl-C (it does not restart then). Options: `--hours`, `--max-fixes`, `--retry-refused` (try issues refused in earlier shifts again), `--no-staging-scan` (skip the clock-in scan of staging), `--drill full|quick|off` (control the clock-in fire drill). `npm run shift` runs one crew without the supervisor.
+
+Hard caps protect the night:
+- **Allowed paths**: `src/` only (never `test/`, config, lockfiles, manifests or `.github/`).
+- **Tirion call cap**: 150 calls per shift.
+- **Command time cap**: 15 minutes per test/mutation/scanner command.
+- **Model fallback**: Gemini fallback (`gemini-3.5-flash`, $10 budget) when the Claude plan runs out.
+- **Clock-in fire drill**: runs before touching real code; a failed drill refuses the night.
 
 Kill drill (a planned, labelled crash to prove recovery), in a second terminal:
 

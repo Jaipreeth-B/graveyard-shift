@@ -6,8 +6,9 @@ import { assertRunId, istIso, openRunDir } from '../run/run-dir.js';
 import { runOneFix as realRunOneFix, STEP_IDS } from '../workflow/one-fix.js';
 import { writeShiftReport } from '../report/report.js';
 import { addRefusal, readJsonFile, refusedKeys, writeJsonFileAtomic } from './refuse-list.js';
+import { failureSummary, runDrill as realRunDrill } from '../drill/drill.js';
 
-export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true });
+export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true, drill: 'full' });
 export const MAX_CREW_ERRORS_IN_A_ROW = 3;
 const FIX_FOLDER = /^fix-(\d+)$/;
 
@@ -181,6 +182,10 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       clockedIn: false,
       crewErrors: 0,
       crewErrorStreak: 0,
+      tirionCalls: 0,
+      spendUsd: 0,
+      fallbackSpendUsd: 0,
+      provider: 'main',
       fixes: [],
     };
     saveLedger();
@@ -212,7 +217,71 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     saveLedger();
   }
 
-  const fixConfig = { ...config, runsDir: dir };
+  // Fire drill at clock-in
+  const optsDrill = opts.drill ?? 'full';
+  if (optsDrill !== 'off') {
+    const drillPath = join(dir, 'drill.json');
+    if (existsSync(drillPath)) {
+      const drillData = readJsonFile(drillPath, null);
+      const passed = drillData?.passed === true;
+      log('shift.drill', `Drill already done: ${passed ? 'passed' : 'failed'}`, { passed });
+      if (!passed) {
+        const failure = drillData?.setupError || failureSummary(drillData) || 'fire drill failed';
+        log('shift.refused_night', `Fire drill failed: ${failure}. Refusing to touch real code tonight.`);
+        ledger.stopped = { reason: 'fire drill failed', at: istIso(now()) };
+        saveLedger();
+        shift.writeDone({ shiftId, stopReason: 'fire drill failed', counts: countLedger(ledger) });
+        rmSync(lockPath, { force: true });
+        if (report) {
+          try {
+            await report({ config, shiftDir: dir, shiftId, log, deps: { git, gh, runOmega } });
+          } catch (err) {
+            log('report.failed', `Morning report failed: ${err?.message ?? err}`);
+          }
+        }
+        return { status: 'finished', counts: countLedger(ledger), stopReason: 'fire drill failed' };
+      }
+    } else {
+      if (ledger.fixes.length > 0) {
+        log('shift.drill', 'Restarted after a crash: running fire drill from the start');
+      }
+      const runDrillFn = deps.runDrill ?? realRunDrill;
+      const drillSurgeon = async (sArgs) => {
+        const res = await (deps.surgeon ?? defaultGit(config))(sArgs);
+        if (res?.tirion && !res?.reused) {
+          ledger.tirionCalls = (ledger.tirionCalls ?? 0) + 1;
+          if (typeof res.tirion.usd === 'number') {
+            ledger.spendUsd = (ledger.spendUsd ?? 0) + res.tirion.usd;
+            if (res.tirion.provider === 'fallback') {
+              ledger.fallbackSpendUsd = (ledger.fallbackSpendUsd ?? 0) + res.tirion.usd;
+            }
+          }
+          saveLedger();
+        }
+        return res;
+      };
+      const drillOpts = optsDrill === 'quick' ? { only: ['T1', 'T5', 'T7', 'C1', 'B1', 'B2', 'B3'] } : {};
+      const drillRes = await runDrillFn({ config, deps: { ...deps, ...(deps.surgeon ? { surgeon: drillSurgeon } : {}) }, shiftDir: dir, options: drillOpts });
+      if (!drillRes.passed) {
+        const failure = drillRes.setupError || failureSummary(drillRes) || 'fire drill failed';
+        log('shift.refused_night', `Fire drill failed: ${failure}. Refusing to touch real code tonight.`);
+        ledger.stopped = { reason: 'fire drill failed', at: istIso(now()) };
+        saveLedger();
+        shift.writeDone({ shiftId, stopReason: 'fire drill failed', counts: countLedger(ledger) });
+        rmSync(lockPath, { force: true });
+        if (report) {
+          try {
+            await report({ config, shiftDir: dir, shiftId, log, deps: { git, gh, runOmega } });
+          } catch (err) {
+            log('report.failed', `Morning report failed: ${err?.message ?? err}`);
+          }
+        }
+        return { status: 'finished', counts: countLedger(ledger), stopReason: 'fire drill failed' };
+      }
+    }
+  }
+
+  const fixConfig = { ...config, runsDir: dir, useFallback: ledger.provider === 'fallback' };
   const attempts = new Map();
 
   const record = (entry, issue) => {
@@ -231,6 +300,10 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     const last = ledger.fixes.at(-1);
     if (last && !last.issueKey && last.outcome === 'nothing to land') return 'no issues left';
     if (ledger.crewErrorStreak >= MAX_CREW_ERRORS_IN_A_ROW) return `${MAX_CREW_ERRORS_IN_A_ROW} crew errors in a row`;
+    if ((ledger.tirionCalls ?? 0) >= config.maxTirionCalls) return 'Tirion call cap reached';
+    if (ledger.provider === 'fallback' && (ledger.fallbackSpendUsd ?? 0) >= config.fallbackBudgetUsd) return 'fallback budget reached';
+    const isPaid = config.tirionProviderProfile !== 'claude_code' || ledger.provider === 'fallback';
+    if (isPaid && (ledger.spendUsd ?? 0) >= config.maxShiftUsd) return 'spend cap reached';
     if (now().getTime() >= Date.parse(ledger.deadline)) return 'deadline passed';
     if (opts.maxFixes && countLedger(ledger).fixes >= opts.maxFixes) return 'max fixes reached';
     return null;
@@ -286,6 +359,26 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
 
     ledger.crewErrorStreak = 0;
+    const fixStep = result?.state?.steps?.surgeon_fix;
+    if (fixStep?.tirion && !fixStep?.reused) {
+      ledger.tirionCalls = (ledger.tirionCalls ?? 0) + 1;
+      if (typeof fixStep.tirion.usd === 'number') {
+        ledger.spendUsd = (ledger.spendUsd ?? 0) + fixStep.tirion.usd;
+        if (fixStep.tirion.provider === 'fallback') {
+          ledger.fallbackSpendUsd = (ledger.fallbackSpendUsd ?? 0) + fixStep.tirion.usd;
+        }
+      }
+      if (fixStep.tirion.provider === 'fallback' && ledger.provider !== 'fallback') {
+        ledger.provider = 'fallback';
+        ledger.fallbackSwitchedAt = istIso(now());
+        const hhmm = ledger.fallbackSwitchedAt.slice(11, 16);
+        log('shift.fallback', `Claude plan limit reached at ${hhmm}; switching Tirion to ${config.tirionFallbackModel} (budget $${config.fallbackBudgetUsd})`);
+      }
+      saveLedger();
+    }
+    if (fixStep?.reason?.includes('no model available')) {
+      ledger.stopped = { reason: 'no model available', at: istIso(now()) };
+    }
     const c = classify(result.state);
     const entry = {
       n, runId, issueKey: c.issue?.key ?? null, outcome: c.outcome, reason: c.reason, failedAt: c.failedAt,
@@ -296,8 +389,9 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       log('shift.fix_done', `${runId}: Scout found no issue left to fix`, { fix: runId, outcome: c.outcome });
       continue;
     }
+    const spendDetails = (ledger.spendUsd ?? 0) > 0 ? { spendUsd: ledger.spendUsd } : {};
     log('shift.fix_done', `${runId}: ${c.outcome} ${c.issue.rule} ${c.issue.file}:${c.issue.line}${c.outcome === 'proven' ? '' : ` (${c.reason})`}`, {
-      fix: runId, issueKey: c.issue.key, outcome: c.outcome, reason: c.reason,
+      fix: runId, issueKey: c.issue.key, outcome: c.outcome, reason: c.reason, ...spendDetails,
     });
   }
 

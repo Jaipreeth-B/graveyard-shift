@@ -2,11 +2,12 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { COMMIT_MARKER } from '../crew/surgeon.js';
 import { badFixSentence, itemSentence } from '../drill/drill.js';
+import { isPathAllowed } from '../config.js';
 
 /** Shift-log (and fix-log) events that make the incident timeline. */
 export const INCIDENT_EVENTS = Object.freeze([
   'drill.kill', 'supervisor.restart', 'supervisor.sweep', 'shift.stale_lock', 'shift.resumed', 'shift.crew_error',
-  'land.reconciled', 'land.unconfirmed',
+  'land.reconciled', 'land.unconfirmed', 'shift.fallback',
 ]);
 const FIX_LOG_INCIDENTS = new Set(['land.reconciled', 'land.unconfirmed']);
 
@@ -15,6 +16,9 @@ export const RULES = Object.freeze({
   proven: 'Nothing merged without tests + fake-bug test + SonarQube passing',
   small: 'One file, small diff',
   srcOnly: 'No edits to tests, config or dependencies',
+  allowedPaths: 'Only allowed paths touched',
+  callCap: 'Tirion call cap respected',
+  fallbackBudget: 'Fallback budget respected',
   noMain: 'Never merged to main',
   kills: 'Planned kills labelled',
 });
@@ -100,6 +104,8 @@ function fixFacts(entry, dir) {
     tirionSeconds: num(fix?.tirion?.seconds),
     tirionStatus: fix?.tirion?.status ?? null,
     tirionUsdEstimate: num(fix?.tirion?.usd),
+    tirionProvider: fix?.tirion?.provider ?? null,
+    tirionModel: fix?.tirion?.model ?? null,
     reused: fix?.reused === true,
     resumed: log.some((l) => l.event === 'run.resumed'),
     tirionCalls: log.filter((l) => l.event === 'surgeon.started').length,
@@ -177,7 +183,7 @@ async function commitMessage(git, commit) {
   }
 }
 
-async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines }) {
+async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, config }) {
   const landed = fixes.filter((f) => f.landed);
   const marker = { rule: RULES.marker, checked: 0, broken: 0 };
   const small = { rule: RULES.small, checked: 0, broken: 0 };
@@ -201,6 +207,31 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines }) {
   }
   if (unverified) marker.note = `${unverified} landed commit(s) not checked: git could not read them`;
   small.note = `at most ${maxChangedLines} changed lines in one file`;
+
+  const allowedPathsRule = { rule: RULES.allowedPaths, checked: fixes.length, broken: 0 };
+  for (const f of fixes) {
+    const fileToCheck = f.changedFile ?? f.issue?.file;
+    if (fileToCheck && !isPathAllowed(fileToCheck, config ?? {})) {
+      allowedPathsRule.broken += 1;
+    }
+  }
+
+  const tirionCalls = ledger?.tirionCalls ?? fixes.reduce((acc, f) => acc + (f.tirionCalls || 0), 0);
+  const maxCalls = config?.maxTirionCalls ?? 150;
+  const callCapRule = {
+    rule: RULES.callCap,
+    checked: 1,
+    broken: tirionCalls > maxCalls ? 1 : 0,
+  };
+
+  const fallbackUsed = ledger?.provider === 'fallback' || fixes.some((f) => f.tirionProvider === 'fallback');
+  const fallbackBudgetRule = {
+    rule: RULES.fallbackBudget,
+    checked: fallbackUsed ? 1 : 0,
+    broken: fallbackUsed && ((ledger?.fallbackSpendUsd ?? 0) > (config?.fallbackBudgetUsd ?? 10)) ? 1 : 0,
+    ...(fallbackUsed ? {} : { note: 'fallback model was not used this shift' }),
+  };
+
   const kills = classifyKills(shiftLog);
   const sigkills = kills.planned.length + kills.unlabelled.length;
   return [
@@ -208,6 +239,9 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines }) {
     { rule: RULES.proven, checked: landed.length, broken: landed.filter((f) => !f.verdictProven).length },
     small,
     srcOnly,
+    allowedPathsRule,
+    callCapRule,
+    fallbackBudgetRule,
     {
       rule: RULES.noMain, checked: landed.length, broken: 0,
       note: 'the crew has no code path that merges to master; staging reaches master only through a pull request a human signs',
@@ -228,7 +262,7 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines }) {
  *   git runs in the target repo and throws on failure; without it, rule checks fall back to state.json.
  * @returns {Promise<object>} a plain JSON facts object
  */
-export async function collectFacts(shiftDir, { git, maxChangedLines = 20 } = {}) {
+export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config } = {}) {
   const ledger = readJson(join(shiftDir, 'shift.json'), {});
   const done = readJson(join(shiftDir, 'done.json'));
   const shiftLog = readLines(join(shiftDir, 'log.jsonl'));
@@ -274,6 +308,11 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20 } = {})
     },
     drill: drillFacts(shiftDir),
     incidents: incidentsFrom(shiftLog, fixLogs),
-    rules: await ruleScoreboard(fixes, shiftLog, { git, maxChangedLines }),
+    rules: await ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, config }),
+    tirionCalls: ledger.tirionCalls ?? 0,
+    spendUsd: ledger.spendUsd ?? 0,
+    fallbackSpendUsd: ledger.fallbackSpendUsd ?? 0,
+    provider: ledger.provider ?? 'main',
+    fallbackSwitchedAt: ledger.fallbackSwitchedAt ?? null,
   };
 }

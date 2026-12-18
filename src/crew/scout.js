@@ -1,4 +1,5 @@
 import { McpHttpClient } from '@future-agi/omega-core';
+import { isPathAllowed } from '../config.js';
 
 /** The read-only Sonar MCP tools Scout may call. */
 export const SONAR_MCP_READ_ONLY_TOOLS = Object.freeze([
@@ -99,11 +100,21 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
   const extra = fallbackReason === undefined ? {} : { fallbackReason };
   const rules = new Set(config.allowedRules);
   const skip = new Set(exclude);
-  const candidates = raw
-    .filter((i) => rules.has(i.rule) && (i.status === undefined || i.status === 'OPEN') && !skip.has(i.key))
-    .sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0)));
-  if (candidates.length === 0) return { issue: null, source, candidates: 0, ...extra };
+  let skippedPaths = 0;
+  const candidates = [];
+  for (const i of raw) {
+    if (!rules.has(i.rule) || (i.status !== undefined && i.status !== 'OPEN') || skip.has(i.key)) {
+      continue;
+    }
+    if (!isPathAllowed(i.file, config)) {
+      skippedPaths++;
+      continue;
+    }
+    candidates.push(i);
+  }
+  candidates.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0)));
+  if (candidates.length === 0) return { issue: null, source, candidates: 0, skippedPaths, ...extra };
   const { key, rule, file, line, message, hash } = candidates[0];
   const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
-  return { issue, source, candidates: candidates.length, ...extra };
+  return { issue, source, candidates: candidates.length, skippedPaths, ...extra };
 }

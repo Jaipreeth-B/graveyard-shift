@@ -26,12 +26,42 @@ export function resolveScannerBin() {
  */
 function defaultSpawn(command, args, options) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
+    let timer = null;
+    let timedOut = false;
+    let settled = false;
+
+    const done = (exitCode, extra = '') => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolvePromise({ exitCode, output: output + extra });
+    };
+
+    let child;
+    try {
+      child = spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      done(127, String(err?.message ?? err));
+      return;
+    }
+
+    if (typeof options?.timeoutMs === 'number' && options.timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        try { child.kill('SIGKILL'); } catch {}
+        const secs = Math.round(options.timeoutMs / 1000);
+        done(124, `\ntimed out after ${secs} s`);
+      }, options.timeoutMs);
+    }
+
     child.stdout.on('data', (d) => (output += d));
     child.stderr.on('data', (d) => (output += d));
-    child.on('error', reject);
-    child.on('close', (code) => resolvePromise({ exitCode: code ?? 1, output }));
+    child.on('error', (err) => done(127, String(err?.message ?? err)));
+    child.on('close', (code) => {
+      if (timedOut) return;
+      done(code ?? 1);
+    });
   });
 }
 
@@ -68,6 +98,7 @@ export async function runScan({
   lcovPath = 'coverage/lcov.info',
   spawnImpl = defaultSpawn,
   scannerBin,
+  timeoutMs,
 }) {
   const bin = scannerBin ?? resolveScannerBin();
   const args = [
@@ -99,6 +130,7 @@ export async function runScan({
   const { exitCode, output } = await spawnImpl(process.execPath, args, {
     cwd,
     env: { ...process.env, SONAR_TOKEN: token },
+    ...(timeoutMs ? { timeoutMs } : {}),
   });
   const seconds = Math.round((Date.now() - started) / 100) / 10;
 
