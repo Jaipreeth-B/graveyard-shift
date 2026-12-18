@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { defaultGit } from '../src/crew/surgeon.js';
-import { spawnExec } from '../src/crew/prover.js';
+import { prove as realProve, spawnExec } from '../src/crew/prover.js';
 import {
   applyFindReplace, classifyBadFix, classifyItem, DRILL_ROOT, drillConfig, entryForIssue, failureSummary, functionRanges,
   issuesByEntry, loadBadFixes, parseDrillArgs, prepareWorkspace, runDrill, TEMPLATE_DIR,
@@ -554,7 +554,7 @@ test('runDrill() B3 bad fix classification caught by real prover sonar step when
     const fakeExec = async (cmd, args, opts) => {
       if (cmd === 'git') return spawnExec('git', args, opts);
       if (cmd === 'node_modules/.bin/stryker') {
-        const reportPath = join(opts.cwd, 'reports/stryker-incremental.json');
+        const reportPath = join(opts.cwd, 'reports/mutation.json');
         mkdirSync(join(opts.cwd, 'reports'), { recursive: true });
         writeFileSync(reportPath, JSON.stringify({
           files: {
@@ -565,14 +565,14 @@ test('runDrill() B3 bad fix classification caught by real prover sonar step when
         }));
         return { code: 0, stdout: 'Killed 1/1', stderr: '', seconds: 0.1 };
       }
-      return { code: 0, stdout: '1 passing', stderr: '', seconds: 0.1 };
+      return { code: 0, stdout: '323 passing', stderr: '', seconds: 0.1 };
     };
 
     const result = await runDrill({
       config,
       shiftDir,
       options: { only: ['B3'] },
-      deps: { scan: okScan, sonarClient, exec: fakeExec, token: 'tok' },
+      deps: { scan: okScan, sonarClient, prove: (args) => realProve({ ...args, exec: fakeExec }), token: 'tok' },
     });
 
     assert.equal(result.passed, true);
