@@ -57,7 +57,7 @@ test('surgeon commits a one-file fix on the fix branch', async () => {
     assert.equal(out.file, 'src/a.js');
     assert.deepEqual(out.changedRange, [3, 3]);
     assert.equal(out.linesChanged, 2);
-    assert.deepEqual(out.tirion, { status: 'success', usd: 0.125, seconds: 4.2, provider: 'main', model: 'claude-opus-5-5' });
+    assert.deepEqual(out.tirion, { status: 'success', usd: 0.125, seconds: 4.2, provider: 'claude_code', providerRole: 'main', model: 'claude-opus-5-5' });
     assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), out.branch);
     assert.equal(git(['rev-parse', 'HEAD']).trim(), out.commit);
     assert.equal(
@@ -337,7 +337,8 @@ test('surgeon retries once on fallback after provider limit, records provider/mo
     const out = await surgeon({ issue, config, git, runner, sandbox });
     assert.equal(out.ok, true);
     assert.equal(calls, 2);
-    assert.equal(out.tirion.provider, 'fallback');
+    assert.equal(out.tirion.provider, 'google');
+    assert.equal(out.tirion.providerRole, 'fallback');
     assert.equal(out.tirion.model, 'gemini-3.5-flash');
   } finally {
     await rm(dir, { recursive: true, force: true });

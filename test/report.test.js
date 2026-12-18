@@ -146,8 +146,8 @@ test('openHandoverPr creates vs updates vs skips and always passes --repo', asyn
   const callsCreate = [];
   const ghCreate = async (bin, args) => {
     callsCreate.push(args);
-    if (args[0] === 'api') return { code: 0, stdout: '2\n', stderr: '' };
-    if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: '[]\n', stderr: '' };
+    if (args[0] === 'api' && args[1].includes('/compare/')) return { code: 0, stdout: '2\n', stderr: '' };
+    if (args[0] === 'api' && args[1].includes('/pulls?state=open')) return { code: 0, stdout: '[]\n', stderr: '' };
     if (args[0] === 'pr' && args[1] === 'create') return { code: 0, stdout: 'https://github.com/foo/bar/pull/1\n', stderr: '' };
     return { code: 0, stdout: '', stderr: '' };
   };
@@ -165,21 +165,19 @@ test('openHandoverPr creates vs updates vs skips and always passes --repo', asyn
   const callsUpdate = [];
   const ghUpdate = async (bin, args) => {
     callsUpdate.push(args);
-    if (args[0] === 'api') return { code: 0, stdout: '2\n', stderr: '' };
-    if (args[0] === 'pr' && args[1] === 'list') return { code: 0, stdout: JSON.stringify([{ number: 42, url: 'https://github.com/foo/bar/pull/42' }]), stderr: '' };
-    if (args[0] === 'pr' && args[1] === 'edit') return { code: 0, stdout: '', stderr: '' };
-    if (args[0] === 'pr' && args[1] === 'comment') return { code: 0, stdout: '', stderr: '' };
+    if (args[0] === 'api' && args[1].includes('/compare/')) return { code: 0, stdout: '2\n', stderr: '' };
+    if (args[0] === 'api' && args[1].includes('/pulls?state=open')) return { code: 0, stdout: JSON.stringify([{ number: 42, html_url: 'https://github.com/foo/bar/pull/42' }]), stderr: '' };
+    if (args[0] === 'api' && args[1] === '--method' && args[2] === 'PATCH') return { code: 0, stdout: '', stderr: '' };
+    if (args[0] === 'api' && args[1] === '--method' && args[2] === 'POST') return { code: 0, stdout: '', stderr: '' };
     return { code: 0, stdout: '', stderr: '' };
   };
   const updated = await openHandoverPr({ config, reportPath: '/path/report.md', shiftId: '2026-12-18T0909-shift', gh: ghUpdate });
   assert.equal(updated.action, 'updated');
   assert.equal(updated.url, 'https://github.com/foo/bar/pull/42');
-  for (const args of callsUpdate) {
-    if (args[0] === 'pr') {
-      assert.ok(args.includes('--repo'), `Expected --repo in ${args.join(' ')}`);
-      assert.ok(args.includes('MohanaKrishna090033/validator.js'));
-    }
-  }
+  assert.deepEqual(callsUpdate[0], ['api', 'repos/MohanaKrishna090033/validator.js/compare/master...night-shift/staging', '--jq', '.ahead_by']);
+  assert.deepEqual(callsUpdate[1], ['api', 'repos/MohanaKrishna090033/validator.js/pulls?state=open&head=MohanaKrishna090033:night-shift/staging&base=master']);
+  assert.deepEqual(callsUpdate[2], ['api', '--method', 'PATCH', 'repos/MohanaKrishna090033/validator.js/pulls/42', '-F', 'body=@/path/report.md']);
+  assert.deepEqual(callsUpdate[3], ['api', '--method', 'POST', 'repos/MohanaKrishna090033/validator.js/issues/42/comments', '-f', 'body=Night 2026-12-18T0909-shift added']);
 });
 
 test('teamwork merge dedupes events and handles missing omega binary without throwing', async () => {

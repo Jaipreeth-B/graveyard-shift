@@ -252,7 +252,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
           ledger.tirionCalls = (ledger.tirionCalls ?? 0) + 1;
           if (typeof res.tirion.usd === 'number') {
             ledger.spendUsd = (ledger.spendUsd ?? 0) + res.tirion.usd;
-            if (res.tirion.provider === 'fallback') {
+            if (res.tirion.providerRole === 'fallback' || res.tirion.role === 'fallback' || res.tirion.provider === 'fallback') {
               ledger.fallbackSpendUsd = (ledger.fallbackSpendUsd ?? 0) + res.tirion.usd;
             }
           }
@@ -367,11 +367,11 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       ledger.tirionCalls = (ledger.tirionCalls ?? 0) + 1;
       if (typeof fixStep.tirion.usd === 'number') {
         ledger.spendUsd = (ledger.spendUsd ?? 0) + fixStep.tirion.usd;
-        if (fixStep.tirion.provider === 'fallback') {
+        if (fixStep.tirion.providerRole === 'fallback' || fixStep.tirion.role === 'fallback' || fixStep.tirion.provider === 'fallback') {
           ledger.fallbackSpendUsd = (ledger.fallbackSpendUsd ?? 0) + fixStep.tirion.usd;
         }
       }
-      if (fixStep.tirion.provider === 'fallback' && ledger.provider !== 'fallback') {
+      if ((fixStep.tirion.providerRole === 'fallback' || fixStep.tirion.role === 'fallback' || fixStep.tirion.provider === 'fallback') && ledger.provider !== 'fallback') {
         ledger.provider = 'fallback';
         ledger.fallbackSwitchedAt = istIso(now());
         const hhmm = ledger.fallbackSwitchedAt.slice(11, 16);

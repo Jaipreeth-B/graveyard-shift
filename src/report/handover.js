@@ -31,8 +31,9 @@ export async function openHandoverPr({ config, reportPath, shiftId, gh = runComm
     if (!Number.isInteger(ahead)) return skipped(`could not read how far ${HANDOVER_HEAD} is ahead of ${base}`);
     if (ahead === 0) return skipped(`${HANDOVER_HEAD} has no commits ahead of ${base}; no pull request needed`);
 
+    const owner = repo.split('/')[0];
     const list = await call([
-      'pr', 'list', '--repo', repo, '--head', HANDOVER_HEAD, '--base', base, '--state', 'open', '--json', 'number,url', '--limit', '1',
+      'api', `repos/${repo}/pulls?state=open&head=${owner}:${HANDOVER_HEAD}&base=${base}`,
     ]);
     if (list.code !== 0) return skipped(`could not list pull requests on ${repo}: ${tail(list)}`);
     let open = [];
@@ -43,10 +44,11 @@ export async function openHandoverPr({ config, reportPath, shiftId, gh = runComm
     }
 
     if (open.length) {
-      const { number, url } = open[0];
-      const edit = await call(['pr', 'edit', String(number), '--repo', repo, '--body-file', reportPath]);
+      const { number } = open[0];
+      const url = open[0].html_url || open[0].url || null;
+      const edit = await call(['api', '--method', 'PATCH', `repos/${repo}/pulls/${number}`, '-F', `body=@${reportPath}`]);
       if (edit.code !== 0) return { url, action: 'skipped', reason: `could not update pull request #${number}: ${tail(edit)}` };
-      const comment = await call(['pr', 'comment', String(number), '--repo', repo, '--body', `Night ${shiftId} added`]);
+      const comment = await call(['api', '--method', 'POST', `repos/${repo}/issues/${number}/comments`, '-f', `body=Night ${shiftId} added`]);
       if (comment.code !== 0) return { url, action: 'updated', reason: `body updated but comment failed: ${tail(comment)}` };
       return { url, action: 'updated' };
     }

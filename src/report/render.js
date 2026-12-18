@@ -138,6 +138,13 @@ export function factCheckLines(fc) {
   ];
 }
 
+export function billingDescription(profile) {
+  if (profile === 'google') return 'Gemini API: billed to our credits';
+  if (profile === 'groq') return 'Groq API';
+  if (profile === 'claude_code') return 'Claude plan: not billed per call';
+  return `${profile}: billing not known`;
+}
+
 /**
  * Renders the morning report as Markdown. Every number comes from `facts` (see collectFacts); nothing comes from a model.
  * @param {object} facts
@@ -243,11 +250,11 @@ export function renderReport(facts, opts = {}) {
     for (const g of groups.values()) {
       if (!g.provider && !g.model) {
         out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls (provider not recorded).`);
-      } else if (g.provider === 'claude_code') {
-        out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls on ${g.provider}/${g.model ?? 'claude-opus-5-5'} (Claude plan: not billed per call).`);
       } else {
-        const provName = g.provider === 'google' ? 'Gemini' : (g.provider ?? 'API');
-        out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls on ${g.provider}/${g.model} (${provName} API: billed to our credits).`);
+        const profile = g.provider ?? 'unknown';
+        const model = g.model ?? 'unknown';
+        const billing = billingDescription(profile);
+        out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls on ${profile}/${model} (${billing}).`);
       }
     }
   }

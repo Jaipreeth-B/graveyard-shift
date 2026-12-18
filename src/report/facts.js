@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { COMMIT_MARKER } from '../crew/surgeon.js';
 import { badFixSentence, failureSummary, itemSentence } from '../drill/drill.js';
-import { isPathAllowed } from '../config.js';
+import { isPathAllowed, loadConfig } from '../config.js';
 
 /** Shift-log (and fix-log) events that make the incident timeline. */
 export const INCIDENT_EVENTS = Object.freeze([
@@ -90,7 +90,43 @@ export function classifyKills(shiftLog) {
   return { restarts, planned, unplanned, unlabelled: unplanned };
 }
 
-function fixFacts(entry, dir) {
+function resolveTirionProvider(tirion, config) {
+  if (!tirion) return { profile: null, role: null };
+  const rawProv = tirion.provider ?? null;
+  const rawProfile = tirion.profile ?? tirion.providerProfile ?? null;
+  const rawRole = tirion.role ?? tirion.providerRole ?? null;
+  const model = tirion.model ?? '';
+
+  let role = rawRole;
+  if (!role) {
+    if (rawProv === 'main' || rawProv === 'fallback') {
+      role = rawProv;
+    } else {
+      role = 'main';
+    }
+  }
+
+  let profile = rawProfile;
+  if (!profile) {
+    if (rawProv && rawProv !== 'main' && rawProv !== 'fallback') {
+      profile = rawProv;
+    } else if (role === 'fallback') {
+      profile = config?.tirionFallbackProfile ?? 'google';
+    } else if (model.includes('gemini')) {
+      profile = 'google';
+    } else if (model.includes('llama')) {
+      profile = 'groq';
+    } else if (model.includes('claude')) {
+      profile = 'claude_code';
+    } else {
+      profile = config?.tirionProviderProfile ?? 'google';
+    }
+  }
+
+  return { profile, role };
+}
+
+function fixFacts(entry, dir, config) {
   const state = readJson(join(dir, 'state.json'), { steps: {} });
   const log = readLines(join(dir, 'log.jsonl'));
   const steps = state.steps ?? {};
@@ -118,7 +154,8 @@ function fixFacts(entry, dir) {
     tirionSeconds: num(fix?.tirion?.seconds),
     tirionStatus: fix?.tirion?.status ?? null,
     tirionUsdEstimate: num(fix?.tirion?.usd),
-    tirionProvider: fix?.tirion?.provider ?? null,
+    tirionProvider: resolveTirionProvider(fix?.tirion, config).profile,
+    tirionProviderRole: resolveTirionProvider(fix?.tirion, config).role,
     tirionModel: fix?.tirion?.model ?? null,
     reused: fix?.reused === true,
     resumed: log.some((l) => l.event === 'run.resumed'),
@@ -243,7 +280,7 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, c
     broken: tirionCalls > maxCalls ? 1 : 0,
   };
 
-  const fallbackUsed = ledger?.provider === 'fallback' || fixes.some((f) => f.tirionProvider === 'fallback');
+  const fallbackUsed = ledger?.provider === 'fallback' || fixes.some((f) => f.tirionProviderRole === 'fallback' || f.tirionProvider === 'fallback');
   const fallbackBudgetRule = {
     rule: RULES.fallbackBudget,
     checked: fallbackUsed ? 1 : 0,
@@ -285,6 +322,7 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, c
  * @returns {Promise<object>} a plain JSON facts object
  */
 export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = {}) {
+  const cfg = config ?? loadConfig();
   const ledger = readJson(join(shiftDir, 'shift.json'), {});
   const done = readJson(join(shiftDir, 'done.json'));
   const shiftLog = readLines(join(shiftDir, 'log.jsonl'));
@@ -294,7 +332,7 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
   const folders = existsSync(shiftDir)
     ? readdirSync(shiftDir, { withFileTypes: true }).filter((e) => e.isDirectory() && FIX_FOLDER.test(e.name)).map((e) => e.name).sort()
     : [];
-  const fixes = entries.map((e) => fixFacts(e, join(shiftDir, e.runId)));
+  const fixes = entries.map((e) => fixFacts(e, join(shiftDir, e.runId), cfg));
   const fixLogs = [...new Set([...known, ...folders])].map((runId) => ({ runId, log: readLines(join(shiftDir, runId, 'log.jsonl')) }));
 
   const first = shiftLog[0]?.at ?? ledger.startedAt ?? null;

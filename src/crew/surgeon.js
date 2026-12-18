@@ -261,7 +261,8 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     status: out?.outcome?.status ?? result?.status ?? 'unknown',
     usd: typeof micros === 'number' ? micros / 1e6 : null,
     seconds: typeof result?.durationMs === 'number' ? result.durationMs / 1000 : null,
-    provider: currentProvider,
+    provider: currentProfile,
+    providerRole: currentProvider,
     model: currentModel,
   };
 
