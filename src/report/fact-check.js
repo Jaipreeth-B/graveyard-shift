@@ -1,0 +1,222 @@
+// The fact-check re-derives the report's key numbers from the raw saved files with its own small readers.
+// It deliberately does NOT use collectFacts (src/report/facts.js): two separate code paths must agree.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DRILL_HEADING, FACTS_BLOCK_END, FACTS_BLOCK_START, RECEIPTS_HEADING, SUMMARY_HEADING } from './render.js';
+
+const FIX_DIR = /^fix-\d+$/;
+
+function rawJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+/** Every fix-NN/state.json in the shift folder, in folder order. */
+function readFixStates(shiftDir) {
+  if (!existsSync(shiftDir)) return [];
+  return readdirSync(shiftDir)
+    .filter((name) => FIX_DIR.test(name))
+    .sort()
+    .map((name) => rawJson(join(shiftDir, name, 'state.json')))
+    .filter(Boolean);
+}
+
+/** The shift log's events, in order (torn lines skipped). */
+function readShiftEvents(shiftDir) {
+  const path = join(shiftDir, 'log.jsonl');
+  if (!existsSync(path)) return [];
+  return readFileSync(path, 'utf8').split('\n').flatMap((line) => {
+    try {
+      return line.trim() ? [JSON.parse(line)] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** The numbers the fact-check knows from saved state alone. */
+export function savedNumbers(shiftDir) {
+  const states = readFixStates(shiftDir);
+  const tried = states.filter((s) => s.steps?.scout_pick?.issue);
+  const proven = tried.filter((s) => s.steps?.prover_land?.outcome === 'proven');
+  const events = readShiftEvents(shiftDir);
+  let killsWaiting = 0;
+  let restarts = 0;
+  let plannedKills = 0;
+  for (const e of events) {
+    if (e.event === 'drill.kill') killsWaiting += 1;
+    else if (e.event === 'supervisor.restart') {
+      restarts += 1;
+      if (e.signal === 'SIGKILL' && killsWaiting > 0) {
+        killsWaiting -= 1;
+        plannedKills += 1;
+      }
+    }
+  }
+  const drill = rawJson(join(shiftDir, 'drill.json'));
+  return {
+    tried: tried.length,
+    proven: proven.length,
+    refused: tried.length - proven.length,
+    restarts,
+    plannedKills,
+    drillPassed: drill ? drill.passed === true : null,
+    receipts: proven.map((s) => {
+      const evidence = s.steps.prover_prove?.evidence ?? {};
+      return {
+        commit: s.steps.surgeon_fix?.commit ?? null,
+        tests: evidence.tests?.passing ?? null,
+        killed: evidence.mutation?.killed ?? null,
+        total: evidence.mutation?.total ?? null,
+      };
+    }),
+  };
+}
+
+/** The facts JSON in the report's machine-readable block, or null. */
+export function parseFactsBlock(markdown) {
+  const start = markdown.lastIndexOf(FACTS_BLOCK_START);
+  if (start === -1) return null;
+  const end = markdown.indexOf(FACTS_BLOCK_END, start + FACTS_BLOCK_START.length);
+  if (end === -1) return null;
+  try {
+    return JSON.parse(markdown.slice(start + FACTS_BLOCK_START.length, end));
+  } catch {
+    return null;
+  }
+}
+
+function section(markdown, heading) {
+  const start = markdown.indexOf(`\n${heading}\n`);
+  if (start === -1) return null;
+  const body = markdown.slice(start + heading.length + 2);
+  const next = body.search(/^## /m);
+  return next === -1 ? body : body.slice(0, next);
+}
+
+const firstNumber = (text, re) => {
+  const m = re.exec(text ?? '');
+  return m ? Number(m[1]) : null;
+};
+
+/** Numbers printed in the summary paragraph. */
+export function parseSummary(markdown) {
+  const text = section(markdown, SUMMARY_HEADING);
+  return {
+    tried: firstNumber(text, /(\d+) fix(?:es)? tried/),
+    proven: firstNumber(text, /(\d+) proven/),
+    refused: firstNumber(text, /(\d+) refused/),
+    restarts: firstNumber(text, /(\d+) restarts?\b/),
+    plannedKills: firstNumber(text, /(\d+) planned kills?\b/),
+  };
+}
+
+/** Rows of the receipts table: commit, tests passing, fake bugs killed/total. */
+export function parseReceipts(markdown) {
+  const text = section(markdown, RECEIPTS_HEADING) ?? '';
+  const rows = text.split('\n').filter((l) => l.startsWith('|')).slice(2);
+  return rows.map((row) => {
+    const cells = row.split(/(?<!\\)\|/).map((c) => c.trim());
+    const fake = /^(\d+)\/(\d+)$/.exec(cells[5] ?? '');
+    return {
+      commit: cells[3] ?? null,
+      tests: firstNumber(cells[4], /^(\d+) passing/),
+      killed: fake ? Number(fake[1]) : null,
+      total: fake ? Number(fake[2]) : null,
+    };
+  });
+}
+
+/** PASSED / FAILED / no drill as printed in the fire-drill section: true, false or null. */
+function parseDrill(markdown) {
+  const text = section(markdown, DRILL_HEADING) ?? '';
+  if (/Fire drill: PASSED/.test(text)) return true;
+  if (/Fire drill: FAILED/.test(text)) return false;
+  return null;
+}
+
+async function onStaging(git, commit, stagingBranch) {
+  try {
+    await git(['merge-base', '--is-ancestor', commit, stagingBranch]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Re-derives the report's key numbers from saved state (fix-NN/state.json, the shift log, drill.json and the target
+ * repo's git) and compares them with (a) the facts block and (b) the numbers printed in the summary, the receipts
+ * table and the fire-drill section.
+ *
+ * Evaluation hook: the return value is self-contained ({ passed, checked, mismatches }) and is what an external
+ * evaluator (e.g. a later Future AGI evaluation of the morning report) needs; see evaluationRecord().
+ *
+ * @param {string} reportMarkdown
+ * @param {string} shiftDir
+ * @param {{git?: (args: string[]) => unknown, stagingBranch?: string}} [options]
+ *   git runs in the target repo and throws when a command fails (merge-base --is-ancestor exits 1 when not contained).
+ * @returns {Promise<{passed: boolean, checked: number, mismatches: {fact: string, report: unknown, saved: unknown}[]}>}
+ */
+export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch = 'night-shift/staging' } = {}) {
+  const saved = savedNumbers(shiftDir);
+  const mismatches = [];
+  let checked = 0;
+  const compare = (fact, report, truth) => {
+    checked += 1;
+    if (report !== truth) mismatches.push({ fact, report: report ?? null, saved: truth ?? null });
+  };
+
+  // (a) the facts block
+  const block = parseFactsBlock(reportMarkdown);
+  if (block) {
+    for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills']) {
+      compare(`facts block: ${key}`, block.counts?.[key], saved[key]);
+    }
+    compare('facts block: drill passed', block.drill ? block.drill.passed : null, saved.drillPassed);
+    const landed = (block.fixes ?? []).filter((f) => f.landed);
+    compare('facts block: receipts', landed.length, saved.receipts.length);
+    for (const r of saved.receipts) {
+      const f = landed.find((x) => x.commit === r.commit);
+      compare(`facts block: receipt ${r.commit?.slice(0, 7)} tests passing`, f?.testsPassing, r.tests);
+      compare(`facts block: receipt ${r.commit?.slice(0, 7)} fake bugs killed`, f?.mutation?.killed, r.killed);
+      compare(`facts block: receipt ${r.commit?.slice(0, 7)} fake bugs total`, f?.mutation?.total, r.total);
+    }
+  } else {
+    compare('facts block', 'missing', 'present');
+  }
+
+  // (b) the printed numbers
+  const summary = parseSummary(reportMarkdown);
+  for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills']) compare(`summary: ${key}`, summary[key], saved[key]);
+  compare('fire drill: passed', parseDrill(reportMarkdown), saved.drillPassed);
+  const rows = parseReceipts(reportMarkdown);
+  compare('receipts table: rows', rows.length, saved.receipts.length);
+  for (const row of rows) {
+    const r = saved.receipts.find((x) => row.commit && row.commit !== '-' && x.commit?.startsWith(row.commit));
+    compare(`receipts table: commit ${row.commit}`, row.commit, r ? r.commit.slice(0, row.commit.length) : null);
+    if (!r) continue;
+    compare(`receipts table: ${row.commit} tests passing`, row.tests, r.tests);
+    compare(`receipts table: ${row.commit} fake bugs killed`, row.killed, r.killed);
+    compare(`receipts table: ${row.commit} fake bugs total`, row.total, r.total);
+  }
+
+  // every receipt commit is really on staging in the target repo
+  if (git) {
+    for (const r of saved.receipts) {
+      compare(`receipt ${r.commit?.slice(0, 7)} on ${stagingBranch}`, true, r.commit ? await onStaging(git, r.commit, stagingBranch) : false);
+    }
+  }
+  return { passed: mismatches.length === 0, checked, mismatches };
+}
+
+/**
+ * Hook for a later external evaluation (Future AGI): one record holding the report, the fact-check result and the
+ * saved numbers it was checked against. Not sent anywhere yet.
+ */
+export function evaluationRecord({ shiftId, reportMarkdown, result, shiftDir }) {
+  return { kind: 'graveyard-shift.report.fact-check', shiftId, report: reportMarkdown, saved: savedNumbers(shiftDir), result };
+}

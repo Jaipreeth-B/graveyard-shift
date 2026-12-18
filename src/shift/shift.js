@@ -4,6 +4,7 @@ import { defaultGit } from '../crew/surgeon.js';
 import { runScan as realRunScan } from '../sonar/scan.js';
 import { assertRunId, istIso, openRunDir } from '../run/run-dir.js';
 import { runOneFix as realRunOneFix, STEP_IDS } from '../workflow/one-fix.js';
+import { writeShiftReport } from '../report/report.js';
 import { addRefusal, readJsonFile, refusedKeys, writeJsonFileAtomic } from './refuse-list.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true });
@@ -108,9 +109,10 @@ export function proofFacts(state) {
  * a shared refuse-list, a pid lock and a deadline fixed at the first start.
  * @param {{config: object, deps?: {runOneFix?: Function, scan?: Function, git?: Function, now?: () => Date,
  *   onLog?: Function, token?: string, sonarClient?: object, mcpReader?: object, pid?: number,
- *   isPidAlive?: (pid: number) => boolean}, shiftId: string,
+ *   isPidAlive?: (pid: number) => boolean, report?: Function|false, gh?: Function, runOmega?: Function}, shiftId: string,
  *   options?: {hours?: number, maxFixes?: number|null, retryRefused?: boolean, stagingScan?: boolean}}} args
  *   Other deps are passed through to runOneFix (scout, surgeon, prove, land, ...).
+ *   After clock-out the morning report is built (deps.report, default writeShiftReport; false turns it off).
  * @returns {Promise<{status: 'finished'|'already-finished', counts: object, stopReason: string}>}
  */
 export async function runShift({ config, deps = {}, shiftId, options = {} }) {
@@ -124,6 +126,9 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     sonarClient,
     pid = process.pid,
     isPidAlive: alive = isPidAlive,
+    report = writeShiftReport,
+    gh,
+    runOmega,
   } = deps;
   const shift = openRunDir({ runsDir: config.runsDir, runId: assertRunId(shiftId), now, secrets: token ? [token] : [], onLog });
   const dir = shift.paths.dir;
@@ -304,5 +309,14 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
   shift.writeDone({ shiftId, stopReason, counts });
   rmSync(lockPath, { force: true });
   log('shift.clocked_out', `Clocked out: ${counts.proven} proven, ${counts.refused} refused, ${counts.crewErrors} crew errors, ${counts.fixes} fixes`, { counts });
+
+  // Morning report: a failure here is logged and never undoes the shift.
+  if (report) {
+    try {
+      await report({ config, shiftDir: dir, shiftId, log, deps: { git, gh, runOmega } });
+    } catch (err) {
+      log('report.failed', `Morning report failed: ${err?.message ?? err}`);
+    }
+  }
   return { status: 'finished', counts, stopReason };
 }

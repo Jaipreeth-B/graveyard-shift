@@ -19,7 +19,8 @@ const DEFAULT_TEST_COMMAND = [
  *   tirionProviderProfile: string, tirionMaxRequests: number, tirionTimeoutMs: number,
  *   maxChangedLines: number, targetTestCommand: readonly string[], strykerConfigPath: string,
  *   minMutationScore: number, pushStaging: boolean, maxMutateLines: number, confirmOnStaging: boolean,
- *   drillDir: string, drillProjectKey: string}>}
+ *   drillDir: string, drillProjectKey: string, omegaBin: string, ghBin: string, targetRepo: string,
+ *   targetMainBranch: string, openPr: boolean}>}
  */
 export function loadConfig(env = process.env) {
   const home = env.HOME || homedir();
@@ -49,6 +50,11 @@ export function loadConfig(env = process.env) {
     confirmOnStaging: env.CONFIRM_ON_STAGING !== '0',
     drillDir: env.DRILL_DIR || `${home}/ns-work/proving-ground`,
     drillProjectKey: env.DRILL_PROJECT_KEY || 'mohanakrishna090033_proving-ground',
+    omegaBin: env.OMEGA_BIN || join(dirname(process.execPath), 'omega'),
+    ghBin: env.GH_BIN || '/usr/bin/gh',
+    targetRepo: env.TARGET_REPO || 'MohanaKrishna090033/validator.js',
+    targetMainBranch: env.TARGET_MAIN_BRANCH || 'master',
+    openPr: env.OPEN_PR !== '0',
   });
 }
 

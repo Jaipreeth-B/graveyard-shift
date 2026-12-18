@@ -1,0 +1,279 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { COMMIT_MARKER } from '../crew/surgeon.js';
+import { badFixSentence, itemSentence } from '../drill/drill.js';
+
+/** Shift-log (and fix-log) events that make the incident timeline. */
+export const INCIDENT_EVENTS = Object.freeze([
+  'drill.kill', 'supervisor.restart', 'supervisor.sweep', 'shift.stale_lock', 'shift.resumed', 'shift.crew_error',
+  'land.reconciled', 'land.unconfirmed',
+]);
+const FIX_LOG_INCIDENTS = new Set(['land.reconciled', 'land.unconfirmed']);
+
+export const RULES = Object.freeze({
+  marker: 'Every code change written by Tirion',
+  proven: 'Nothing merged without tests + fake-bug test + SonarQube passing',
+  small: 'One file, small diff',
+  srcOnly: 'No edits to tests, config or dependencies',
+  noMain: 'Never merged to main',
+  kills: 'Planned kills labelled',
+});
+
+const FIX_FOLDER = /^fix-(\d+)$/;
+
+function readJson(path, fallback = null) {
+  if (!existsSync(path)) return fallback;
+  return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function readLines(path) {
+  if (!existsSync(path)) return [];
+  const out = [];
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      out.push(JSON.parse(line));
+    } catch {
+      // a torn last line after a crash: skip it
+    }
+  }
+  return out;
+}
+
+const seconds = (from, to) => {
+  const a = Date.parse(from);
+  const b = Date.parse(to);
+  return Number.isFinite(a) && Number.isFinite(b) ? Math.round((b - a) / 100) / 10 : null;
+};
+const round1 = (n) => Math.round(n * 10) / 10;
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/**
+ * Pairs each SIGKILL restart with an earlier, still unmatched drill.kill line.
+ * @returns {{restarts: object[], planned: object[], unlabelled: object[]}}
+ */
+export function classifyKills(shiftLog) {
+  let pending = 0;
+  const restarts = [];
+  const planned = [];
+  const unlabelled = [];
+  for (const line of shiftLog) {
+    if (line.event === 'drill.kill') pending += 1;
+    if (line.event !== 'supervisor.restart') continue;
+    restarts.push(line);
+    if (line.signal !== 'SIGKILL') continue;
+    if (pending > 0) {
+      pending -= 1;
+      planned.push(line);
+    } else {
+      unlabelled.push(line);
+    }
+  }
+  return { restarts, planned, unlabelled };
+}
+
+function fixFacts(entry, dir) {
+  const state = readJson(join(dir, 'state.json'), { steps: {} });
+  const log = readLines(join(dir, 'log.jsonl'));
+  const steps = state.steps ?? {};
+  const issue = steps.scout_pick?.issue ?? null;
+  const fix = steps.surgeon_fix ?? null;
+  const proof = steps.prover_prove ?? null;
+  const landing = steps.prover_land ?? null;
+  const mutation = proof?.evidence?.mutation ?? null;
+  const sonar = proof?.evidence?.sonar ?? null;
+  const confirm = landing?.stagingConfirm ?? null;
+  return {
+    n: entry.n ?? null,
+    runId: entry.runId,
+    issue: issue ? { rule: issue.rule, file: issue.file, line: issue.line, key: issue.key } : null,
+    outcome: entry.outcome,
+    reason: entry.reason ?? null,
+    failedAt: entry.failedAt ?? null,
+    crewError: entry.crewError === true,
+    commit: fix?.ok ? fix.commit ?? null : null,
+    changedFile: fix?.ok ? fix.file ?? null : null,
+    linesChanged: fix?.ok ? num(fix.linesChanged) : null,
+    landed: landing?.landed === true,
+    stagingCommit: landing?.landed ? landing.stagingCommit ?? null : null,
+    reconciled: landing?.reconciled === true,
+    tirionSeconds: num(fix?.tirion?.seconds),
+    tirionStatus: fix?.tirion?.status ?? null,
+    tirionUsdEstimate: num(fix?.tirion?.usd),
+    reused: fix?.reused === true,
+    resumed: log.some((l) => l.event === 'run.resumed'),
+    tirionCalls: log.filter((l) => l.event === 'surgeon.started').length,
+    verdictProven: proof?.proven === true,
+    testsPassing: num(proof?.evidence?.tests?.passing),
+    mutation: mutation
+      ? { scope: mutation.scope ?? null, range: mutation.mutate ?? null, killed: num(mutation.killed), total: num(mutation.total), score: num(mutation.score) }
+      : null,
+    sonar: sonar ? { issueGone: sonar.issueGone ?? null, newIssueCount: num(sonar.newIssueCount), gate: sonar.gate ?? null } : null,
+    stagingConfirmed: typeof confirm?.issueClosed === 'boolean' ? confirm.issueClosed : null,
+    stagingConfirmSeconds: num(confirm?.seconds),
+    stagingConfirmReason: confirm?.reason ?? null,
+    proveSeconds: proof?.startedAt && proof?.finishedAt ? seconds(proof.startedAt, proof.finishedAt) : null,
+  };
+}
+
+function incidentsFrom(shiftLog, fixLogs) {
+  const planned = new Set(classifyKills(shiftLog).planned);
+  const fromShift = shiftLog.filter((l) => INCIDENT_EVENTS.includes(l.event) && !FIX_LOG_INCIDENTS.has(l.event));
+  const fromFixes = fixLogs.flatMap(({ runId, log }) =>
+    log.filter((l) => FIX_LOG_INCIDENTS.has(l.event)).map((l) => ({ ...l, fix: runId })));
+  return [...fromShift, ...fromFixes]
+    .map((l, i) => ({ l, i }))
+    .sort((a, b) => (Date.parse(a.l.at) - Date.parse(b.l.at)) || (a.i - b.i))
+    .map(({ l }) => ({
+      at: l.at,
+      event: l.event,
+      fix: l.fix ?? null,
+      message: l.message ?? '',
+      ...(l.event === 'supervisor.restart' ? { planned: planned.has(l) } : {}),
+      ...(l.signal !== undefined ? { signal: l.signal } : {}),
+      ...(l.code !== undefined ? { code: l.code } : {}),
+      ...(l.pid !== undefined ? { pid: l.pid } : {}),
+    }));
+}
+
+function drillFacts(shiftDir) {
+  const drill = readJson(join(shiftDir, 'drill.json'));
+  if (!drill) return null;
+  const items = [
+    ...(drill.items ?? []).map((i) => ({ id: i.id, kind: i.kind, outcome: i.outcome, sentence: itemSentence(i) })),
+    ...(drill.badFixes ?? []).map((b) => ({ id: b.id, kind: 'bad-fix', outcome: b.outcome, sentence: badFixSentence(b) })),
+  ];
+  return { passed: drill.passed === true, setupError: drill.setupError ?? null, counts: drill.counts ?? {}, items };
+}
+
+async function gitText(git, args) {
+  return String(await git(args)).trim();
+}
+
+/** Files and changed lines of one commit, from git (numstat), or null when git cannot tell. */
+async function commitChanges(git, commit) {
+  if (!git || !commit) return null;
+  try {
+    const rows = (await gitText(git, ['show', '--numstat', '--format=', commit])).split('\n').filter(Boolean);
+    const files = [];
+    let lines = 0;
+    for (const row of rows) {
+      const [add, del, ...name] = row.split('\t');
+      files.push(name.join('\t'));
+      lines += (Number(add) || 0) + (Number(del) || 0);
+    }
+    return { files, lines };
+  } catch {
+    return null;
+  }
+}
+
+async function commitMessage(git, commit) {
+  if (!git || !commit) return null;
+  try {
+    return await gitText(git, ['log', '-1', '--format=%B', commit]);
+  } catch {
+    return null;
+  }
+}
+
+async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines }) {
+  const landed = fixes.filter((f) => f.landed);
+  const marker = { rule: RULES.marker, checked: 0, broken: 0 };
+  const small = { rule: RULES.small, checked: 0, broken: 0 };
+  const srcOnly = { rule: RULES.srcOnly, checked: 0, broken: 0 };
+  let unverified = 0;
+  for (const f of landed) {
+    const message = await commitMessage(git, f.commit);
+    if (message === null) {
+      unverified += 1;
+    } else {
+      marker.checked += 1;
+      if (!message.includes(COMMIT_MARKER)) marker.broken += 1;
+    }
+    const changes = (await commitChanges(git, f.commit))
+      ?? (f.changedFile ? { files: [f.changedFile], lines: f.linesChanged ?? 0 } : null);
+    if (!changes) continue;
+    small.checked += 1;
+    srcOnly.checked += 1;
+    if (changes.files.length !== 1 || changes.lines > maxChangedLines) small.broken += 1;
+    if (!changes.files.every((file) => file.startsWith('src/'))) srcOnly.broken += 1;
+  }
+  if (unverified) marker.note = `${unverified} landed commit(s) not checked: git could not read them`;
+  small.note = `at most ${maxChangedLines} changed lines in one file`;
+  const kills = classifyKills(shiftLog);
+  const sigkills = kills.planned.length + kills.unlabelled.length;
+  return [
+    marker,
+    { rule: RULES.proven, checked: landed.length, broken: landed.filter((f) => !f.verdictProven).length },
+    small,
+    srcOnly,
+    {
+      rule: RULES.noMain, checked: landed.length, broken: 0,
+      note: 'the crew has no code path that merges to master; staging reaches master only through a pull request a human signs',
+    },
+    {
+      rule: RULES.kills, checked: sigkills, broken: kills.unlabelled.length,
+      ...(kills.unlabelled.length ? { note: `${kills.unlabelled.length} SIGKILL restart(s) with no drill.kill line before them: a real crash` } : {}),
+    },
+  ];
+}
+
+/**
+ * Collects every fact the morning report uses, only from the shift's saved files (shift.json, done.json, log.jsonl,
+ * drill.json, fix-NN/state.json, fix-NN/log.jsonl) and, for the rule scoreboard, the target repo's git.
+ * Never asks a model for anything.
+ * @param {string} shiftDir
+ * @param {{git?: (args: string[]) => string|Promise<string>, maxChangedLines?: number}} [options]
+ *   git runs in the target repo and throws on failure; without it, rule checks fall back to state.json.
+ * @returns {Promise<object>} a plain JSON facts object
+ */
+export async function collectFacts(shiftDir, { git, maxChangedLines = 20 } = {}) {
+  const ledger = readJson(join(shiftDir, 'shift.json'), {});
+  const done = readJson(join(shiftDir, 'done.json'));
+  const shiftLog = readLines(join(shiftDir, 'log.jsonl'));
+
+  const entries = ledger.fixes ?? [];
+  const known = new Set(entries.map((e) => e.runId));
+  const folders = existsSync(shiftDir)
+    ? readdirSync(shiftDir, { withFileTypes: true }).filter((e) => e.isDirectory() && FIX_FOLDER.test(e.name)).map((e) => e.name).sort()
+    : [];
+  const fixes = entries.map((e) => fixFacts(e, join(shiftDir, e.runId)));
+  const fixLogs = [...new Set([...known, ...folders])].map((runId) => ({ runId, log: readLines(join(shiftDir, runId, 'log.jsonl')) }));
+
+  const first = shiftLog[0]?.at ?? ledger.startedAt ?? null;
+  const last = shiftLog.findLast((l) => l.event === 'shift.clocked_out')?.at ?? shiftLog.at(-1)?.at ?? null;
+  const wallClockSeconds = first && last ? seconds(first, last) : null;
+  const kills = classifyKills(shiftLog);
+
+  const proven = entries.filter((e) => e.outcome === 'proven').length;
+  const refused = entries.filter((e) => e.outcome === 'refused').length;
+  const sum = (list, pick) => round1(list.reduce((acc, f) => acc + (pick(f) ?? 0), 0));
+
+  return {
+    version: 1,
+    shiftId: ledger.shiftId ?? done?.shiftId ?? null,
+    startedAt: ledger.startedAt ?? null,
+    clockedOutAt: done?.finishedAt ?? null,
+    stopReason: done?.stopReason ?? ledger.stopped?.reason ?? null,
+    wallClockSeconds,
+    wallClockHours: wallClockSeconds === null ? null : Math.round(wallClockSeconds / 36) / 100,
+    counts: {
+      tried: proven + refused,
+      proven,
+      refused,
+      crewErrors: ledger.crewErrors ?? 0,
+      restarts: kills.restarts.length,
+      plannedKills: kills.planned.length,
+      sweeps: shiftLog.filter((l) => l.event === 'supervisor.sweep').length,
+    },
+    fixes,
+    timeSplit: {
+      fixingSeconds: sum(fixes, (f) => f.tirionSeconds),
+      provingSeconds: sum(fixes, (f) => (f.proveSeconds ?? 0) + (f.stagingConfirmSeconds ?? 0)),
+    },
+    drill: drillFacts(shiftDir),
+    incidents: incidentsFrom(shiftLog, fixLogs),
+    rules: await ruleScoreboard(fixes, shiftLog, { git, maxChangedLines }),
+  };
+}

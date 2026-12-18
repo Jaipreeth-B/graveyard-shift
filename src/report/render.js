@@ -1,0 +1,211 @@
+/** Markers the fact-check uses to find the parts of the report it re-checks. */
+export const FACTS_BLOCK_START = '<!-- graveyard-shift-facts ';
+export const FACTS_BLOCK_END = ' -->';
+export const SUMMARY_HEADING = '## Summary';
+export const RECEIPTS_HEADING = '## Receipts';
+export const DRILL_HEADING = '## Fire drill';
+
+const WHERE = {
+  tests: 'the tests',
+  mutation: 'the fake-bug test',
+  sonar: 'SonarQube',
+  merge: 'landing on staging',
+  surgeon: "Tirion's fix",
+  crew: 'a crew error',
+};
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const minutes = (s) => `${Math.round((s ?? 0) / 6) / 10} min`;
+const time = (at) => (typeof at === 'string' ? at.slice(11, 19) : '??:??:??');
+const where = (f) => (f.issue ? `${f.issue.file}:${f.issue.line}` : '-');
+const cell = (text) => String(text).replaceAll('|', '\\|').replaceAll('\n', ' ');
+const shortSha = (sha) => (sha ? sha.slice(0, 7) : '-');
+
+/** The facts as a single-line JSON that cannot close the HTML comment it sits in. */
+export function factsBlock(facts) {
+  const json = JSON.stringify(facts).replaceAll('<', String.raw`\u003c`).replaceAll('>', String.raw`\u003e`);
+  return `${FACTS_BLOCK_START}${json}${FACTS_BLOCK_END}`;
+}
+
+/** Why a fix was refused, in plain words, from its saved evidence. */
+export function refusalWhy(f) {
+  const m = f.mutation;
+  if (f.failedAt === 'mutation' && m && typeof m.total === 'number' && typeof m.killed === 'number') {
+    return `the tests missed ${m.total - m.killed} of ${m.total} fake bugs, so the crew didn't trust them`;
+  }
+  if (f.failedAt === 'tests') return `the tests failed with the fix in place (${f.reason})`;
+  if (f.failedAt === 'sonar' && f.sonar) {
+    if (f.sonar.issueGone === false) return 'SonarQube still saw the issue after the fix';
+    if (f.sonar.newIssueCount > 0) return `the fix added ${plural(f.sonar.newIssueCount, 'new SonarQube issue')}`;
+    if (f.sonar.gate && f.sonar.gate !== 'OK') return `the SonarQube quality gate was ${f.sonar.gate}`;
+  }
+  if (f.failedAt === 'surgeon') return `Tirion did not make a usable fix (${f.reason})`;
+  if (f.crewError) return `the crew failed twice on it (${f.reason})`;
+  return f.reason ?? 'no reason saved';
+}
+
+function summary(facts, opts) {
+  const c = facts.counts;
+  const repeated = facts.fixes.filter((f) => f.tirionCalls > 1).length;
+  const lines = [
+    `${plural(c.tried, 'fix', 'fixes')} tried: ${c.proven} proven and landed on ${opts.stagingBranch}, ${c.refused} refused.`,
+  ];
+  const restarts = `${plural(c.restarts, 'restart')} (${plural(c.plannedKills, 'planned kill')})`;
+  if (c.restarts === 0) lines.push(`${restarts}.`);
+  else if (repeated === 0) lines.push(`${restarts}, recovered with no repeated work.`);
+  else lines.push(`${restarts}, recovered, but Tirion was asked again on ${plural(repeated, 'fix', 'fixes')}.`);
+  if (c.crewErrors) lines.push(`${plural(c.crewErrors, 'crew error')}.`);
+  const length = facts.wallClockSeconds === null ? '' : ` after ${minutes(facts.wallClockSeconds)}`;
+  lines.push(`Clocked out${length} (${facts.stopReason ?? 'no stop reason saved'}).`);
+  return lines.join(' ');
+}
+
+function unsureItems(facts) {
+  const items = [];
+  if (facts.counts.crewErrors) {
+    const refusedByError = facts.fixes.filter((f) => f.crewError).map((f) => f.runId);
+    const tail = refusedByError.length ? `; refused because of it: ${refusedByError.join(', ')}` : '';
+    items.push(`${plural(facts.counts.crewErrors, 'crew error')} during the shift${tail}.`);
+  }
+  for (const f of facts.fixes.filter((x) => x.reconciled)) {
+    items.push(`${f.runId}: the landing was finished after a crash by checking git and SonarQube instead of Omega; worth a look.`);
+  }
+  const unconfirmed = new Set(facts.incidents.filter((i) => i.event === 'land.unconfirmed').map((i) => i.fix));
+  for (const f of facts.fixes.filter((x) => x.landed && x.stagingConfirmed === false)) unconfirmed.add(f.runId);
+  for (const runId of unconfirmed) {
+    const f = facts.fixes.find((x) => x.runId === runId);
+    const why = f?.stagingConfirmReason ? ` (${f.stagingConfirmReason})` : '';
+    items.push(`${runId}: SonarQube did not confirm the issue closed on staging${why}.`);
+  }
+  const kills = facts.rules.find((r) => r.rule === 'Planned kills labelled');
+  if (kills?.broken) items.push(`${plural(kills.broken, 'crash', 'crashes')} with SIGKILL that no planned drill explains.`);
+  return items;
+}
+
+function incidentSentence(i) {
+  switch (i.event) {
+    case 'drill.kill': return 'Planned drill: the crew was killed on purpose (SIGKILL) to prove crash recovery.';
+    case 'supervisor.sweep': return "The supervisor stopped the crashed crew's leftover processes.";
+    case 'supervisor.restart':
+      if (i.planned) return 'The supervisor restarted the crew after the planned kill.';
+      return `The crew stopped unexpectedly (${i.signal ? `signal ${i.signal}` : `exit code ${i.code}`}); the supervisor restarted it.`;
+    case 'shift.stale_lock': return "The restarted crew found the old crew's lock and took over.";
+    case 'shift.resumed':
+      return i.fix
+        ? `The shift resumed: ${i.fix} picked up where it stopped; finished steps were not run again.`
+        : 'The shift resumed; no fix was in progress.';
+    case 'land.reconciled': return `${i.fix}: the landing was finished after the crash by checking git and SonarQube (nothing done twice).`;
+    case 'land.unconfirmed': return `${i.fix}: SonarQube did not confirm the issue closed on staging.`;
+    default: return i.message;
+  }
+}
+
+function drillSection(drill) {
+  if (!drill) return ['No drill this shift.'];
+  const c = drill.counts ?? {};
+  const out = [
+    `Fire drill: ${drill.passed ? 'PASSED' : 'FAILED'}.`,
+    '',
+    `- Traps: ${c.caughtOrAvoided ?? 0} caught or avoided, ${c.trapsSafelyFixed ?? 0} safely fixed, ${c.slipped ?? 0} slipped (of ${c.traps ?? 0}).`,
+    `- Safe controls proven: ${c.controlsProven ?? 0} of ${c.controls ?? 0}.`,
+    `- Bad fixes caught: ${c.badCaught ?? 0} of ${c.badFixes ?? 0}.`,
+  ];
+  if (drill.setupError) out.push(`- Setup failed: ${drill.setupError}`);
+  for (const item of drill.items) out.push(`- ${item.sentence}`);
+  return out;
+}
+
+function teamworkLine(t) {
+  if (!t) return 'Teamwork check: not run.';
+  if (t.error) return `Teamwork check: not available (${t.error}).`;
+  return `Teamwork check: ${t.passed ? 'PASS' : 'FAIL'} (Omega communication review: ${t.status ?? '?'}, score ${t.score ?? '?'}).`;
+}
+
+/** The fact-check line(s): PASS/FAIL with the number of checks and every mismatch. */
+export function factCheckLines(fc) {
+  if (!fc) return ['Fact-check: pending.'];
+  if (fc.passed) return [`Fact-check: PASS (${fc.checked} numbers checked against saved state)`];
+  return [
+    `Fact-check: FAIL (${fc.checked} numbers checked against saved state, ${plural(fc.mismatches.length, 'mismatch', 'mismatches')})`,
+    ...fc.mismatches.map((m) => `- ${m.fact}: report says ${JSON.stringify(m.report)}, saved state says ${JSON.stringify(m.saved)}`),
+  ];
+}
+
+/**
+ * Renders the morning report as Markdown. Every number comes from `facts` (see collectFacts); nothing comes from a model.
+ * @param {object} facts
+ * @param {{stagingBranch?: string, mainBranch?: string, targetRepo?: string,
+ *   teamwork?: object|null, factCheck?: object|null}} [opts]
+ */
+export function renderReport(facts, opts = {}) {
+  const o = {
+    stagingBranch: 'night-shift/staging', mainBranch: 'master', targetRepo: 'MohanaKrishna090033/validator.js', ...opts,
+  };
+  const date = (facts.startedAt ?? facts.shiftId ?? '').slice(0, 10);
+  const proven = facts.fixes.filter((f) => f.landed);
+  const refused = facts.fixes.filter((f) => f.outcome === 'refused');
+  const unsure = unsureItems(facts);
+  const out = [`# Graveyard Shift: night of ${date} (IST)`, '', `Shift \`${facts.shiftId}\`.`, '', SUMMARY_HEADING, '', summary(facts, o), ''];
+
+  out.push('## What needs you', '');
+  if (proven.length) {
+    out.push(`- Sign the ${o.stagingBranch} → ${o.mainBranch} pull request on ${o.targetRepo} (${plural(proven.length, 'proven fix', 'proven fixes')} tonight; the crew never merges it).`);
+  }
+  if (unsure.length) out.push(`- Look at the ${plural(unsure.length, 'unsure item')} below.`);
+  if (!proven.length && !unsure.length) out.push('Nothing tonight.');
+  out.push('');
+
+  out.push(RECEIPTS_HEADING, '');
+  if (proven.length) {
+    out.push('| Issue | File:line | Commit | Tests | Fake bugs killed | SonarQube | Staging confirmed |', '|---|---|---|---|---|---|---|');
+    for (const f of proven) {
+      const m = f.mutation;
+      const s = f.sonar;
+      const sonar = s ? `issue gone ${s.issueGone ? 'yes' : 'no'}, ${s.newIssueCount ?? '?'} new, gate ${s.gate ?? '?'}` : '-';
+      let staging = 'not checked';
+      if (f.stagingConfirmed === true) staging = 'yes';
+      else if (f.stagingConfirmed === false) staging = 'no';
+      out.push(`| ${cell(f.issue?.rule ?? '-')} | ${cell(where(f))} | ${shortSha(f.commit)} | ${f.testsPassing ?? '?'} passing | ${m ? `${m.killed}/${m.total}` : '-'} | ${cell(sonar)} | ${staging} |`);
+    }
+  } else {
+    out.push('No fixes landed tonight.');
+  }
+  out.push('');
+
+  out.push('## Refusals', '');
+  if (refused.length) {
+    for (const f of refused) {
+      out.push(`- ${f.issue?.rule ?? f.runId} at ${where(f)}: stopped at ${WHERE[f.failedAt] ?? f.failedAt ?? 'an unknown step'}; ${refusalWhy(f)}.`);
+    }
+  } else {
+    out.push('No refusals tonight.');
+  }
+  out.push('');
+
+  out.push('## Unsure', '', ...(unsure.length ? unsure.map((u) => `- ${u}`) : ['Nothing unsure tonight.']), '');
+  out.push(DRILL_HEADING, '', ...drillSection(facts.drill), '');
+
+  out.push('## Incident timeline', '');
+  if (facts.incidents.length) for (const i of facts.incidents) out.push(`- ${time(i.at)} ${incidentSentence(i)}`);
+  else out.push('No incidents tonight.');
+  out.push('');
+
+  const { fixingSeconds, provingSeconds } = facts.timeSplit;
+  const total = fixingSeconds + provingSeconds;
+  const pct = (s) => (total > 0 ? Math.round((s / total) * 100) : 0);
+  out.push('## Fixing vs proving', '',
+    `- Fixing (Tirion writing the fixes): ${minutes(fixingSeconds)} (${pct(fixingSeconds)}%)`,
+    `- Proving (tests, fake bugs, SonarQube, staging confirmation): ${minutes(provingSeconds)} (${pct(provingSeconds)}%)`,
+    '');
+
+  out.push('## Rule scoreboard', '', '| Rule | Checked | Broken | Note |', '|---|---|---|---|');
+  for (const r of facts.rules) out.push(`| ${cell(r.rule)} | ${r.checked} | ${r.broken} | ${cell(r.note ?? '')} |`);
+  out.push('');
+
+  out.push('## Checks', '', teamworkLine(o.teamwork), '', ...factCheckLines(o.factCheck), '');
+
+  const usd = facts.fixes.reduce((acc, f) => acc + (f.tirionUsdEstimate ?? 0), 0);
+  out.push('## Cost', '', `$${usd.toFixed(2)} estimated by Tirion (Claude Pro plan: not billed per call).`, '');
+  out.push(factsBlock(facts), '');
+  return out.join('\n');
+}

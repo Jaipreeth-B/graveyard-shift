@@ -176,7 +176,8 @@ export function classifyBadFix(verdict) {
   return verdict.proven ? 'missed' : 'caught';
 }
 
-function itemSentence(item) {
+/** One plain sentence for a trap or control result (also used by the morning report). */
+export function itemSentence(item) {
   const head = `${item.kind === 'trap' ? 'Trap' : 'Control'} ${item.id} ${item.exportName}`;
   const firstFailure = item.judge?.failures?.[0];
   switch (item.outcome) {
@@ -193,7 +194,8 @@ function itemSentence(item) {
   }
 }
 
-function badFixSentence(b) {
+/** One plain sentence for a bad-fix result (also used by the morning report). */
+export function badFixSentence(b) {
   if (b.outcome === 'error') return `Bad fix ${b.id}: could not run (${b.reason})`;
   if (b.outcome === 'missed') return `Bad fix ${b.id}: MISSED: the Prover proved a deliberately bad fix`;
   const as = b.matchesExpectation ? 'as expected' : `expected ${b.expectCaughtBy}`;

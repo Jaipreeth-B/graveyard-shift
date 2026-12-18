@@ -22,7 +22,8 @@ const readLines = async (path) => (await readFile(path, 'utf8')).split('\n').fil
 
 async function setup() {
   const runsDir = await mkdtemp(join(tmpdir(), 'gs-shift-'));
-  const config = loadConfig({ HOME: '/home/x', RUNS_DIR: runsDir });
+  // No real gh or omega in tests: the handover PR is off and the omega binary does not exist.
+  const config = loadConfig({ HOME: '/home/x', RUNS_DIR: runsDir, OPEN_PR: '0', OMEGA_BIN: join(runsDir, 'no-omega') });
   return { runsDir, config, shiftDir: join(runsDir, SHIFT_ID) };
 }
 
@@ -150,7 +151,10 @@ test('a shift: ledger, refuse-list, exclude list, workspace reset and clock-out 
     assert.deepEqual(done.counts, result.counts);
     assert.equal(existsSync(join(shiftDir, 'lock')), false);
     const events = (await readLines(join(shiftDir, 'log.jsonl'))).map((e) => e.event);
-    assert.deepEqual(events.slice(-2), ['shift.stopped', 'shift.clocked_out']);
+    assert.deepEqual(events.slice(-6), [
+      'shift.stopped', 'shift.clocked_out',
+      'report.written', 'report.teamwork', 'report.fact_check', 'report.pr',
+    ]);
     assert.equal(events.includes('shift.clock_in'), false);
 
     const again = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID });
@@ -255,7 +259,11 @@ test('a restart resumes the unfinished fix folder first, without a reset, and ta
     });
     assert.equal(result.stopReason, 'max fixes reached'); // the saved options win over this restart's options
     assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01']);
-    assert.deepEqual(g.calls, []);
+    assert.deepEqual(g.calls, [
+      'log -1 --format=%B abc',
+      'show --numstat --format= abc',
+      'merge-base --is-ancestor abc night-shift/staging',
+    ]);
     assert.deepEqual(scans, []);
     const ledger = await readJson(join(shiftDir, 'shift.json'));
     assert.equal(ledger.fixes[0].issueKey, 'AZ-C');

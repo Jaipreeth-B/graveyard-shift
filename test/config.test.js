@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { loadConfig, readToken } from '../src/config.js';
 
 test('loadConfig() applies defaults and freezes', () => {
@@ -32,6 +32,11 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.pushStaging, true);
   assert.equal(c.maxMutateLines, 200);
   assert.equal(c.confirmOnStaging, true);
+  assert.equal(c.omegaBin, join(dirname(process.execPath), 'omega'));
+  assert.equal(c.ghBin, '/usr/bin/gh');
+  assert.equal(c.targetRepo, 'MohanaKrishna090033/validator.js');
+  assert.equal(c.targetMainBranch, 'master');
+  assert.equal(c.openPr, true);
   assert.ok(Object.isFrozen(c));
 });
 
@@ -43,6 +48,7 @@ test('loadConfig() honours overrides', () => {
     TIRION_BUILD_PROVIDER_PROFILE: 'p', TIRION_MAX_REQUESTS: '3', TIRION_TIMEOUT_MS: '1000',
     MAX_CHANGED_LINES: 'nope', STRYKER_CONFIG_PATH: 'sc', MIN_MUTATION_SCORE: '0.9', PUSH_STAGING: '0',
     MAX_MUTATE_LINES: '50', CONFIRM_ON_STAGING: '0', DRILL_DIR: 'dd', DRILL_PROJECT_KEY: 'dk',
+    OMEGA_BIN: 'ob', GH_BIN: 'gb', TARGET_REPO: 'me/repo', TARGET_MAIN_BRANCH: 'main', OPEN_PR: '0',
   });
   assert.deepEqual({ ...c }, {
     sonarHost: 'h', sonarOrg: 'o', targetProjectKey: 'k', targetDir: 'd',
@@ -51,6 +57,7 @@ test('loadConfig() honours overrides', () => {
     tirionProviderProfile: 'p', tirionMaxRequests: 3, tirionTimeoutMs: 1000, maxChangedLines: 20,
     targetTestCommand: c.targetTestCommand, strykerConfigPath: 'sc', minMutationScore: 0.9, pushStaging: false,
     maxMutateLines: 50, confirmOnStaging: false, drillDir: 'dd', drillProjectKey: 'dk',
+    omegaBin: 'ob', ghBin: 'gb', targetRepo: 'me/repo', targetMainBranch: 'main', openPr: false,
   });
   const d = loadConfig({ HOME: '/home/x' });
   assert.equal(d.drillDir, '/home/x/ns-work/proving-ground');

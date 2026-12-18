@@ -33,3 +33,5 @@ SonarQube's gate caught an unhandled promise (S9383) in the new supervisor; Tiri
 Milestone 3 started: the fake-bug test now covers the whole enclosing function, and SonarQube rescans staging after each landing to confirm the issue is closed there (prove slow).
 
 Fire drill: proving ground with 8 SonarQube-flagged traps, 2 safe controls and 3 deliberately bad fixes; the drill fails if any behaviour-changing fix is proven.
+
+Morning report v1: receipts, refusals, drill, incidents, rule scoreboard, fixing-vs-proving time, teamwork check and a fact-check of every number against saved state; handover PR on the fork.
