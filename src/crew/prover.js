@@ -271,15 +271,15 @@ export function isIssueGone(target, fixIssues, stagingIssues) {
   if (!target) return true;
   if (!fixIssues) return true;
 
-  if (target.hash && fixIssues.some((i) => i.hash === target.hash)) {
-    return false;
-  }
-
   if (Array.isArray(stagingIssues)) {
     const k = issueKey(target);
     const countStaging = stagingIssues.filter((i) => issueKey(i) === k).length;
     const countFix = fixIssues.filter((i) => issueKey(i) === k).length;
     return countFix === countStaging - 1;
+  }
+
+  if (target.hash && fixIssues.some((i) => i.hash === target.hash)) {
+    return false;
   }
 
   const k = issueKey(target);

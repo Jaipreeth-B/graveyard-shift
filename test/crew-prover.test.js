@@ -270,6 +270,13 @@ test('multiset issue matching: isIssueGone and findNewIssues', () => {
   // Target with hash still on fix branch -> not gone
   const targetWithHash = { ...target, hash: 'h-123' };
   assert.equal(isIssueGone(targetWithHash, [{ ...n1, hash: 'h-123' }], [{ ...targetWithHash }]), false);
+
+  // Two issues sharing rule, file, message AND hash on staging, one fixed on fix branch -> gone
+  const hashedIssue1 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', message: 'Prefer Number.parseInt over parseInt', hash: 'same-hash-123' };
+  const hashedIssue2 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', message: 'Prefer Number.parseInt over parseInt', hash: 'same-hash-123' };
+  const stagingWithTwoHashed = [hashedIssue1, hashedIssue2];
+  const fixWithOneHashedFixed = [hashedIssue2];
+  assert.equal(isIssueGone(hashedIssue1, fixWithOneHashedFixed, stagingWithTwoHashed), true);
 });
 
 test('isInfraReason identifies infrastructure failures vs genuine refusals', () => {
