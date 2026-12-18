@@ -29,13 +29,40 @@ The supervisor always passes an explicit `--shift-id`, so a restart continues th
 
 ## Running the real night
 
-To survive host-level WSL VM restarts that kill both the crew and supervisor inside Linux, run the PowerShell keep-alive script from Windows:
+To survive host-level WSL VM restarts that kill both the crew and supervisor inside Linux, run the PowerShell keep-alive script from Windows.
 
-```powershell
-.\scripts\keep-night-alive.ps1 -ShiftId 2026-12-18T1955-shift -Hours 6.5 -MaxFixes 5 -Drill quick
-```
+### Operator Checklist (Windows & WSL)
 
-Every 60 seconds, `keep-night-alive.ps1` runs `scripts/night-shift-once.sh` inside WSL. If the supervisor process stopped or the WSL VM restarted, `night-shift-once.sh` sources `~/.nvm/nvm.sh` and starts `node bin/night-shift.js` detached (`setsid nohup`), appending to `runs/<shiftId>/console.log`. The loop stops automatically when `runs/<shiftId>/done.json` is present.
+1. **Host Setup (Windows)**:
+   - Charger plugged in.
+   - Laptop lid open.
+   - Sleep set to "Never" on AC power.
+2. **Night Settings (Ubuntu)**:
+   - Copy `config/night.env.example` to `~/.config/night-shift/night.env` in Ubuntu:
+     ```sh
+     mkdir -p ~/.config/night-shift && cp config/night.env.example ~/.config/night-shift/night.env
+     ```
+   - (Note: Never put secrets, API keys, or tokens in `night.env`).
+3. **Start Keep-Alive (PowerShell)**:
+   - Start PowerShell on Windows and run:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File "\\wsl.localhost\Ubuntu\home\krish\graveyard-shift\scripts\keep-night-alive.ps1" -ShiftId <YYYY-MM-DDTHHMM>-shift -Hours 6.5 -Drill full
+     ```
+   - `keep-night-alive.ps1` runs `scripts/night-shift-once.sh` inside WSL every 60 seconds.
+4. **How to Watch (Ubuntu)**:
+   - Monitor the console output in Ubuntu:
+     ```sh
+     tail -f runs/<shift>/console.log
+     ```
+5. **How to Stop**:
+   - Press `Ctrl-C` in the PowerShell window.
+   - Then kill the supervisor PID in `runs/<shift>/supervisor.pid` with `SIGTERM` in Ubuntu:
+     ```sh
+     kill $(cat runs/<shift>/supervisor.pid)
+     ```
+6. **Outputs**:
+   - The morning report appears in `runs/<shift>/report.md`.
+   - The handover PR appears on GitHub target repo (`MohanaKrishna090033/validator.js`).
 
 Hard caps protect the night:
 - **Allowed paths**: `src/` only (never `test/`, config, lockfiles, manifests or `.github/`).

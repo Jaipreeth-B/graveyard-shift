@@ -43,3 +43,5 @@ Correction: from 2026-12-17 14:27 IST the operator's Claude Code was configured 
 First Milestone 3 shift: the WSL VM restarted mid-drill (unplanned). The crew resumed, found the drill workspace's git repo corrupted by the crash and refused the night, as designed. Fixes: fsync'd state writes, self-healing drill workspace, unplanned crashes shown in the report, a Windows-side keep-alive for real nights.
 
 First full Milestone 3 shift on Gemini: fire drill passed (3/3 traps safe, 3/3 bad fixes caught), 3 fixes proven with 50-79 fake bugs each and confirmed closed on staging, teamwork check ready, fact-check PASS (41 numbers).
+
+Safety night prepared: night settings file for the Windows keep-alive, operator checklist in the README.

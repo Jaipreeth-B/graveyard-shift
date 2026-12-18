@@ -30,6 +30,7 @@ REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_DIR"
 
 if [ -n "$RUNS_DIR" ]; then
+  export RUNS_DIR
   RUN_DIR="$RUNS_DIR/$SHIFT_ID"
 else
   RUN_DIR="runs/$SHIFT_ID"
@@ -49,6 +50,41 @@ fi
 
 if [ -f "$HOME/.nvm/nvm.sh" ]; then
   source "$HOME/.nvm/nvm.sh"
+fi
+
+NIGHT_ENV_FILE="${NIGHT_ENV:-$HOME/.config/night-shift/night.env}"
+if [ -f "$NIGHT_ENV_FILE" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    line_trimmed="${line#"${line%%[![:space:]]*}"}"
+    line_trimmed="${line_trimmed%"${line_trimmed##*[![:space:]]}"}"
+
+    if [ -z "$line_trimmed" ] || [[ "$line_trimmed" =~ ^# ]]; then
+      continue
+    fi
+
+    if [[ "$line_trimmed" == *=* ]]; then
+      key="${line_trimmed%%=*}"
+      val="${line_trimmed#*=}"
+
+      key="${key#"${key%%[![:space:]]*}"}"
+      key="${key%"${key##*[![:space:]]}"}"
+
+      if [[ "$val" =~ ^\"(.*)\"$ ]] || [[ "$val" =~ ^\'(.*)\'$ ]]; then
+        val="${BASH_REMATCH[1]}"
+      fi
+
+      case "$key" in
+        TIRION_BUILD_PROVIDER_PROFILE|TIRION_MODEL|TIRION_FALLBACK_PROFILE|TIRION_FALLBACK_MODEL|MAX_SHIFT_USD|FALLBACK_BUDGET_USD|MAX_TIRION_CALLS|OPEN_PR|TZ)
+          export "$key=$val"
+          ;;
+        *)
+          echo "[night-shift-once] Warning: Ignored key '$key' in $NIGHT_ENV_FILE" >&2
+          ;;
+      esac
+    else
+      echo "[night-shift-once] Warning: Ignored line in $NIGHT_ENV_FILE: $line_trimmed" >&2
+    fi
+  done < "$NIGHT_ENV_FILE"
 fi
 
 if [ -n "$TIRION_BUILD_PROVIDER_PROFILE" ]; then
