@@ -267,18 +267,13 @@ test('multiset issue matching: isIssueGone and findNewIssues', () => {
   assert.equal(isIssueGone(target, fixWithNewIssue, stagingIssues), true);
   assert.deepEqual(findNewIssues(fixWithNewIssue, stagingIssues, target), [newIssue]);
 
-  // Target with hash still on fix branch -> not gone
-  const targetWithHash = { ...target, hash: 'h-123' };
-  assert.equal(isIssueGone(targetWithHash, [{ ...n1, hash: 'h-123' }], [{ ...targetWithHash }]), false);
+  // (a) B3 exactly: staging has 1 issue (with hash h1), fix branch has 1 issue with the same rule/file/message but hash h2 -> NOT gone
+  const b3Target = { rule: 'javascript:S7773', file: 'src/parse.js', line: 10, message: 'Prefer Number.parseInt over parseInt', hash: 'h1' };
+  const b3Staging = [{ rule: 'javascript:S7773', file: 'src/parse.js', line: 10, message: 'Prefer Number.parseInt over parseInt', hash: 'h1' }];
+  const b3FixBranch = [{ rule: 'javascript:S7773', file: 'src/parse.js', line: 10, message: 'Prefer Number.parseInt over parseInt', hash: 'h2' }];
+  assert.equal(isIssueGone(b3Target, b3FixBranch, b3Staging), false);
 
-  // Two issues sharing rule, file, message AND hash on staging, one fixed on fix branch -> gone
-  const hashedIssue1 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', message: 'Prefer Number.parseInt over parseInt', hash: 'same-hash-123' };
-  const hashedIssue2 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', message: 'Prefer Number.parseInt over parseInt', hash: 'same-hash-123' };
-  const stagingWithTwoHashed = [hashedIssue1, hashedIssue2];
-  const fixWithOneHashedFixed = [hashedIssue2];
-  assert.equal(isIssueGone(hashedIssue1, fixWithOneHashedFixed, stagingWithTwoHashed), true);
-
-  // fix-27 scenario: target without hash; staging has 3 issues with same rule/file/message and distinct hashes; fix branch has 2 of them -> gone, 0 new
+  // (b) fix-27 case: target without hash, 3 identical-message issues on staging, one fixed on fix branch -> gone
   const mcpTargetNoHash = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 560, message: 'Prefer Number.parseInt over parseInt' };
   const stagingHashed1 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 143, message: 'Prefer Number.parseInt over parseInt', hash: 'hash-1' };
   const stagingHashed2 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 146, message: 'Prefer Number.parseInt over parseInt', hash: 'hash-2' };
@@ -287,6 +282,16 @@ test('multiset issue matching: isIssueGone and findNewIssues', () => {
   const stagingBranchHashed = [stagingHashed1, stagingHashed2, stagingHashed3];
   assert.equal(isIssueGone(mcpTargetNoHash, fixBranchHashed, stagingBranchHashed), true);
   assert.deepEqual(findNewIssues(fixBranchHashed, stagingBranchHashed, mcpTargetNoHash), []);
+
+  // (c) two identical lines with the same hash, one fixed -> gone
+  const hashedIssue1 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', message: 'Prefer Number.parseInt over parseInt', hash: 'same-hash-123' };
+  const hashedIssue2 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', message: 'Prefer Number.parseInt over parseInt', hash: 'same-hash-123' };
+  const stagingWithTwoHashed = [hashedIssue1, hashedIssue2];
+  const fixWithOneHashedFixed = [hashedIssue2];
+  assert.equal(isIssueGone(hashedIssue1, fixWithOneHashedFixed, stagingWithTwoHashed), true);
+
+  // (d) a genuinely new issue elsewhere -> counted as new
+  // (covered by step 4 above using newIssue)
 });
 
 test('isInfraReason identifies infrastructure failures vs genuine refusals', () => {

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { defaultGit } from '../src/crew/surgeon.js';
+import { spawnExec } from '../src/crew/prover.js';
 import {
   applyFindReplace, classifyBadFix, classifyItem, DRILL_ROOT, drillConfig, entryForIssue, failureSummary, functionRanges,
   issuesByEntry, loadBadFixes, parseDrillArgs, prepareWorkspace, runDrill, TEMPLATE_DIR,
@@ -515,5 +516,71 @@ test('runDrill() fails without touching any item when the baseline scan fails', 
     } finally {
       await rm(root, { recursive: true, force: true });
     }
+  }
+});
+
+test('runDrill() B3 bad fix classification caught by real prover sonar step when issue hash changes', async () => {
+  const { root, dir, config, git, shiftDir } = await setup();
+  try {
+    const targetLine = lineOf('src/parse.js', 'parseInt(s, 10)');
+    const stagingIssue = {
+      key: 'AZ-B3',
+      rule: 'javascript:S7773',
+      file: 'src/parse.js',
+      line: targetLine,
+      message: 'Prefer Number.parseInt over parseInt',
+      hash: 'h1',
+    };
+    const fixBranchIssue = {
+      key: 'AZ-B3-changed',
+      rule: 'javascript:S7773',
+      file: 'src/parse.js',
+      line: targetLine,
+      message: 'Prefer Number.parseInt over parseInt',
+      hash: 'h2',
+    };
+
+    const sonarClient = {
+      async waitForCeTask(id) { return { id, status: 'SUCCESS' }; },
+      async searchIssues(q) {
+        if (q.branch === 'drill/staging') return [stagingIssue];
+        if (q.branch && q.branch.includes('bad-B3')) return [fixBranchIssue];
+        return [stagingIssue];
+      },
+      async deleteBranch() {},
+      async qualityGate() { return { status: 'OK' }; },
+    };
+
+    const fakeExec = async (cmd, args, opts) => {
+      if (cmd === 'git') return spawnExec('git', args, opts);
+      if (cmd === 'node_modules/.bin/stryker') {
+        const reportPath = join(opts.cwd, 'reports/stryker-incremental.json');
+        mkdirSync(join(opts.cwd, 'reports'), { recursive: true });
+        writeFileSync(reportPath, JSON.stringify({
+          files: {
+            'src/parse.js': {
+              mutants: [{ status: 'Killed', location: { start: { line: 1, column: 1 }, end: { line: 20, column: 1 } } }],
+            },
+          },
+        }));
+        return { code: 0, stdout: 'Killed 1/1', stderr: '', seconds: 0.1 };
+      }
+      return { code: 0, stdout: '1 passing', stderr: '', seconds: 0.1 };
+    };
+
+    const result = await runDrill({
+      config,
+      shiftDir,
+      options: { only: ['B3'] },
+      deps: { scan: okScan, sonarClient, exec: fakeExec, token: 'tok' },
+    });
+
+    assert.equal(result.passed, true);
+    assert.equal(result.badFixes.length, 1);
+    assert.equal(result.badFixes[0].id, 'B3');
+    assert.equal(result.badFixes[0].outcome, 'caught');
+    assert.equal(result.badFixes[0].failedAt, 'sonar');
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

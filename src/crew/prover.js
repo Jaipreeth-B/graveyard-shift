@@ -265,32 +265,20 @@ export function issueKey(i) {
   return `${i.rule}|${i.file}|${i.message ?? ''}`;
 }
 
-/** True when target issue is gone on fix branch compared to staging using multiset matching. */
+/** True when target issue is gone on fix branch compared to staging using multiset matching (rule|file|message). */
 export function isIssueGone(target, fixIssues, stagingIssues) {
   if (!target) return true;
   if (!fixIssues) return true;
 
-  const targetHasHash = Boolean(target.hash);
+  const k = issueKey(target);
+  const countFix = fixIssues.filter((i) => issueKey(i) === k).length;
 
   if (Array.isArray(stagingIssues)) {
-    if (targetHasHash) {
-      const matchHash = (i) => issueKey(i) === issueKey(target) && i.hash === target.hash;
-      const countStaging = stagingIssues.filter(matchHash).length;
-      const countFix = fixIssues.filter(matchHash).length;
-      return countFix === countStaging - 1;
-    }
-    const k = issueKey(target);
     const countStaging = stagingIssues.filter((i) => issueKey(i) === k).length;
-    const countFix = fixIssues.filter((i) => issueKey(i) === k).length;
     return countFix === countStaging - 1;
   }
 
-  if (targetHasHash && fixIssues.some((i) => i.hash === target.hash)) {
-    return false;
-  }
-
-  const k = issueKey(target);
-  return !fixIssues.some((i) => issueKey(i) === k);
+  return countFix === 0;
 }
 
 /** Fix-branch issues whose multiset count exceeds staging count, excluding target key. */

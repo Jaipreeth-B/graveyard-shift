@@ -51,3 +51,7 @@ Keep-alive fixes found at the first safety night's start: wait for the crew to c
 Safety night 1 stopped after an hour: identical neighbouring SonarQube issues caused false 'still present' refusals and a failed scan was counted as a refusal. Fixed: multiset issue matching against staging; infrastructure failures are crew errors, never refusals; refuse-list cleaned.
 
 Safety night 2 stopped after an hour: Scout's MCP issues carry no line hash, so the multiset match never matched. Fixed: count by rule+file+message; hash only refines when the target has one.
+
+## 2026-12-19
+
+The fire drill caught our own regression: after the hash refinement, deliberately bad fix B3 passed SonarQube's check, so the drill failed and the crew refused safety night 3. Fixed: issue matching counts rule+file+message only; a hash can never make an issue count as gone.
