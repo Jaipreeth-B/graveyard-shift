@@ -1,0 +1,680 @@
+{
+  "workflowRunId": "workflow_run_b7102df4-d252-4818-af45-c40a35eed346",
+  "checkpoint": {
+    "id": "workflow_checkpoint_d4b4f53c-895f-47b1-8129-47864af7f6ee",
+    "phase": "finished",
+    "superstep": 5,
+    "createdAt": "2026-12-18T17:27:11.692Z",
+    "completedNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "scheduledNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "matchedEdgeIds": [
+      "input-scout-pick",
+      "scout-pick-surgeon-fix",
+      "surgeon-fix-prover-prove",
+      "prover-prove-prover-land",
+      "prover-land-final"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "runId": "fix-01"
+      },
+      "nodes": {
+        "input": {
+          "runId": "fix-01"
+        },
+        "scout_pick": {
+          "id": "tool_call_be8b419a-b0bc-4f9c-8047-d13e0868e010",
+          "name": "scout_pick",
+          "ok": true,
+          "content": {
+            "issue": {
+              "key": "AaKFN1Br_8w_uWy1M4L3",
+              "rule": "javascript:S7773",
+              "file": "src/lib/isIdentityCard.js",
+              "line": 159,
+              "message": "Prefer `Number.isNaN` over `isNaN`."
+            },
+            "source": "mcp",
+            "candidates": 83
+          },
+          "metadata": {
+            "durationMs": 1488,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "surgeon_fix": {
+          "id": "tool_call_fb5a3655-5b19-4674-9f84-750cf008f9a3",
+          "name": "surgeon_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "night-shift/fix-uWy1M4L3",
+            "commit": "7f184e67a0a56c7b8352cdf7fd740aeea6098920",
+            "file": "src/lib/isIdentityCard.js",
+            "changedRange": [
+              159,
+              159
+            ],
+            "linesChanged": 2,
+            "tirion": {
+              "status": "completed",
+              "usd": 0.046664,
+              "seconds": 41.439,
+              "provider": "google",
+              "providerRole": "main",
+              "model": "gemini-3.5-flash"
+            },
+            "taskId": "task_fab2d6be-37b9-4f54-8b97-c21bb462f796"
+          },
+          "metadata": {
+            "durationMs": 41511,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_prove": {
+          "id": "tool_call_dbe1816b-fd99-427f-a664-70700da666a1",
+          "name": "prover_prove",
+          "ok": true,
+          "content": {
+            "proven": false,
+            "failedAt": "mutation",
+            "reason": "mutation score 0.69 below 0.8 (9/13 killed)",
+            "evidence": {
+              "tests": {
+                "exitCode": 0,
+                "seconds": 4,
+                "passing": 323
+              },
+              "mutation": {
+                "mutate": "src/lib/isIdentityCard.js:157-161",
+                "scope": "changed-lines",
+                "killed": 9,
+                "survived": 4,
+                "noCoverage": 0,
+                "total": 13,
+                "score": 0.6923076923076923,
+                "seconds": 9.7,
+                "survivors": [
+                  {
+                    "file": "src/lib/isIdentityCard.js",
+                    "line": 160,
+                    "replacement": "false"
+                  },
+                  {
+                    "file": "src/lib/isIdentityCard.js",
+                    "line": 160,
+                    "replacement": "true"
+                  },
+                  {
+                    "file": "src/lib/isIdentityCard.js",
+                    "line": 158,
+                    "replacement": "str"
+                  },
+                  {
+                    "file": "src/lib/isIdentityCard.js",
+                    "line": 159,
+                    "replacement": "false"
+                  }
+                ]
+              },
+              "sonar": null
+            },
+            "startedAt": "2026-12-18T17:26:54.919Z",
+            "finishedAt": "2026-12-18T17:27:08.660Z"
+          },
+          "metadata": {
+            "durationMs": 13750,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_land": {
+          "id": "tool_call_4f2069e5-4f2b-4691-b714-41f24e31f51a",
+          "name": "prover_land",
+          "ok": true,
+          "content": {
+            "landed": false,
+            "stagingCommit": "7f5d0936a296d221269e1de4d47657ef00034970",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "mutation score 0.69 below 0.8 (9/13 killed)"
+          },
+          "metadata": {
+            "durationMs": 3000
+          }
+        },
+        "final": {
+          "landed": false,
+          "stagingCommit": "7f5d0936a296d221269e1de4d47657ef00034970",
+          "skipped": {
+            "merge": null,
+            "push": null,
+            "receipt": false
+          },
+          "stagingConfirm": {
+            "scanned": false,
+            "issueClosed": null,
+            "seconds": 0,
+            "reason": "not landed"
+          },
+          "outcome": "refused",
+          "failedAt": "mutation",
+          "reason": "mutation score 0.69 below 0.8 (9/13 killed)"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "input",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-18T17:26:11.850Z",
+          "endedAt": "2026-12-18T17:26:11.853Z",
+          "input": {
+            "runId": "fix-01"
+          },
+          "output": {
+            "runId": "fix-01"
+          }
+        },
+        {
+          "nodeId": "scout_pick",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-18T17:26:11.859Z",
+          "endedAt": "2026-12-18T17:26:13.391Z",
+          "input": {
+            "runId": "fix-01"
+          },
+          "output": {
+            "id": "tool_call_be8b419a-b0bc-4f9c-8047-d13e0868e010",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Br_8w_uWy1M4L3",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isIdentityCard.js",
+                "line": 159,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 83
+            },
+            "metadata": {
+              "durationMs": 1488,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_be8b419a-b0bc-4f9c-8047-d13e0868e010",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Br_8w_uWy1M4L3",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isIdentityCard.js",
+                "line": 159,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 83
+            },
+            "metadata": {
+              "durationMs": 1488,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "surgeon_fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-18T17:26:13.394Z",
+          "endedAt": "2026-12-18T17:26:54.911Z",
+          "input": {
+            "id": "tool_call_be8b419a-b0bc-4f9c-8047-d13e0868e010",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKFN1Br_8w_uWy1M4L3",
+                "rule": "javascript:S7773",
+                "file": "src/lib/isIdentityCard.js",
+                "line": 159,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 83
+            },
+            "metadata": {
+              "durationMs": 1488,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_fb5a3655-5b19-4674-9f84-750cf008f9a3",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4L3",
+              "commit": "7f184e67a0a56c7b8352cdf7fd740aeea6098920",
+              "file": "src/lib/isIdentityCard.js",
+              "changedRange": [
+                159,
+                159
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.046664,
+                "seconds": 41.439,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_fab2d6be-37b9-4f54-8b97-c21bb462f796"
+            },
+            "metadata": {
+              "durationMs": 41511,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_fb5a3655-5b19-4674-9f84-750cf008f9a3",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4L3",
+              "commit": "7f184e67a0a56c7b8352cdf7fd740aeea6098920",
+              "file": "src/lib/isIdentityCard.js",
+              "changedRange": [
+                159,
+                159
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.046664,
+                "seconds": 41.439,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_fab2d6be-37b9-4f54-8b97-c21bb462f796"
+            },
+            "metadata": {
+              "durationMs": 41511,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_prove",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-18T17:26:54.915Z",
+          "endedAt": "2026-12-18T17:27:08.672Z",
+          "input": {
+            "id": "tool_call_fb5a3655-5b19-4674-9f84-750cf008f9a3",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-uWy1M4L3",
+              "commit": "7f184e67a0a56c7b8352cdf7fd740aeea6098920",
+              "file": "src/lib/isIdentityCard.js",
+              "changedRange": [
+                159,
+                159
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.046664,
+                "seconds": 41.439,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_fab2d6be-37b9-4f54-8b97-c21bb462f796"
+            },
+            "metadata": {
+              "durationMs": 41511,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_dbe1816b-fd99-427f-a664-70700da666a1",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "mutation score 0.69 below 0.8 (9/13 killed)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isIdentityCard.js:157-161",
+                  "scope": "changed-lines",
+                  "killed": 9,
+                  "survived": 4,
+                  "noCoverage": 0,
+                  "total": 13,
+                  "score": 0.6923076923076923,
+                  "seconds": 9.7,
+                  "survivors": [
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 160,
+                      "replacement": "false"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 160,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 158,
+                      "replacement": "str"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 159,
+                      "replacement": "false"
+                    }
+                  ]
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-18T17:26:54.919Z",
+              "finishedAt": "2026-12-18T17:27:08.660Z"
+            },
+            "metadata": {
+              "durationMs": 13750,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_dbe1816b-fd99-427f-a664-70700da666a1",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "mutation score 0.69 below 0.8 (9/13 killed)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isIdentityCard.js:157-161",
+                  "scope": "changed-lines",
+                  "killed": 9,
+                  "survived": 4,
+                  "noCoverage": 0,
+                  "total": 13,
+                  "score": 0.6923076923076923,
+                  "seconds": 9.7,
+                  "survivors": [
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 160,
+                      "replacement": "false"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 160,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 158,
+                      "replacement": "str"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 159,
+                      "replacement": "false"
+                    }
+                  ]
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-18T17:26:54.919Z",
+              "finishedAt": "2026-12-18T17:27:08.660Z"
+            },
+            "metadata": {
+              "durationMs": 13750,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_land",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-18T17:27:08.675Z",
+          "endedAt": "2026-12-18T17:27:11.682Z",
+          "input": {
+            "id": "tool_call_dbe1816b-fd99-427f-a664-70700da666a1",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "mutation score 0.69 below 0.8 (9/13 killed)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 4,
+                  "passing": 323
+                },
+                "mutation": {
+                  "mutate": "src/lib/isIdentityCard.js:157-161",
+                  "scope": "changed-lines",
+                  "killed": 9,
+                  "survived": 4,
+                  "noCoverage": 0,
+                  "total": 13,
+                  "score": 0.6923076923076923,
+                  "seconds": 9.7,
+                  "survivors": [
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 160,
+                      "replacement": "false"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 160,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 158,
+                      "replacement": "str"
+                    },
+                    {
+                      "file": "src/lib/isIdentityCard.js",
+                      "line": 159,
+                      "replacement": "false"
+                    }
+                  ]
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-18T17:26:54.919Z",
+              "finishedAt": "2026-12-18T17:27:08.660Z"
+            },
+            "metadata": {
+              "durationMs": 13750,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_4f2069e5-4f2b-4691-b714-41f24e31f51a",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "7f5d0936a296d221269e1de4d47657ef00034970",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "mutation score 0.69 below 0.8 (9/13 killed)"
+            },
+            "metadata": {
+              "durationMs": 3000
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_4f2069e5-4f2b-4691-b714-41f24e31f51a",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "7f5d0936a296d221269e1de4d47657ef00034970",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "mutation score 0.69 below 0.8 (9/13 killed)"
+            },
+            "metadata": {
+              "durationMs": 3000
+            }
+          }
+        },
+        {
+          "nodeId": "final",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-18T17:27:11.687Z",
+          "endedAt": "2026-12-18T17:27:11.687Z",
+          "input": {
+            "landed": false,
+            "stagingCommit": "7f5d0936a296d221269e1de4d47657ef00034970",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "mutation score 0.69 below 0.8 (9/13 killed)"
+          },
+          "output": {
+            "landed": false,
+            "stagingCommit": "7f5d0936a296d221269e1de4d47657ef00034970",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "mutation score 0.69 below 0.8 (9/13 killed)"
+          }
+        }
+      ],
+      "toolJournalRunId": "workflow_lineage_80c96144-130e-4d5d-8733-67cb44315071"
+    },
+    "graphFingerprint": "a346aad0a34dc7b93082d8b8b48d73822826f07fcddfe82b70ec00edfe7b2808"
+  }
+}

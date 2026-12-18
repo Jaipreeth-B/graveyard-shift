@@ -262,8 +262,7 @@ export function isInfraReason(reason) {
 
 export function issueKey(i) {
   if (!i) return '';
-  const base = `${i.rule}|${i.file}|${i.message ?? ''}`;
-  return i.hash ? `${base}|${i.hash}` : base;
+  return `${i.rule}|${i.file}|${i.message ?? ''}`;
 }
 
 /** True when target issue is gone on fix branch compared to staging using multiset matching. */
@@ -271,14 +270,22 @@ export function isIssueGone(target, fixIssues, stagingIssues) {
   if (!target) return true;
   if (!fixIssues) return true;
 
+  const targetHasHash = Boolean(target.hash);
+
   if (Array.isArray(stagingIssues)) {
+    if (targetHasHash) {
+      const matchHash = (i) => issueKey(i) === issueKey(target) && i.hash === target.hash;
+      const countStaging = stagingIssues.filter(matchHash).length;
+      const countFix = fixIssues.filter(matchHash).length;
+      return countFix === countStaging - 1;
+    }
     const k = issueKey(target);
     const countStaging = stagingIssues.filter((i) => issueKey(i) === k).length;
     const countFix = fixIssues.filter((i) => issueKey(i) === k).length;
     return countFix === countStaging - 1;
   }
 
-  if (target.hash && fixIssues.some((i) => i.hash === target.hash)) {
+  if (targetHasHash && fixIssues.some((i) => i.hash === target.hash)) {
     return false;
   }
 

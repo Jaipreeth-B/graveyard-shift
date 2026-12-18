@@ -49,3 +49,5 @@ Safety night prepared: night settings file for the Windows keep-alive, operator 
 Keep-alive fixes found at the first safety night's start: wait for the crew to come up before the WSL call returns; -Hours accepts 6.5.
 
 Safety night 1 stopped after an hour: identical neighbouring SonarQube issues caused false 'still present' refusals and a failed scan was counted as a refusal. Fixed: multiset issue matching against staging; infrastructure failures are crew errors, never refusals; refuse-list cleaned.
+
+Safety night 2 stopped after an hour: Scout's MCP issues carry no line hash, so the multiset match never matched. Fixed: count by rule+file+message; hash only refines when the target has one.

@@ -277,6 +277,16 @@ test('multiset issue matching: isIssueGone and findNewIssues', () => {
   const stagingWithTwoHashed = [hashedIssue1, hashedIssue2];
   const fixWithOneHashedFixed = [hashedIssue2];
   assert.equal(isIssueGone(hashedIssue1, fixWithOneHashedFixed, stagingWithTwoHashed), true);
+
+  // fix-27 scenario: target without hash; staging has 3 issues with same rule/file/message and distinct hashes; fix branch has 2 of them -> gone, 0 new
+  const mcpTargetNoHash = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 560, message: 'Prefer Number.parseInt over parseInt' };
+  const stagingHashed1 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 143, message: 'Prefer Number.parseInt over parseInt', hash: 'hash-1' };
+  const stagingHashed2 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 146, message: 'Prefer Number.parseInt over parseInt', hash: 'hash-2' };
+  const stagingHashed3 = { rule: 'javascript:S7773', file: 'src/lib/isTaxID.js', line: 560, message: 'Prefer Number.parseInt over parseInt', hash: 'hash-3' };
+  const fixBranchHashed = [stagingHashed1, stagingHashed2];
+  const stagingBranchHashed = [stagingHashed1, stagingHashed2, stagingHashed3];
+  assert.equal(isIssueGone(mcpTargetNoHash, fixBranchHashed, stagingBranchHashed), true);
+  assert.deepEqual(findNewIssues(fixBranchHashed, stagingBranchHashed, mcpTargetNoHash), []);
 });
 
 test('isInfraReason identifies infrastructure failures vs genuine refusals', () => {
