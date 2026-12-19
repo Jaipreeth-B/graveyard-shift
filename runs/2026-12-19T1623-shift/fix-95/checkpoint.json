@@ -1,0 +1,732 @@
+{
+  "workflowRunId": "workflow_run_ab86d85c-eb86-468c-b568-737d237d24f0",
+  "checkpoint": {
+    "id": "workflow_checkpoint_6151ac43-8775-4a80-a966-f8a8e4aefba1",
+    "phase": "finished",
+    "superstep": 5,
+    "createdAt": "2026-12-19T13:40:54.993Z",
+    "completedNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "scheduledNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "matchedEdgeIds": [
+      "input-scout-pick",
+      "scout-pick-surgeon-fix",
+      "surgeon-fix-prover-prove",
+      "prover-prove-prover-land",
+      "prover-land-final"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "runId": "fix-95"
+      },
+      "nodes": {
+        "input": {
+          "runId": "fix-95"
+        },
+        "scout_pick": {
+          "id": "tool_call_24afcc96-8bde-42c3-be80-629136e055fd",
+          "name": "scout_pick",
+          "ok": true,
+          "content": {
+            "issue": {
+              "key": "AaKMvwiudFLeNZfj5vCy",
+              "rule": "javascript:S7773",
+              "file": "lib/xlsx/xform/sheet/cell-xform.js",
+              "line": 353,
+              "message": "Prefer `Number.parseInt` over `parseInt`."
+            },
+            "source": "mcp",
+            "candidates": 70,
+            "totalChecked": 190,
+            "target": "exceljs"
+          },
+          "metadata": {
+            "durationMs": 929,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "surgeon_fix": {
+          "id": "tool_call_e3d33f7c-0530-458f-a182-e0effb1773d0",
+          "name": "surgeon_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "night-shift/fix-NZfj5vCy",
+            "commit": "5acb946f746f82651c0152b0f644209cd94ef358",
+            "file": "lib/xlsx/xform/sheet/cell-xform.js",
+            "changedRange": [
+              353,
+              353
+            ],
+            "linesChanged": 2,
+            "tirion": {
+              "status": "completed",
+              "usd": 0.028069,
+              "seconds": 48.193,
+              "provider": "google",
+              "providerRole": "main",
+              "model": "gemini-3.5-flash"
+            },
+            "taskId": "task_82c21ff9-b9a6-4d14-b720-dd7ed09c9786"
+          },
+          "metadata": {
+            "durationMs": 50315,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_prove": {
+          "id": "tool_call_b990904a-4a8f-4afb-aa24-8dab30cbb902",
+          "name": "prover_prove",
+          "ok": true,
+          "content": {
+            "proven": false,
+            "failedAt": "mutation",
+            "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)",
+            "evidence": {
+              "tests": {
+                "exitCode": 0,
+                "seconds": 3.5,
+                "passing": 1078
+              },
+              "mutation": {
+                "mutate": "lib/xlsx/xform/sheet/cell-xform.js:341-424",
+                "scope": "method",
+                "killed": 71,
+                "survived": 7,
+                "noCoverage": 5,
+                "total": 83,
+                "score": 0.8554216867469879,
+                "seconds": 10,
+                "survivors": [
+                  {
+                    "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                    "line": 349,
+                    "replacement": "true"
+                  },
+                  {
+                    "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                    "line": 354,
+                    "replacement": "\"\""
+                  },
+                  {
+                    "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                    "line": 355,
+                    "replacement": "{}"
+                  },
+                  {
+                    "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                    "line": 354,
+                    "replacement": "{}"
+                  },
+                  {
+                    "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                    "line": 389,
+                    "replacement": "{}"
+                  }
+                ],
+                "changedLine": {
+                  "total": 3,
+                  "killed": 0,
+                  "survived": 0,
+                  "noCoverage": 3
+                }
+              },
+              "sonar": null
+            },
+            "startedAt": "2026-12-19T13:40:38.236Z",
+            "finishedAt": "2026-12-19T13:40:51.792Z"
+          },
+          "metadata": {
+            "durationMs": 13568,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_land": {
+          "id": "tool_call_3e01a87d-9572-42e2-8e71-d783c7e22f8b",
+          "name": "prover_land",
+          "ok": true,
+          "content": {
+            "landed": false,
+            "stagingCommit": "a3376f7275555f567e15215e36310400598e9de7",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)"
+          },
+          "metadata": {
+            "durationMs": 3169
+          }
+        },
+        "final": {
+          "landed": false,
+          "stagingCommit": "a3376f7275555f567e15215e36310400598e9de7",
+          "skipped": {
+            "merge": null,
+            "push": null,
+            "receipt": false
+          },
+          "stagingConfirm": {
+            "scanned": false,
+            "issueClosed": null,
+            "seconds": 0,
+            "reason": "not landed"
+          },
+          "outcome": "refused",
+          "failedAt": "mutation",
+          "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "input",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-19T13:39:46.963Z",
+          "endedAt": "2026-12-19T13:39:46.963Z",
+          "input": {
+            "runId": "fix-95"
+          },
+          "output": {
+            "runId": "fix-95"
+          }
+        },
+        {
+          "nodeId": "scout_pick",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-19T13:39:46.967Z",
+          "endedAt": "2026-12-19T13:39:47.904Z",
+          "input": {
+            "runId": "fix-95"
+          },
+          "output": {
+            "id": "tool_call_24afcc96-8bde-42c3-be80-629136e055fd",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKMvwiudFLeNZfj5vCy",
+                "rule": "javascript:S7773",
+                "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                "line": 353,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 70,
+              "totalChecked": 190,
+              "target": "exceljs"
+            },
+            "metadata": {
+              "durationMs": 929,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_24afcc96-8bde-42c3-be80-629136e055fd",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKMvwiudFLeNZfj5vCy",
+                "rule": "javascript:S7773",
+                "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                "line": 353,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 70,
+              "totalChecked": 190,
+              "target": "exceljs"
+            },
+            "metadata": {
+              "durationMs": 929,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "surgeon_fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-19T13:39:47.908Z",
+          "endedAt": "2026-12-19T13:40:38.228Z",
+          "input": {
+            "id": "tool_call_24afcc96-8bde-42c3-be80-629136e055fd",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKMvwiudFLeNZfj5vCy",
+                "rule": "javascript:S7773",
+                "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                "line": 353,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 70,
+              "totalChecked": 190,
+              "target": "exceljs"
+            },
+            "metadata": {
+              "durationMs": 929,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_e3d33f7c-0530-458f-a182-e0effb1773d0",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-NZfj5vCy",
+              "commit": "5acb946f746f82651c0152b0f644209cd94ef358",
+              "file": "lib/xlsx/xform/sheet/cell-xform.js",
+              "changedRange": [
+                353,
+                353
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.028069,
+                "seconds": 48.193,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_82c21ff9-b9a6-4d14-b720-dd7ed09c9786"
+            },
+            "metadata": {
+              "durationMs": 50315,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_e3d33f7c-0530-458f-a182-e0effb1773d0",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-NZfj5vCy",
+              "commit": "5acb946f746f82651c0152b0f644209cd94ef358",
+              "file": "lib/xlsx/xform/sheet/cell-xform.js",
+              "changedRange": [
+                353,
+                353
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.028069,
+                "seconds": 48.193,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_82c21ff9-b9a6-4d14-b720-dd7ed09c9786"
+            },
+            "metadata": {
+              "durationMs": 50315,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_prove",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-19T13:40:38.233Z",
+          "endedAt": "2026-12-19T13:40:51.806Z",
+          "input": {
+            "id": "tool_call_e3d33f7c-0530-458f-a182-e0effb1773d0",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-NZfj5vCy",
+              "commit": "5acb946f746f82651c0152b0f644209cd94ef358",
+              "file": "lib/xlsx/xform/sheet/cell-xform.js",
+              "changedRange": [
+                353,
+                353
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.028069,
+                "seconds": 48.193,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_82c21ff9-b9a6-4d14-b720-dd7ed09c9786"
+            },
+            "metadata": {
+              "durationMs": 50315,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_b990904a-4a8f-4afb-aa24-8dab30cbb902",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 3.5,
+                  "passing": 1078
+                },
+                "mutation": {
+                  "mutate": "lib/xlsx/xform/sheet/cell-xform.js:341-424",
+                  "scope": "method",
+                  "killed": 71,
+                  "survived": 7,
+                  "noCoverage": 5,
+                  "total": 83,
+                  "score": 0.8554216867469879,
+                  "seconds": 10,
+                  "survivors": [
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 349,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 354,
+                      "replacement": "\"\""
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 355,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 354,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 389,
+                      "replacement": "{}"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 3,
+                    "killed": 0,
+                    "survived": 0,
+                    "noCoverage": 3
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T13:40:38.236Z",
+              "finishedAt": "2026-12-19T13:40:51.792Z"
+            },
+            "metadata": {
+              "durationMs": 13568,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_b990904a-4a8f-4afb-aa24-8dab30cbb902",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 3.5,
+                  "passing": 1078
+                },
+                "mutation": {
+                  "mutate": "lib/xlsx/xform/sheet/cell-xform.js:341-424",
+                  "scope": "method",
+                  "killed": 71,
+                  "survived": 7,
+                  "noCoverage": 5,
+                  "total": 83,
+                  "score": 0.8554216867469879,
+                  "seconds": 10,
+                  "survivors": [
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 349,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 354,
+                      "replacement": "\"\""
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 355,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 354,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 389,
+                      "replacement": "{}"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 3,
+                    "killed": 0,
+                    "survived": 0,
+                    "noCoverage": 3
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T13:40:38.236Z",
+              "finishedAt": "2026-12-19T13:40:51.792Z"
+            },
+            "metadata": {
+              "durationMs": 13568,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_land",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-19T13:40:51.809Z",
+          "endedAt": "2026-12-19T13:40:54.986Z",
+          "input": {
+            "id": "tool_call_b990904a-4a8f-4afb-aa24-8dab30cbb902",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 3.5,
+                  "passing": 1078
+                },
+                "mutation": {
+                  "mutate": "lib/xlsx/xform/sheet/cell-xform.js:341-424",
+                  "scope": "method",
+                  "killed": 71,
+                  "survived": 7,
+                  "noCoverage": 5,
+                  "total": 83,
+                  "score": 0.8554216867469879,
+                  "seconds": 10,
+                  "survivors": [
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 349,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 354,
+                      "replacement": "\"\""
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 355,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 354,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "lib/xlsx/xform/sheet/cell-xform.js",
+                      "line": 389,
+                      "replacement": "{}"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 3,
+                    "killed": 0,
+                    "survived": 0,
+                    "noCoverage": 3
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T13:40:38.236Z",
+              "finishedAt": "2026-12-19T13:40:51.792Z"
+            },
+            "metadata": {
+              "durationMs": 13568,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_3e01a87d-9572-42e2-8e71-d783c7e22f8b",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "a3376f7275555f567e15215e36310400598e9de7",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)"
+            },
+            "metadata": {
+              "durationMs": 3169
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_3e01a87d-9572-42e2-8e71-d783c7e22f8b",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "a3376f7275555f567e15215e36310400598e9de7",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)"
+            },
+            "metadata": {
+              "durationMs": 3169
+            }
+          }
+        },
+        {
+          "nodeId": "final",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-19T13:40:54.989Z",
+          "endedAt": "2026-12-19T13:40:54.989Z",
+          "input": {
+            "landed": false,
+            "stagingCommit": "a3376f7275555f567e15215e36310400598e9de7",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)"
+          },
+          "output": {
+            "landed": false,
+            "stagingCommit": "a3376f7275555f567e15215e36310400598e9de7",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "the changed line is not run by any test (3 fake bugs on it had no test coverage)"
+          }
+        }
+      ],
+      "toolJournalRunId": "workflow_lineage_fb616b8a-fadc-4ee5-b1db-ae7b6518ba85"
+    },
+    "graphFingerprint": "a346aad0a34dc7b93082d8b8b48d73822826f07fcddfe82b70ec00edfe7b2808"
+  }
+}

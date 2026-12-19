@@ -46,7 +46,6 @@ export function refusalWhy(f) {
 
 function summary(facts, opts) {
   const c = facts.counts;
-  const repeated = facts.fixes.filter((f) => f.tirionCalls > 1).length;
   const crewErrorFixes = facts.fixes.filter((f) => f.crewError || f.outcome === 'crew_error' || f.outcome === 'crew error').length;
   const crewErrorStr = crewErrorFixes > 0
     ? `, ${crewErrorFixes} not finished because of crew errors (${plural(c.crewErrors, 'crew error')} in all)`
@@ -57,11 +56,31 @@ function summary(facts, opts) {
   const plannedStr = plural(c.plannedKills, 'planned kill');
   const unplannedCount = c.unplannedCrashes ?? (c.restarts - (c.plannedKills ?? 0));
   const unplannedStr = plural(unplannedCount, 'unplanned crash', 'unplanned crashes');
-  const restarts = `${plural(c.restarts, 'restart')} (${plannedStr}, ${unplannedStr})`;
-  if (c.restarts === 0) lines.push(`${restarts}.`);
-  else if (repeated === 0) lines.push(`${restarts}, recovered with no repeated work.`);
-  else lines.push(`${restarts}, recovered, but Tirion was asked again on ${plural(repeated, 'fix', 'fixes')}.`);
-  if (c.crewErrors && crewErrorFixes === 0) lines.push(`${plural(c.crewErrors, 'crew error')}.`);
+  const restartsStr = `${plural(c.restarts, 'restart')} (${plannedStr}, ${unplannedStr})`;
+
+  const restartTirionRepeated = facts.counts?.restartTirionRepeated ?? 0;
+  const crewErrorRetries = facts.counts?.crewErrorRetries ?? 0;
+
+  let restartPart = '';
+  if (c.restarts === 0) {
+    restartPart = `${restartsStr}.`;
+  } else if (restartTirionRepeated === 0) {
+    restartPart = `${restartsStr}, recovered with no repeated work`;
+  } else {
+    restartPart = `${restartsStr}, recovered, but Tirion was asked again on ${plural(restartTirionRepeated, 'fix', 'fixes')}`;
+  }
+
+  if (crewErrorRetries > 0) {
+    if (c.restarts === 0) {
+      lines.push(`${restartPart} ${plural(crewErrorRetries, 'Tirion run')} were retried after crew errors.`);
+    } else {
+      lines.push(`${restartPart}; ${plural(crewErrorRetries, 'Tirion run')} were retried after crew errors.`);
+    }
+  } else {
+    lines.push(`${restartPart}.`);
+  }
+
+  if (c.crewErrors && crewErrorFixes === 0 && crewErrorRetries === 0) lines.push(`${plural(c.crewErrors, 'crew error')}.`);
   const length = facts.wallClockSeconds === null ? '' : ` after ${minutes(facts.wallClockSeconds)}`;
   lines.push(`Clocked out${length} (${facts.stopReason ?? 'no stop reason saved'}).`);
   return lines.join(' ');
@@ -205,7 +224,18 @@ export function renderReport(facts, opts = {}) {
     const reason = facts.drill.reason ?? (facts.drill.setupError ? facts.drill.setupError.trim().split('\n')[0] : 'fire drill failed');
     whatNeeds.push(`Tonight's fire drill failed: ${reason}; the crew did not touch real code.`);
   }
-  if (proven.length) {
+  if (facts.targets && facts.targets.length) {
+    for (const t of facts.targets) {
+      const tRepo = t.repo ?? o.targetRepo;
+      const tStaging = t.stagingBranch ?? o.stagingBranch;
+      const tMain = t.mainBranch ?? o.mainBranch;
+      if (t.proven > 0) {
+        whatNeeds.push(`Sign the ${tStaging} → ${tMain} pull request on ${tRepo} (${plural(t.proven, 'proven fix', 'proven fixes')} tonight; the crew never merges it).`);
+      } else if ((t.commitsAhead ?? 0) > 0) {
+        whatNeeds.push(`Sign the ${tStaging} → ${tMain} pull request on ${tRepo}: ${plural(t.commitsAhead, 'fix', 'fixes')} from earlier nights are waiting.`);
+      }
+    }
+  } else if (proven.length) {
     whatNeeds.push(`Sign the ${o.stagingBranch} → ${o.mainBranch} pull request on ${o.targetRepo} (${plural(proven.length, 'proven fix', 'proven fixes')} tonight; the crew never merges it).`);
   } else if ((facts.commitsAhead ?? 0) > 0) {
     whatNeeds.push(`Sign the ${o.stagingBranch} → ${o.mainBranch} pull request: ${plural(facts.commitsAhead, 'fix', 'fixes')} from earlier nights are waiting.`);

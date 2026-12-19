@@ -210,15 +210,15 @@ function drillFacts(shiftDir) {
   return { passed: drill.passed === true, setupError: drill.setupError ?? null, reason, counts: drill.counts ?? {}, items };
 }
 
-async function gitText(git, args) {
-  return String(await git(args)).trim();
+async function gitText(git, args, cwd) {
+  return String(await git(args, cwd)).trim();
 }
 
 /** Files and changed lines of one commit, from git (numstat), or null when git cannot tell. */
-async function commitChanges(git, commit) {
+async function commitChanges(git, commit, cwd) {
   if (!git || !commit) return null;
   try {
-    const rows = (await gitText(git, ['show', '--numstat', '--format=', commit])).split('\n').filter(Boolean);
+    const rows = (await gitText(git, ['show', '--numstat', '--format=', commit], cwd)).split('\n').filter(Boolean);
     const files = [];
     let lines = 0;
     for (const row of rows) {
@@ -232,10 +232,10 @@ async function commitChanges(git, commit) {
   }
 }
 
-async function commitMessage(git, commit) {
+async function commitMessage(git, commit, cwd) {
   if (!git || !commit) return null;
   try {
-    return await gitText(git, ['log', '-1', '--format=%B', commit]);
+    return await gitText(git, ['log', '-1', '--format=%B', commit], cwd);
   } catch {
     return null;
   }
@@ -248,14 +248,16 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, c
   const srcOnly = { rule: RULES.srcOnly, checked: 0, broken: 0 };
   let unverified = 0;
   for (const f of landed) {
-    const message = await commitMessage(git, f.commit);
+    const targetObj = config?.targets?.find((t) => t.name === f.target || t.key === f.target) ?? config?.targets?.[0];
+    const targetDir = targetObj?.dir ?? config?.targetDir;
+    const message = await commitMessage(git, f.commit, targetDir);
     if (message === null) {
       unverified += 1;
     } else {
       marker.checked += 1;
       if (!message.includes(COMMIT_MARKER)) marker.broken += 1;
     }
-    const changes = (await commitChanges(git, f.commit))
+    const changes = (await commitChanges(git, f.commit, targetDir))
       ?? (f.changedFile ? { files: [f.changedFile], lines: f.linesChanged ?? 0 } : null);
     if (!changes) continue;
     small.checked += 1;
@@ -348,24 +350,37 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
   const tried = entries.filter((e) => e.issueKey || (e.issue && e.issue.key) || (e.issue && e.issue.rule)).length;
   const sum = (list, pick) => round1(list.reduce((acc, f) => acc + (pick(f) ?? 0), 0));
 
-  let commitsAhead = null;
-  if (git) {
-    try {
-      const raw = await gitText(git, ['rev-list', '--count', `${mainBranch}..${stagingBranch}`]);
-      const n = parseInt(raw, 10);
-      if (!isNaN(n)) commitsAhead = n;
-    } catch {
-      commitsAhead = null;
-    }
-  }
-
   const configuredTargets = cfg.targets ?? [];
   const targetNames = [...new Set([
     ...configuredTargets.map((t) => t.name),
     ...fixes.map((f) => f.target).filter(Boolean),
   ])];
 
-  const targetsSummary = targetNames.map((name) => {
+  let totalCommitsAhead = 0;
+  let sawCommitsAhead = false;
+
+  const targetsSummary = await Promise.all(targetNames.map(async (name) => {
+    const targetObj = configuredTargets.find((t) => t.name === name || t.key === name);
+    const targetDir = targetObj?.dir ?? cfg.targetDir;
+    const tStaging = targetObj?.stagingBranch ?? stagingBranch ?? 'night-shift/staging';
+    const tMain = targetObj?.mainBranch ?? mainBranch ?? 'master';
+    const tRepo = targetObj?.repo ?? cfg.targetRepo;
+
+    let tCommitsAhead = null;
+    if (git) {
+      try {
+        const raw = await gitText(git, ['rev-list', '--count', `${tMain}..${tStaging}`], targetDir);
+        const n = parseInt(raw, 10);
+        if (!isNaN(n)) {
+          tCommitsAhead = n;
+          totalCommitsAhead += n;
+          sawCommitsAhead = true;
+        }
+      } catch {
+        tCommitsAhead = null;
+      }
+    }
+
     const targetFixes = fixes.filter((f) => f.target === name);
     const targetTried = targetFixes.filter((f) => f.issue || f.issueKey || (f.outcome !== 'nothing to land' && f.outcome !== null)).length;
     const targetProven = targetFixes.filter((f) => f.outcome === 'proven' || f.landed).length;
@@ -373,13 +388,23 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     const targetCrewErrors = targetFixes.filter((f) => f.crewError || f.outcome === 'crew_error' || f.outcome === 'crew error').length;
     return {
       name,
+      repo: tRepo,
+      stagingBranch: tStaging,
+      mainBranch: tMain,
+      commitsAhead: tCommitsAhead,
       seen: targetTried,
       tried: targetTried,
       proven: targetProven,
       refused: targetRefused,
       crewErrors: targetCrewErrors,
     };
-  });
+  }));
+
+  const commitsAhead = sawCommitsAhead ? totalCommitsAhead : null;
+
+  const shiftResumedFixes = new Set(shiftLog.filter((l) => l.event === 'shift.resumed' && l.fix).map((l) => l.fix));
+  const restartTirionRepeated = fixes.filter((f) => shiftResumedFixes.has(f.runId) && !f.reused && f.tirionCalls > 1).length;
+  const crewErrorRetries = fixes.filter((f) => f.tirionCalls > 1 && (!shiftResumedFixes.has(f.runId) || !f.reused)).length;
 
   return {
     version: 1,
@@ -399,6 +424,8 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
       restarts: kills.restarts.length,
       plannedKills: kills.planned.length,
       unplannedCrashes: kills.unplanned.length,
+      restartTirionRepeated,
+      crewErrorRetries,
       sweeps: shiftLog.filter((l) => l.event === 'supervisor.sweep').length,
     },
     targets: targetsSummary,
@@ -409,7 +436,7 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     },
     drill: drillFacts(shiftDir),
     incidents: incidentsFrom(shiftLog, fixLogs),
-    rules: await ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, config }),
+    rules: await ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, config: cfg }),
     tirionCalls: ledger.tirionCalls ?? 0,
     spendUsd: ledger.spendUsd ?? 0,
     fallbackSpendUsd: ledger.fallbackSpendUsd ?? 0,

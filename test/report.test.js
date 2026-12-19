@@ -34,6 +34,8 @@ test('collectFacts on fixture copy of runs/2026-12-18T0909-shift', async () => {
       restarts: 1,
       plannedKills: 1,
       unplannedCrashes: 0,
+      restartTirionRepeated: 0,
+      crewErrorRetries: 0,
       sweeps: 1,
     });
     assert.equal(facts.fixes.length, 3);

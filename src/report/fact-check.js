@@ -2,6 +2,7 @@
 // It deliberately does NOT use collectFacts (src/report/facts.js): two separate code paths must agree.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadConfig } from '../config.js';
 import { DRILL_HEADING, FACTS_BLOCK_END, FACTS_BLOCK_START, RECEIPTS_HEADING, SUMMARY_HEADING } from './render.js';
 
 const FIX_DIR = /^fix-\d+$/;
@@ -44,7 +45,8 @@ function readShiftEvents(shiftDir) {
 }
 
 /** The numbers the fact-check knows from saved state alone. */
-export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = {}) {
+export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master', config } = {}) {
+  const cfg = config ?? loadConfig();
   const shiftJson = rawJson(join(shiftDir, 'shift.json')) ?? {};
   const ledgerFixes = Array.isArray(shiftJson.fixes) ? shiftJson.fixes : [];
   const ledgerByRunId = new Map();
@@ -104,14 +106,32 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
 
   let commitsAhead = null;
   if (git) {
-    try {
-      const raw = String(git(['rev-list', '--count', `${mainBranch}..${stagingBranch}`])).trim();
-      const n = parseInt(raw, 10);
-      if (!isNaN(n)) commitsAhead = n;
-    } catch {
-      commitsAhead = null;
+    let totalCommits = 0;
+    let sawCommits = false;
+    for (const t of (cfg.targets ?? [])) {
+      try {
+        const raw = String(git(['rev-list', '--count', `${t.mainBranch ?? mainBranch}..${t.stagingBranch ?? stagingBranch}`], t.dir)).trim();
+        const n = parseInt(raw, 10);
+        if (!isNaN(n)) {
+          totalCommits += n;
+          sawCommits = true;
+        }
+      } catch {
+        // skip
+      }
     }
+    if (sawCommits) commitsAhead = totalCommits;
   }
+
+  const shiftResumedFixes = new Set(events.filter((e) => e.event === 'shift.resumed' && e.fix).map((e) => e.fix));
+  const crewErrorRetries = states.filter((s) => {
+    if (shiftResumedFixes.has(s._folderName ?? s.runId)) return false;
+    const logPath = join(shiftDir, s._folderName ?? s.runId, 'log.jsonl');
+    if (!existsSync(logPath)) return false;
+    const lines = readFileSync(logPath, 'utf8').split('\n').filter(Boolean);
+    const surgeonStartedCount = lines.filter((l) => l.includes('"event":"surgeon.started"')).length;
+    return surgeonStartedCount > 1;
+  }).length;
 
   const drill = rawJson(join(shiftDir, 'drill.json'));
   return {
@@ -119,6 +139,7 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     proven: proven.length,
     refused: refused.length,
     crewErrorFixes: crewErrorFixes.length,
+    crewErrorRetries,
     restarts,
     plannedKills,
     unplannedCrashes,
@@ -173,6 +194,7 @@ export function parseSummary(markdown) {
     restarts: firstNumber(text, /(\d+) restarts?\b/),
     plannedKills: firstNumber(text, /(\d+) planned kills?\b/),
     unplannedCrashes: firstNumber(text, /(\d+) unplanned (?:crash|crashes)\b/),
+    crewErrorRetries: firstNumber(text, /(\d+) Tirion runs? (?:were|was) retried after crew errors\b/) ?? 0,
   };
 }
 
@@ -200,9 +222,9 @@ function parseDrill(markdown) {
   return null;
 }
 
-async function onStaging(git, commit, stagingBranch) {
+async function onStaging(git, commit, stagingBranch, targetDir) {
   try {
-    await git(['merge-base', '--is-ancestor', commit, stagingBranch]);
+    await git(['merge-base', '--is-ancestor', commit, stagingBranch], targetDir);
     return true;
   } catch {
     return false;
@@ -223,8 +245,9 @@ async function onStaging(git, commit, stagingBranch) {
  *   git runs in the target repo and throws when a command fails (merge-base --is-ancestor exits 1 when not contained).
  * @returns {Promise<{passed: boolean, checked: number, mismatches: {fact: string, report: unknown, saved: unknown}[]}>}
  */
-export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = {}) {
-  const saved = savedNumbers(shiftDir, { git, stagingBranch, mainBranch });
+export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master', config } = {}) {
+  const cfg = config ?? loadConfig();
+  const saved = savedNumbers(shiftDir, { git, stagingBranch, mainBranch, config: cfg });
   const mismatches = [];
   let checked = 0;
   const compare = (fact, report, truth) => {
@@ -256,7 +279,7 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
 
   // (b) the printed numbers
   const summary = parseSummary(reportMarkdown);
-  for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills', 'unplannedCrashes']) compare(`summary: ${key}`, summary[key], saved[key]);
+  for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills', 'unplannedCrashes', 'crewErrorRetries']) compare(`summary: ${key}`, summary[key], saved[key]);
   compare('fire drill: passed', parseDrill(reportMarkdown), saved.drillPassed);
   const rows = parseReceipts(reportMarkdown);
   compare('receipts table: rows', rows.length, saved.receipts.length);
@@ -272,7 +295,10 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
   // every receipt commit is really on staging in the target repo
   if (git) {
     for (const r of saved.receipts) {
-      compare(`receipt ${r.commit?.slice(0, 7)} on ${stagingBranch}`, true, r.commit ? await onStaging(git, r.commit, stagingBranch) : false);
+      const tObj = cfg.targets?.find((t) => t.name === r.target || t.key === r.target) ?? cfg.targets?.[0];
+      const targetDir = tObj?.dir ?? cfg.targetDir;
+      const targetStaging = tObj?.stagingBranch ?? stagingBranch ?? 'night-shift/staging';
+      compare(`receipt ${r.commit?.slice(0, 7)} on ${targetStaging}`, true, r.commit ? await onStaging(git, r.commit, targetStaging, targetDir) : false);
     }
   }
   return { passed: mismatches.length === 0, checked, mismatches };

@@ -22,7 +22,7 @@ export async function writeShiftReport({ config, shiftDir, shiftId, log, deps = 
   const { gh, runOmega } = deps;
   let facts;
   try {
-    facts = await collectFacts(shiftDir, { git, maxChangedLines: config.maxChangedLines });
+    facts = await collectFacts(shiftDir, { git, maxChangedLines: config.maxChangedLines, config });
   } catch (err) {
     log('report.failed', `Morning report not written: could not collect facts (${message(err)})`, { step: 'facts' });
     return { reportPath: null };
@@ -37,7 +37,7 @@ export async function writeShiftReport({ config, shiftDir, shiftId, log, deps = 
   try {
     const draft = renderReport(facts, renderOpts);
     try {
-      fc = await factCheck(draft, shiftDir, { git, stagingBranch: config.stagingBranch });
+      fc = await factCheck(draft, shiftDir, { git, stagingBranch: config.stagingBranch, config });
     } catch (err) {
       fc = { passed: false, checked: 0, mismatches: [{ fact: 'fact-check crashed', report: null, saved: message(err) }] };
     }

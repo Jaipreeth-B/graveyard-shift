@@ -176,7 +176,7 @@ function resetLeftovers(git, config, branch) {
  * Runs git by its absolute path (config.gitBin), never by PATH lookup, in the target repo.
  */
 export function defaultGit(config) {
-  return (args) => execFileSync(config.gitBin, args, { cwd: config.targetDir, encoding: 'utf8' });
+  return (args, cwd) => execFileSync(config.gitBin, args, { cwd: cwd ?? config.targetDir, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
 }
 
 function ensureGitIdentity(run) {

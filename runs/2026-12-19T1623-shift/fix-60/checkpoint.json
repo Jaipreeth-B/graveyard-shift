@@ -1,0 +1,732 @@
+{
+  "workflowRunId": "workflow_run_f1e5eb3d-9572-4fd1-bb6d-337541baa650",
+  "checkpoint": {
+    "id": "workflow_checkpoint_47cc9dc9-59fa-41ba-bdf3-f6537c0456e0",
+    "phase": "finished",
+    "superstep": 5,
+    "createdAt": "2026-12-19T12:37:52.976Z",
+    "completedNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "scheduledNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "matchedEdgeIds": [
+      "input-scout-pick",
+      "scout-pick-surgeon-fix",
+      "surgeon-fix-prover-prove",
+      "prover-prove-prover-land",
+      "prover-land-final"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "runId": "fix-60"
+      },
+      "nodes": {
+        "input": {
+          "runId": "fix-60"
+        },
+        "scout_pick": {
+          "id": "tool_call_502e089f-cb12-4e2c-9244-6b13aa67732a",
+          "name": "scout_pick",
+          "ok": true,
+          "content": {
+            "issue": {
+              "key": "AaKNiqDtCHlC6LN3oRnt",
+              "rule": "javascript:S7773",
+              "file": "src/tokenizer.mjs",
+              "line": 200,
+              "message": "Prefer `Number.isNaN` over `isNaN`."
+            },
+            "source": "mcp",
+            "candidates": 6,
+            "totalChecked": 86,
+            "target": "opentype.js"
+          },
+          "metadata": {
+            "durationMs": 646,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "surgeon_fix": {
+          "id": "tool_call_3aa785af-c20e-42ac-b8dc-747a6a3d03a0",
+          "name": "surgeon_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "night-shift/fix-6LN3oRnt",
+            "commit": "a74ae75090662d6e282c6ee0a7cc15f48eec6901",
+            "file": "src/tokenizer.mjs",
+            "changedRange": [
+              200,
+              200
+            ],
+            "linesChanged": 2,
+            "tirion": {
+              "status": "completed",
+              "usd": 0.030214,
+              "seconds": 21.809,
+              "provider": "google",
+              "providerRole": "main",
+              "model": "gemini-3.5-flash"
+            },
+            "taskId": "task_ab8779e4-13da-47a9-a943-543aa6f3df37"
+          },
+          "metadata": {
+            "durationMs": 21888,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_prove": {
+          "id": "tool_call_1619403b-dc68-4803-9328-caa3a58a6f25",
+          "name": "prover_prove",
+          "ok": true,
+          "content": {
+            "proven": false,
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived",
+            "evidence": {
+              "tests": {
+                "exitCode": 0,
+                "seconds": 2,
+                "passing": 355
+              },
+              "mutation": {
+                "mutate": "src/tokenizer.mjs:199-207",
+                "scope": "function",
+                "killed": 4,
+                "survived": 10,
+                "noCoverage": 3,
+                "total": 17,
+                "score": 0.23529411764705882,
+                "seconds": 3.9,
+                "survivors": [
+                  {
+                    "file": "src/tokenizer.mjs",
+                    "line": 200,
+                    "replacement": "!Number.isNaN(index) && this.inboundIndex(index) || token instanceof Token"
+                  },
+                  {
+                    "file": "src/tokenizer.mjs",
+                    "line": 200,
+                    "replacement": "true"
+                  },
+                  {
+                    "file": "src/tokenizer.mjs",
+                    "line": 200,
+                    "replacement": "!Number.isNaN(index) || this.inboundIndex(index)"
+                  },
+                  {
+                    "file": "src/tokenizer.mjs",
+                    "line": 202,
+                    "replacement": "silent"
+                  },
+                  {
+                    "file": "src/tokenizer.mjs",
+                    "line": 202,
+                    "replacement": "true"
+                  }
+                ],
+                "changedLine": {
+                  "total": 7,
+                  "killed": 3,
+                  "survived": 4,
+                  "noCoverage": 0
+                }
+              },
+              "sonar": null
+            },
+            "startedAt": "2026-12-19T12:37:42.194Z",
+            "finishedAt": "2026-12-19T12:37:48.053Z"
+          },
+          "metadata": {
+            "durationMs": 5871,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_land": {
+          "id": "tool_call_9f01585c-df22-48d8-aa2c-ec00c4c318f7",
+          "name": "prover_land",
+          "ok": true,
+          "content": {
+            "landed": false,
+            "stagingCommit": "d7033ce84ea88cc3da447c079d0d639cd4bb064f",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          },
+          "metadata": {
+            "durationMs": 4888
+          }
+        },
+        "final": {
+          "landed": false,
+          "stagingCommit": "d7033ce84ea88cc3da447c079d0d639cd4bb064f",
+          "skipped": {
+            "merge": null,
+            "push": null,
+            "receipt": false
+          },
+          "stagingConfirm": {
+            "scanned": false,
+            "issueClosed": null,
+            "seconds": 0,
+            "reason": "not landed"
+          },
+          "outcome": "refused",
+          "failedAt": "mutation",
+          "reason": "a fake bug on the changed line itself survived"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "input",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-19T12:37:19.636Z",
+          "endedAt": "2026-12-19T12:37:19.636Z",
+          "input": {
+            "runId": "fix-60"
+          },
+          "output": {
+            "runId": "fix-60"
+          }
+        },
+        {
+          "nodeId": "scout_pick",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-19T12:37:19.639Z",
+          "endedAt": "2026-12-19T12:37:20.290Z",
+          "input": {
+            "runId": "fix-60"
+          },
+          "output": {
+            "id": "tool_call_502e089f-cb12-4e2c-9244-6b13aa67732a",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNiqDtCHlC6LN3oRnt",
+                "rule": "javascript:S7773",
+                "file": "src/tokenizer.mjs",
+                "line": 200,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 6,
+              "totalChecked": 86,
+              "target": "opentype.js"
+            },
+            "metadata": {
+              "durationMs": 646,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_502e089f-cb12-4e2c-9244-6b13aa67732a",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNiqDtCHlC6LN3oRnt",
+                "rule": "javascript:S7773",
+                "file": "src/tokenizer.mjs",
+                "line": 200,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 6,
+              "totalChecked": 86,
+              "target": "opentype.js"
+            },
+            "metadata": {
+              "durationMs": 646,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "surgeon_fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-19T12:37:20.294Z",
+          "endedAt": "2026-12-19T12:37:42.188Z",
+          "input": {
+            "id": "tool_call_502e089f-cb12-4e2c-9244-6b13aa67732a",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNiqDtCHlC6LN3oRnt",
+                "rule": "javascript:S7773",
+                "file": "src/tokenizer.mjs",
+                "line": 200,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 6,
+              "totalChecked": 86,
+              "target": "opentype.js"
+            },
+            "metadata": {
+              "durationMs": 646,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_3aa785af-c20e-42ac-b8dc-747a6a3d03a0",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-6LN3oRnt",
+              "commit": "a74ae75090662d6e282c6ee0a7cc15f48eec6901",
+              "file": "src/tokenizer.mjs",
+              "changedRange": [
+                200,
+                200
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.030214,
+                "seconds": 21.809,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_ab8779e4-13da-47a9-a943-543aa6f3df37"
+            },
+            "metadata": {
+              "durationMs": 21888,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_3aa785af-c20e-42ac-b8dc-747a6a3d03a0",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-6LN3oRnt",
+              "commit": "a74ae75090662d6e282c6ee0a7cc15f48eec6901",
+              "file": "src/tokenizer.mjs",
+              "changedRange": [
+                200,
+                200
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.030214,
+                "seconds": 21.809,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_ab8779e4-13da-47a9-a943-543aa6f3df37"
+            },
+            "metadata": {
+              "durationMs": 21888,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_prove",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-19T12:37:42.191Z",
+          "endedAt": "2026-12-19T12:37:48.069Z",
+          "input": {
+            "id": "tool_call_3aa785af-c20e-42ac-b8dc-747a6a3d03a0",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-6LN3oRnt",
+              "commit": "a74ae75090662d6e282c6ee0a7cc15f48eec6901",
+              "file": "src/tokenizer.mjs",
+              "changedRange": [
+                200,
+                200
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.030214,
+                "seconds": 21.809,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_ab8779e4-13da-47a9-a943-543aa6f3df37"
+            },
+            "metadata": {
+              "durationMs": 21888,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_1619403b-dc68-4803-9328-caa3a58a6f25",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 2,
+                  "passing": 355
+                },
+                "mutation": {
+                  "mutate": "src/tokenizer.mjs:199-207",
+                  "scope": "function",
+                  "killed": 4,
+                  "survived": 10,
+                  "noCoverage": 3,
+                  "total": 17,
+                  "score": 0.23529411764705882,
+                  "seconds": 3.9,
+                  "survivors": [
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "!Number.isNaN(index) && this.inboundIndex(index) || token instanceof Token"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "!Number.isNaN(index) || this.inboundIndex(index)"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 202,
+                      "replacement": "silent"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 202,
+                      "replacement": "true"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 7,
+                    "killed": 3,
+                    "survived": 4,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T12:37:42.194Z",
+              "finishedAt": "2026-12-19T12:37:48.053Z"
+            },
+            "metadata": {
+              "durationMs": 5871,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_1619403b-dc68-4803-9328-caa3a58a6f25",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 2,
+                  "passing": 355
+                },
+                "mutation": {
+                  "mutate": "src/tokenizer.mjs:199-207",
+                  "scope": "function",
+                  "killed": 4,
+                  "survived": 10,
+                  "noCoverage": 3,
+                  "total": 17,
+                  "score": 0.23529411764705882,
+                  "seconds": 3.9,
+                  "survivors": [
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "!Number.isNaN(index) && this.inboundIndex(index) || token instanceof Token"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "!Number.isNaN(index) || this.inboundIndex(index)"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 202,
+                      "replacement": "silent"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 202,
+                      "replacement": "true"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 7,
+                    "killed": 3,
+                    "survived": 4,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T12:37:42.194Z",
+              "finishedAt": "2026-12-19T12:37:48.053Z"
+            },
+            "metadata": {
+              "durationMs": 5871,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_land",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-19T12:37:48.073Z",
+          "endedAt": "2026-12-19T12:37:52.968Z",
+          "input": {
+            "id": "tool_call_1619403b-dc68-4803-9328-caa3a58a6f25",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 2,
+                  "passing": 355
+                },
+                "mutation": {
+                  "mutate": "src/tokenizer.mjs:199-207",
+                  "scope": "function",
+                  "killed": 4,
+                  "survived": 10,
+                  "noCoverage": 3,
+                  "total": 17,
+                  "score": 0.23529411764705882,
+                  "seconds": 3.9,
+                  "survivors": [
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "!Number.isNaN(index) && this.inboundIndex(index) || token instanceof Token"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "true"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 200,
+                      "replacement": "!Number.isNaN(index) || this.inboundIndex(index)"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 202,
+                      "replacement": "silent"
+                    },
+                    {
+                      "file": "src/tokenizer.mjs",
+                      "line": 202,
+                      "replacement": "true"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 7,
+                    "killed": 3,
+                    "survived": 4,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T12:37:42.194Z",
+              "finishedAt": "2026-12-19T12:37:48.053Z"
+            },
+            "metadata": {
+              "durationMs": 5871,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_9f01585c-df22-48d8-aa2c-ec00c4c318f7",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "d7033ce84ea88cc3da447c079d0d639cd4bb064f",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived"
+            },
+            "metadata": {
+              "durationMs": 4888
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_9f01585c-df22-48d8-aa2c-ec00c4c318f7",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "d7033ce84ea88cc3da447c079d0d639cd4bb064f",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived"
+            },
+            "metadata": {
+              "durationMs": 4888
+            }
+          }
+        },
+        {
+          "nodeId": "final",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-19T12:37:52.973Z",
+          "endedAt": "2026-12-19T12:37:52.973Z",
+          "input": {
+            "landed": false,
+            "stagingCommit": "d7033ce84ea88cc3da447c079d0d639cd4bb064f",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          },
+          "output": {
+            "landed": false,
+            "stagingCommit": "d7033ce84ea88cc3da447c079d0d639cd4bb064f",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          }
+        }
+      ],
+      "toolJournalRunId": "workflow_lineage_b53f837d-350b-4dd7-8362-ee46f6603b7e"
+    },
+    "graphFingerprint": "a346aad0a34dc7b93082d8b8b48d73822826f07fcddfe82b70ec00edfe7b2808"
+  }
+}

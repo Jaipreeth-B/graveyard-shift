@@ -6,6 +6,8 @@ Tirion created the project skeleton: README, licence, package.json, .gitignore, 
 
 ## 2026-12-19
 
+Safety night 2 (16:23-22:58, 6h35, 5 targets): drill passed, 175 fixes, 69 proven and landed, planned kill recovered with no repeated work. Fixed afterwards: per-target fact-check and handover PRs, clearer restart wording, multi-issue fixes on one line.
+
 Real nights now use all targets by default (config/targets.json).
 
 Safety night 4: drill passed, 52 fixes proven and landed in 3h06 (validator.js ran out of issues). SonarQube shows S7773 open issues on staging 102 → 36. Fixed afterwards: staging confirmation uses issue counts, crew errors are their own outcome, real retries, Tirion step budget 25, plain-words teamwork result.

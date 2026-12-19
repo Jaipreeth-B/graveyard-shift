@@ -1,0 +1,692 @@
+{
+  "workflowRunId": "workflow_run_89a370dc-57e9-4119-ad10-188968bd3548",
+  "checkpoint": {
+    "id": "workflow_checkpoint_674a9542-bfe6-45cb-97c4-3d8ec7e51e4b",
+    "phase": "finished",
+    "superstep": 5,
+    "createdAt": "2026-12-19T09:41:40.174Z",
+    "completedNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "scheduledNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "matchedEdgeIds": [
+      "input-scout-pick",
+      "scout-pick-surgeon-fix",
+      "surgeon-fix-prover-prove",
+      "prover-prove-prover-land",
+      "prover-land-final"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "runId": "fix-03"
+      },
+      "nodes": {
+        "input": {
+          "runId": "fix-03"
+        },
+        "scout_pick": {
+          "id": "tool_call_6732ac41-009e-4a51-855f-f529f3697bb2",
+          "name": "scout_pick",
+          "ok": true,
+          "content": {
+            "issue": {
+              "key": "AaKNiqEOCHlC6LN3oRn8",
+              "rule": "javascript:S7773",
+              "file": "src/bbox.mjs",
+              "line": 30,
+              "message": "Prefer `Number.isNaN` over `isNaN`."
+            },
+            "source": "mcp",
+            "candidates": 60,
+            "totalChecked": 94,
+            "target": "opentype.js"
+          },
+          "metadata": {
+            "durationMs": 1187,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "surgeon_fix": {
+          "id": "tool_call_1fef3278-e954-484a-8788-9e9592bbccd7",
+          "name": "surgeon_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "night-shift/fix-6LN3oRn8",
+            "commit": "08aaf3229dfe8e37769065a83185eb86b5fb37de",
+            "file": "src/bbox.mjs",
+            "changedRange": [
+              30,
+              30
+            ],
+            "linesChanged": 2,
+            "tirion": {
+              "status": "completed",
+              "usd": 0.029872,
+              "seconds": 21.8,
+              "provider": "google",
+              "providerRole": "main",
+              "model": "gemini-3.5-flash"
+            },
+            "taskId": "task_d7a346c4-0fad-4f08-80e6-fab3904a4fae"
+          },
+          "metadata": {
+            "durationMs": 21872,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_prove": {
+          "id": "tool_call_01fd0ef1-c729-4189-bf48-5dcaeff7c878",
+          "name": "prover_prove",
+          "ok": true,
+          "content": {
+            "proven": false,
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived",
+            "evidence": {
+              "tests": {
+                "exitCode": 0,
+                "seconds": 2,
+                "passing": 355
+              },
+              "mutation": {
+                "mutate": "src/bbox.mjs:29-31",
+                "scope": "function",
+                "killed": 5,
+                "survived": 3,
+                "noCoverage": 0,
+                "total": 8,
+                "score": 0.625,
+                "seconds": 4.6,
+                "survivors": [
+                  {
+                    "file": "src/bbox.mjs",
+                    "line": 30,
+                    "replacement": "(Number.isNaN(this.x1) || Number.isNaN(this.y1)) && Number.isNaN(this.x2)"
+                  },
+                  {
+                    "file": "src/bbox.mjs",
+                    "line": 29,
+                    "replacement": "{}"
+                  },
+                  {
+                    "file": "src/bbox.mjs",
+                    "line": 30,
+                    "replacement": "false"
+                  }
+                ],
+                "changedLine": {
+                  "total": 7,
+                  "killed": 5,
+                  "survived": 2,
+                  "noCoverage": 0
+                }
+              },
+              "sonar": null
+            },
+            "startedAt": "2026-12-19T09:41:29.581Z",
+            "finishedAt": "2026-12-19T09:41:36.174Z"
+          },
+          "metadata": {
+            "durationMs": 6605,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_land": {
+          "id": "tool_call_800d17b2-eb75-4899-968b-1ce3a1517e32",
+          "name": "prover_land",
+          "ok": true,
+          "content": {
+            "landed": false,
+            "stagingCommit": "3d9b274507f1b0ea70d4724dabbcf0bbdd02d662",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          },
+          "metadata": {
+            "durationMs": 3966
+          }
+        },
+        "final": {
+          "landed": false,
+          "stagingCommit": "3d9b274507f1b0ea70d4724dabbcf0bbdd02d662",
+          "skipped": {
+            "merge": null,
+            "push": null,
+            "receipt": false
+          },
+          "stagingConfirm": {
+            "scanned": false,
+            "issueClosed": null,
+            "seconds": 0,
+            "reason": "not landed"
+          },
+          "outcome": "refused",
+          "failedAt": "mutation",
+          "reason": "a fake bug on the changed line itself survived"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "input",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-19T09:41:06.493Z",
+          "endedAt": "2026-12-19T09:41:06.493Z",
+          "input": {
+            "runId": "fix-03"
+          },
+          "output": {
+            "runId": "fix-03"
+          }
+        },
+        {
+          "nodeId": "scout_pick",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-19T09:41:06.497Z",
+          "endedAt": "2026-12-19T09:41:07.692Z",
+          "input": {
+            "runId": "fix-03"
+          },
+          "output": {
+            "id": "tool_call_6732ac41-009e-4a51-855f-f529f3697bb2",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNiqEOCHlC6LN3oRn8",
+                "rule": "javascript:S7773",
+                "file": "src/bbox.mjs",
+                "line": 30,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 60,
+              "totalChecked": 94,
+              "target": "opentype.js"
+            },
+            "metadata": {
+              "durationMs": 1187,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_6732ac41-009e-4a51-855f-f529f3697bb2",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNiqEOCHlC6LN3oRn8",
+                "rule": "javascript:S7773",
+                "file": "src/bbox.mjs",
+                "line": 30,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 60,
+              "totalChecked": 94,
+              "target": "opentype.js"
+            },
+            "metadata": {
+              "durationMs": 1187,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "surgeon_fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-19T09:41:07.696Z",
+          "endedAt": "2026-12-19T09:41:29.574Z",
+          "input": {
+            "id": "tool_call_6732ac41-009e-4a51-855f-f529f3697bb2",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNiqEOCHlC6LN3oRn8",
+                "rule": "javascript:S7773",
+                "file": "src/bbox.mjs",
+                "line": 30,
+                "message": "Prefer `Number.isNaN` over `isNaN`."
+              },
+              "source": "mcp",
+              "candidates": 60,
+              "totalChecked": 94,
+              "target": "opentype.js"
+            },
+            "metadata": {
+              "durationMs": 1187,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_1fef3278-e954-484a-8788-9e9592bbccd7",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-6LN3oRn8",
+              "commit": "08aaf3229dfe8e37769065a83185eb86b5fb37de",
+              "file": "src/bbox.mjs",
+              "changedRange": [
+                30,
+                30
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.029872,
+                "seconds": 21.8,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_d7a346c4-0fad-4f08-80e6-fab3904a4fae"
+            },
+            "metadata": {
+              "durationMs": 21872,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_1fef3278-e954-484a-8788-9e9592bbccd7",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-6LN3oRn8",
+              "commit": "08aaf3229dfe8e37769065a83185eb86b5fb37de",
+              "file": "src/bbox.mjs",
+              "changedRange": [
+                30,
+                30
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.029872,
+                "seconds": 21.8,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_d7a346c4-0fad-4f08-80e6-fab3904a4fae"
+            },
+            "metadata": {
+              "durationMs": 21872,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_prove",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-19T09:41:29.577Z",
+          "endedAt": "2026-12-19T09:41:36.189Z",
+          "input": {
+            "id": "tool_call_1fef3278-e954-484a-8788-9e9592bbccd7",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-6LN3oRn8",
+              "commit": "08aaf3229dfe8e37769065a83185eb86b5fb37de",
+              "file": "src/bbox.mjs",
+              "changedRange": [
+                30,
+                30
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.029872,
+                "seconds": 21.8,
+                "provider": "google",
+                "providerRole": "main",
+                "model": "gemini-3.5-flash"
+              },
+              "taskId": "task_d7a346c4-0fad-4f08-80e6-fab3904a4fae"
+            },
+            "metadata": {
+              "durationMs": 21872,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_01fd0ef1-c729-4189-bf48-5dcaeff7c878",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 2,
+                  "passing": 355
+                },
+                "mutation": {
+                  "mutate": "src/bbox.mjs:29-31",
+                  "scope": "function",
+                  "killed": 5,
+                  "survived": 3,
+                  "noCoverage": 0,
+                  "total": 8,
+                  "score": 0.625,
+                  "seconds": 4.6,
+                  "survivors": [
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 30,
+                      "replacement": "(Number.isNaN(this.x1) || Number.isNaN(this.y1)) && Number.isNaN(this.x2)"
+                    },
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 29,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 30,
+                      "replacement": "false"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 7,
+                    "killed": 5,
+                    "survived": 2,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T09:41:29.581Z",
+              "finishedAt": "2026-12-19T09:41:36.174Z"
+            },
+            "metadata": {
+              "durationMs": 6605,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_01fd0ef1-c729-4189-bf48-5dcaeff7c878",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 2,
+                  "passing": 355
+                },
+                "mutation": {
+                  "mutate": "src/bbox.mjs:29-31",
+                  "scope": "function",
+                  "killed": 5,
+                  "survived": 3,
+                  "noCoverage": 0,
+                  "total": 8,
+                  "score": 0.625,
+                  "seconds": 4.6,
+                  "survivors": [
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 30,
+                      "replacement": "(Number.isNaN(this.x1) || Number.isNaN(this.y1)) && Number.isNaN(this.x2)"
+                    },
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 29,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 30,
+                      "replacement": "false"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 7,
+                    "killed": 5,
+                    "survived": 2,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T09:41:29.581Z",
+              "finishedAt": "2026-12-19T09:41:36.174Z"
+            },
+            "metadata": {
+              "durationMs": 6605,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_land",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-19T09:41:36.192Z",
+          "endedAt": "2026-12-19T09:41:40.167Z",
+          "input": {
+            "id": "tool_call_01fd0ef1-c729-4189-bf48-5dcaeff7c878",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 2,
+                  "passing": 355
+                },
+                "mutation": {
+                  "mutate": "src/bbox.mjs:29-31",
+                  "scope": "function",
+                  "killed": 5,
+                  "survived": 3,
+                  "noCoverage": 0,
+                  "total": 8,
+                  "score": 0.625,
+                  "seconds": 4.6,
+                  "survivors": [
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 30,
+                      "replacement": "(Number.isNaN(this.x1) || Number.isNaN(this.y1)) && Number.isNaN(this.x2)"
+                    },
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 29,
+                      "replacement": "{}"
+                    },
+                    {
+                      "file": "src/bbox.mjs",
+                      "line": 30,
+                      "replacement": "false"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 7,
+                    "killed": 5,
+                    "survived": 2,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-19T09:41:29.581Z",
+              "finishedAt": "2026-12-19T09:41:36.174Z"
+            },
+            "metadata": {
+              "durationMs": 6605,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_800d17b2-eb75-4899-968b-1ce3a1517e32",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "3d9b274507f1b0ea70d4724dabbcf0bbdd02d662",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived"
+            },
+            "metadata": {
+              "durationMs": 3966
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_800d17b2-eb75-4899-968b-1ce3a1517e32",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "3d9b274507f1b0ea70d4724dabbcf0bbdd02d662",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived"
+            },
+            "metadata": {
+              "durationMs": 3966
+            }
+          }
+        },
+        {
+          "nodeId": "final",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-19T09:41:40.170Z",
+          "endedAt": "2026-12-19T09:41:40.170Z",
+          "input": {
+            "landed": false,
+            "stagingCommit": "3d9b274507f1b0ea70d4724dabbcf0bbdd02d662",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          },
+          "output": {
+            "landed": false,
+            "stagingCommit": "3d9b274507f1b0ea70d4724dabbcf0bbdd02d662",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          }
+        }
+      ],
+      "toolJournalRunId": "workflow_lineage_999b5b00-16bf-420b-97c4-db1478fe8f1e"
+    },
+    "graphFingerprint": "a346aad0a34dc7b93082d8b8b48d73822826f07fcddfe82b70ec00edfe7b2808"
+  }
+}

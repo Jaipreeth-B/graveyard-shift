@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import {
-  enclosingBlock, findNewIssues, isInfraReason, isIssueGone, issueKey, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeChangedLineMutants, summarizeMutationReport,
+  checkIssueGone, enclosingBlock, findNewIssues, isInfraReason, isIssueGone, issueKey, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeChangedLineMutants, summarizeMutationReport,
 } from '../src/crew/prover.js';
 
 const TOKEN = 'squ_secret_token_123';
@@ -312,6 +312,41 @@ test('multiset issue matching: isIssueGone and findNewIssues', () => {
 
   // (d) a genuinely new issue elsewhere -> counted as new
   // (covered by step 4 above using newIssue)
+});
+
+test('checkIssueGone rules for same-line multi-issues and line ranges', () => {
+  const target = { rule: 'javascript:S7773', file: 'src/bbox.mjs', line: 30, message: 'Prefer Number.isNaN' };
+  const fixSample = { file: 'src/bbox.mjs', changedRange: [30, 30] };
+
+  // 1) one removed (proven)
+  const staging1 = [target];
+  const fix1 = [];
+  const res1 = checkIssueGone(target, fix1, staging1, fixSample);
+  assert.equal(res1.ok, true);
+  assert.equal(res1.removedCount, 1);
+
+  // 2) four removed on the same changed line (proven, removedCount 4)
+  const staging4 = [target, target, target, target];
+  const fix4 = [];
+  const res4 = checkIssueGone(target, fix4, staging4, fixSample);
+  assert.equal(res4.ok, true);
+  assert.equal(res4.removedCount, 4);
+
+  // 3) one removed elsewhere outside the changed lines (refused)
+  const target3 = { rule: 'javascript:S7773', file: 'src/bbox.mjs', line: 30, message: 'Prefer Number.isNaN' };
+  const issueOutside = { rule: 'javascript:S7773', file: 'src/bbox.mjs', line: 100, message: 'Prefer Number.isNaN' };
+  const stagingOutside = [target3, issueOutside];
+  const fixOutside = [target3];
+  const resOutside = checkIssueGone(target3, fixOutside, stagingOutside, fixSample);
+  assert.equal(resOutside.ok, false);
+  assert.equal(resOutside.removedCount, 0);
+
+  // 4) none removed (refused)
+  const stagingNone = [target];
+  const fixNone = [target];
+  const resNone = checkIssueGone(target, fixNone, stagingNone, fixSample);
+  assert.equal(resNone.ok, false);
+  assert.equal(resNone.removedCount, 0);
 });
 
 test('isInfraReason identifies infrastructure failures vs genuine refusals', () => {

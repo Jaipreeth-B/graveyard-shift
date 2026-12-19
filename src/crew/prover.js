@@ -392,20 +392,62 @@ export function issueKey(i) {
   return `${i.rule}|${i.file}|${i.message ?? ''}`;
 }
 
-/** True when target issue is gone on fix branch compared to staging using multiset matching (rule|file|message). */
-export function isIssueGone(target, fixIssues, stagingIssues) {
-  if (!target) return true;
-  if (!fixIssues) return true;
+/** Re-checks if target issue is gone on fix branch compared to staging using multiset matching. */
+export function checkIssueGone(target, fixIssues, stagingIssues, fix = null) {
+  if (!target) return { ok: true, removedCount: 0 };
+  if (!fixIssues) return { ok: true, removedCount: 0 };
 
   const k = issueKey(target);
-  const countFix = fixIssues.filter((i) => issueKey(i) === k).length;
+  const fixTargetIssues = fixIssues.filter((i) => issueKey(i) === k);
+  const countFix = fixTargetIssues.length;
 
   if (Array.isArray(stagingIssues)) {
-    const countStaging = stagingIssues.filter((i) => issueKey(i) === k).length;
-    return countFix === countStaging - 1;
+    const stagingTargetIssues = stagingIssues.filter((i) => issueKey(i) === k);
+    const countStaging = stagingTargetIssues.length;
+    if (countFix >= countStaging) {
+      return { ok: false, removedCount: 0 };
+    }
+
+    const remainingFixLines = fixTargetIssues.map((i) => i.line);
+    const removedLines = [];
+    for (const i of stagingTargetIssues) {
+      const idx = remainingFixLines.indexOf(i.line);
+      if (idx !== -1) {
+        remainingFixLines.splice(idx, 1);
+      } else {
+        removedLines.push(i.line);
+      }
+    }
+
+    let startLine;
+    let endLine;
+    if (fix && Array.isArray(fix.changedRange)) {
+      startLine = fix.changedRange[0];
+      endLine = fix.changedRange[1];
+    } else if (fix && typeof fix.line === 'number') {
+      startLine = fix.line;
+      endLine = fix.line;
+    }
+
+    const allOnChangedLines = removedLines.length > 0 && removedLines.every((line) => {
+      if (line === undefined) return true;
+      if (target?.line !== undefined && line === target.line) return true;
+      if (startLine !== undefined && endLine !== undefined) return line >= startLine && line <= endLine;
+      return false;
+    });
+
+    if (!allOnChangedLines) {
+      return { ok: false, removedCount: 0 };
+    }
+    return { ok: true, removedCount: countStaging - countFix };
   }
 
-  return countFix === 0;
+  return { ok: countFix === 0, removedCount: countFix === 0 ? 1 : 0 };
+}
+
+/** True when target issue is gone on fix branch compared to staging using multiset matching (rule|file|message). */
+export function isIssueGone(target, fixIssues, stagingIssues, fix = null) {
+  return checkIssueGone(target, fixIssues, stagingIssues, fix).ok;
 }
 
 /** Fix-branch issues whose multiset count exceeds staging count, excluding target key. */
@@ -480,12 +522,15 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
   }
   const fixIssues = await sonarClient.searchIssues({ projectKey, branch: fix.branch });
   const stagingIssues = await sonarClient.searchIssues({ projectKey, branch: config.stagingBranch });
-  const issueGone = isIssueGone(issue, fixIssues, stagingIssues);
+  const issueGoneRes = checkIssueGone(issue, fixIssues, stagingIssues, fix);
+  const issueGone = issueGoneRes.ok;
+  const removedCount = issueGoneRes.removedCount;
   const newIssues = findNewIssues(fixIssues, stagingIssues, issue);
   const branchGate = await sonarClient.qualityGate({ projectKey, branch: fix.branch });
   evidence.branchScan.gate = branchGate.status ?? null;
   Object.assign(evidence, {
     issueGone,
+    removedCount,
     newIssueCount: newIssues.length,
     newIssues: newIssues.slice(0, MAX_SAMPLES).map(({ rule, file, line, message }) => ({ rule, file, line, message })),
     stagingIssues,
