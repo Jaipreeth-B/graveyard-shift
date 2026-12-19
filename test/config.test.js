@@ -36,6 +36,8 @@ test('loadConfig() applies defaults and freezes', () => {
     'node_modules/.bin/mocha', '--require', '@babel/register', '--reporter', 'dot', '--recursive',
   ]);
   assert.match(c.strykerConfigPath, /config[\\/]stryker\.validator\.json$/);
+  assert.equal(c.sonarSources, 'src');
+  assert.equal(c.sonarTests, 'test');
   assert.equal(c.minMutationScore, 0.8);
   assert.equal(c.pushStaging, true);
   assert.equal(c.maxMutateLines, 200);
@@ -74,6 +76,7 @@ test('loadConfig() honours overrides', () => {
     targetTestCommand: c.targetTestCommand, strykerConfigPath: 'sc', minMutationScore: 0.9, pushStaging: false,
     maxMutateLines: 50, confirmOnStaging: false, drillDir: 'dd', drillProjectKey: 'dk',
     omegaBin: 'ob', ghBin: 'gb', targetRepo: 'me/repo', targetMainBranch: 'main', openPr: false,
+    sonarSources: 'src', sonarTests: 'test',
   });
   const d = loadConfig({ HOME: '/home/x' });
   assert.equal(d.drillDir, '/home/x/ns-work/proving-ground');
@@ -168,6 +171,8 @@ test('targets file wires exceljs with lib/ allowedPaths and denies tests and con
   assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'exceljs', 'dayjs']);
 
   const exceljs = byName.exceljs;
+  assert.equal(exceljs.sonarSources, 'lib');
+  assert.equal(exceljs.sonarTests, 'spec');
   assert.equal(exceljs.key, 'mohanakrishna090033_exceljs-night-shift');
   assert.equal(exceljs.repo, 'MohanaKrishna090033/exceljs');
   assert.equal(exceljs.stagingBranch, 'night-shift/staging');
@@ -187,10 +192,19 @@ test('targets file wires exceljs with lib/ allowedPaths and denies tests and con
   assert.equal(isPathAllowed('package.json', exceljs), false);
 
   assert.deepEqual(byName['validator.js'].allowedPaths, ['src/']);
+  assert.equal(byName['validator.js'].sonarSources, 'src');
+  assert.equal(byName['validator.js'].sonarTests, 'test');
   assert.equal(isPathAllowed('src/utils/foo.js', byName['validator.js']), true);
   assert.equal(isPathAllowed('lib/utils/utils.js', byName['validator.js']), false);
 
   assert.deepEqual(byName.dayjs.allowedPaths, ['src/']);
   assert.equal(isPathAllowed('src/index.js', byName.dayjs), true);
   assert.equal(isPathAllowed('lib/utils/utils.js', byName.dayjs), false);
+});
+
+test('TARGETS_JSON entry without sonarSources/sonarTests defaults to src/test', () => {
+  const inline = JSON.stringify([{ dir: '/home/x/target' }]);
+  const c = loadConfig({ TARGETS_JSON: inline, HOME: '/home/x' });
+  assert.equal(c.targets[0].sonarSources, 'src');
+  assert.equal(c.targets[0].sonarTests, 'test');
 });

@@ -63,6 +63,8 @@ export function loadConfig(env = process.env) {
     maxChangedLines: positiveInt(env.MAX_CHANGED_LINES, 20),
     targetTestCommand: targets[0].testCommand,
     strykerConfigPath: targets[0].strykerConfigPath,
+    sonarSources: targets[0].sonarSources,
+    sonarTests: targets[0].sonarTests,
     minMutationScore: fraction(env.MIN_MUTATION_SCORE, 0.8),
     pushStaging: env.PUSH_STAGING !== '0',
     maxMutateLines: positiveInt(env.MAX_MUTATE_LINES, 200),
@@ -96,6 +98,8 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
       mainBranch: env.TARGET_MAIN_BRANCH || 'master',
       strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', 'stryker.validator.json'),
       testCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
+      sonarSources: 'src',
+      sonarTests: 'test',
       allowedPaths: defaultPaths,
       allowedRules: defaultRules,
     });
@@ -131,6 +135,8 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
     const testCommand = Object.freeze(
       entry.testCommand ? [...entry.testCommand] : (entry.targetTestCommand ? [...entry.targetTestCommand] : [...DEFAULT_TEST_COMMAND]),
     );
+    const sonarSources = entry.sonarSources || 'src';
+    const sonarTests = entry.sonarTests || 'test';
     const entryRules = entry.allowedRules ? entry.allowedRules : defaultRules;
     const entryPaths = entry.allowedPaths ? entry.allowedPaths : defaultPaths;
 
@@ -143,6 +149,8 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
       mainBranch,
       strykerConfigPath,
       testCommand,
+      sonarSources,
+      sonarTests,
       allowedPaths: Object.freeze([...entryPaths]),
       allowedRules: Object.freeze([...entryRules]),
     });

@@ -377,6 +377,8 @@ test('clock-in scans staging in the target dir and waits for the analysis, once'
     assert.equal(scans[0].cwd, config.targetDir);
     assert.equal(scans[0].branch, 'night-shift/staging');
     assert.equal(scans[0].projectKey, config.targetProjectKey);
+    assert.equal(scans[0].sources, 'src');
+    assert.equal(scans[0].tests, 'test');
     assert.deepEqual(waited, ['ce-1']);
     const lines = await readLines(join(shiftDir, 'log.jsonl'));
     const clockIn = lines.find((l) => l.event === 'shift.clock_in');

@@ -81,7 +81,8 @@ const now = () => new Date(Date.UTC(2026, 11, 18, 2, 0, tick++));
 const killedAll = [mutant('Killed'), mutant('Killed'), mutant('Timeout'), mutant('Killed'), mutant('Killed')];
 
 async function run(opts = {}) {
-  const { dir, config } = await setup();
+  const { dir, config: baseConfig } = await setup();
+  const config = opts.config ? { ...baseConfig, ...opts.config } : baseConfig;
   try {
     const ex = fakeExec(dir, opts.exec);
     const sonarClient = fakeSonar(opts.sonar);
@@ -226,6 +227,7 @@ test('all good is proven', async () => {
   const common = {
     cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg,
     projectKey: config.targetProjectKey, token: TOKEN, timeoutMs: config.commandTimeoutMs,
+    sources: 'src', tests: 'test',
   };
   assert.equal(scanCalls.length, 2);
   assert.deepEqual(scanCalls[0], { ...common, branch: fix.branch });
@@ -239,6 +241,15 @@ test('all good is proven', async () => {
     { projectKey: config.targetProjectKey, pullRequest: 'ssue0001' },
   ]);
   assert.ok(!JSON.stringify(verdict).includes(TOKEN));
+});
+
+test('runSonar passes custom sonarSources and sonarTests from config', async () => {
+  const { scanCalls } = await run({
+    config: { sonarSources: 'lib', sonarTests: 'spec' },
+    exec: { mutants: killedAll },
+  });
+  assert.equal(scanCalls[0].sources, 'lib');
+  assert.equal(scanCalls[0].tests, 'spec');
 });
 
 test('multiset issue matching: isIssueGone and findNewIssues', () => {

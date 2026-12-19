@@ -340,7 +340,10 @@ async function scanAndWait({ scan, sonarClient, label, opts }) {
  */
 async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
   const projectKey = config.targetProjectKey;
-  const common = { cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token, timeoutMs: config.commandTimeoutMs };
+  const common = {
+    cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token, timeoutMs: config.commandTimeoutMs,
+    sources: config.sonarSources ?? 'src', tests: config.sonarTests ?? 'test',
+  };
   const evidence = { branchScan: null, pullRequestScan: null };
 
   const b = await scanAndWait({ scan, sonarClient, label: 'branch', opts: { ...common, branch: fix.branch } });
@@ -499,7 +502,10 @@ async function confirmOnStaging({ issue, config, sonarClient, scan, token, preLa
     secret ??= readToken(config);
     const projectKey = config.targetProjectKey;
     const branch = config.stagingBranch;
-    const opts = { cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token: secret, branch };
+    const opts = {
+      cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token: secret, branch,
+      sources: config.sonarSources ?? 'src', tests: config.sonarTests ?? 'test',
+    };
     const s = await scanAndWait({ scan, sonarClient, label: 'staging', opts });
     if (!s.ok) return result(null, s.reason);
     scanned = true;

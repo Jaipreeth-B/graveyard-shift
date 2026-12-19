@@ -23,6 +23,8 @@ export function configForTarget(config, target) {
     targetMainBranch: target.mainBranch,
     strykerConfigPath: target.strykerConfigPath,
     targetTestCommand: target.testCommand,
+    sonarSources: target.sonarSources ?? 'src',
+    sonarTests: target.sonarTests ?? 'test',
     allowedPaths: target.allowedPaths,
     allowedRules: target.allowedRules,
     currentTarget: target,
@@ -236,6 +238,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
         const s = await scan({
           cwd: t.dir, host: config.sonarHost, organization: config.sonarOrg,
           projectKey: t.key, branch: t.stagingBranch, token,
+          sources: t.sonarSources ?? 'src', tests: t.sonarTests ?? 'test',
         });
         let task = null;
         if (s.ok && s.ceTaskId && sonarClient?.waitForCeTask) task = await sonarClient.waitForCeTask(s.ceTaskId);
