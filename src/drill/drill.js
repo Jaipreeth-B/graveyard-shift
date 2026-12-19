@@ -28,6 +28,9 @@ export function drillConfig(config) {
     targetTestCommand: Object.freeze(['node_modules/.bin/mocha']),
     strykerConfigPath: join(DRILL_ROOT, 'stryker.drill.json'),
     allowedPaths: Object.freeze(['src/']),
+    allowedRules: Object.freeze(['javascript:S7773']),
+    sonarSources: 'src',
+    sonarTests: 'test',
     pushStaging: false,
     confirmOnStaging: false,
   });

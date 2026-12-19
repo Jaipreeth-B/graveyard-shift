@@ -12,6 +12,8 @@ Per-target Sonar sources/tests: targets may now set sonarSources and sonarTests 
 
 exceljs Stryker config: removed mochaOptions.timeout, which Stryker 9.6.1's mocha-runner schema rejects ("must NOT have additional properties"); the drill now always uses allowedPaths src/ so exceljs targets no longer refuse every proving-ground item; Prover's "no readable report" error now includes Stryker's last stderr lines.
 
+drill config now also pins sonarSources src and sonarTests test, so targets with lib/spec Sonar paths (exceljs) no longer fail every proving-ground item at the branch scan.
+
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).
