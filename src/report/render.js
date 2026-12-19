@@ -216,6 +216,17 @@ export function renderReport(facts, opts = {}) {
       out.push(`| ${cell(t.name)} | ${t.seen ?? t.tried ?? 0} | ${t.proven} | ${t.refused} | ${t.crewErrors} |`);
     }
     out.push('');
+    for (const t of facts.targets) {
+      const s = t.scout;
+      if (s?.coverage === 'unavailable') {
+        out.push(`- ${cell(t.name)}: Scout: coverage unavailable: ${s.reason ?? 'unknown'}`);
+      } else {
+        const n = s?.testedPicks ?? 0;
+        const m = s?.untestedRefused ?? 0;
+        out.push(`- ${cell(t.name)}: Scout: coverage-aware: ${n} picks on tested lines, ${m} untested lines refused before calling Tirion (Tirion calls saved: ${m})`);
+      }
+    }
+    out.push('');
   }
 
   out.push('## What needs you', '');
@@ -378,6 +389,15 @@ export function renderTargetReport(facts, targetName, opts = {}) {
   out.push('## Per-target summary', '');
   out.push('| Target | Issues seen | Proven | Refused | Crew errors |', '|---|---|---|---|---|');
   out.push(`| ${cell(targetRow.name)} | ${targetRow.seen ?? targetRow.tried ?? 0} | ${targetRow.proven} | ${targetRow.refused} | ${targetRow.crewErrors} |`);
+  out.push('');
+  const s = targetRow.scout;
+  if (s?.coverage === 'unavailable') {
+    out.push(`- ${cell(targetRow.name)}: Scout: coverage unavailable: ${s.reason ?? 'unknown'}`);
+  } else {
+    const n = s?.testedPicks ?? 0;
+    const m = s?.untestedRefused ?? 0;
+    out.push(`- ${cell(targetRow.name)}: Scout: coverage-aware: ${n} picks on tested lines, ${m} untested lines refused before calling Tirion (Tirion calls saved: ${m})`);
+  }
   out.push('');
 
   out.push(RECEIPTS_HEADING, '');

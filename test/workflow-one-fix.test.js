@@ -442,6 +442,53 @@ test('a reused Surgeon fix is logged, still handed to the Prover, and Tirion is 
   }
 });
 
+test('if scout_pick returns untested: true, Surgeon is skipped and fix is refused at scout', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    let surgeonCalled = false;
+    const deps = {
+      token: TOKEN,
+      sonarClient: { name: 'fake-sonar' },
+      mcpReader: { name: 'fake-mcp' },
+      now: () => new Date('2026-12-17T20:00:00Z'),
+      async scout() {
+        return {
+          issue: { key: 'ISSUE-U1', rule: 'javascript:S7773', file: 'src/foo.js', line: 15, message: 'untested issue' },
+          source: 'mcp',
+          candidates: 1,
+          untested: true,
+          coverage: 'available',
+        };
+      },
+      async surgeon() {
+        surgeonCalled = true;
+        return fixResult;
+      },
+      async prove() {
+        assert.fail('prove must not be called');
+      },
+      async land() {
+        assert.fail('land must not be called');
+      },
+    };
+
+    const out = await runOneFix({ config, deps, runId: RUN_ID });
+    assert.equal(out.status, 'finished');
+    assert.equal(surgeonCalled, false);
+    const state = out.state;
+    assert.equal(state.steps.surgeon_fix.skipped, true);
+    assert.equal(state.steps.prover_land.outcome, 'refused');
+    assert.equal(state.steps.prover_land.failedAt, 'scout');
+    assert.match(state.steps.prover_land.reason, /SonarQube coverage shows line 15 of src\/foo\.js is not run by any test/);
+
+    const log = await readLines(join(runDir, 'log.jsonl'));
+    assert.ok(log.some((l) => l.event === 'surgeon.skipped' && l.message.includes('SonarQube coverage shows line 15')));
+    assert.ok(log.some((l) => l.event === 'land.refused' && l.message.includes('Refused: scout')));
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 // Runs one-fix with a land that "dies" mid-landing, then leaves the run folder as a kill -9 would: the checkpoint and
 // Omega's journal as they were while land ran (journal: prover_land "started", no outcome). A plain throw is not
 // enough: Omega records it as a failed outcome and a resume runs the step again at a new superstep.

@@ -116,7 +116,122 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
   candidates.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0)));
   const totalChecked = raw.filter((i) => i.status === undefined || i.status === 'OPEN').length;
   if (candidates.length === 0) return { issue: null, source, candidates: 0, skippedPaths, totalChecked, ...extra };
-  const { key, rule, file, line, message, hash } = candidates[0];
-  const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
-  return { issue, source, candidates: candidates.length, skippedPaths, totalChecked, ...extra };
+
+  if (source === 'api' || !mcpReader) {
+    const { key, rule, file, line, message, hash } = candidates[0];
+    const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
+    return {
+      issue,
+      source,
+      candidates: candidates.length,
+      skippedPaths,
+      totalChecked,
+      coverage: 'unavailable',
+      coverageReason: fallbackReason || 'no MCP reader',
+      ...extra,
+    };
+  }
+
+  const uniqueFiles = [...new Set(candidates.map((c) => c.file))];
+  const filesToFetch = uniqueFiles.slice(0, 40);
+  const coverageCache = new Map();
+  let coverageErrorReason = null;
+  let anySummaryFound = false;
+  let maxCoverableLines = 0;
+
+  for (const f of filesToFetch) {
+    try {
+      const result = await mcpReader.callTool('get_file_coverage_details', {
+        key: `${config.targetProjectKey}:${f}`,
+        branch: config.stagingBranch,
+      });
+      let data = null;
+      if (typeof result?.content?.[0]?.text === 'string') {
+        try {
+          data = JSON.parse(result.content[0].text);
+        } catch {
+          data = null;
+        }
+      } else if (result && typeof result === 'object' && (result.summary || result.uncoveredLines)) {
+        data = result;
+      }
+      if (data?.summary && typeof data.summary === 'object') {
+        anySummaryFound = true;
+        const coverable = data.summary.coverableLines ?? 0;
+        if (coverable > maxCoverableLines) {
+          maxCoverableLines = coverable;
+        }
+        const uncoveredLines = Array.isArray(data.uncoveredLines) ? data.uncoveredLines : [];
+        coverageCache.set(f, {
+          summary: data.summary,
+          uncoveredLines,
+          fileCoveragePercent: data.summary.lineCoveragePercent ?? 0,
+        });
+      }
+    } catch (err) {
+      if (!coverageErrorReason) {
+        coverageErrorReason = redact(err?.message ?? err, token).slice(0, MAX_FALLBACK_REASON);
+      }
+    }
+  }
+
+  if (!anySummaryFound || maxCoverableLines === 0 || coverageCache.size === 0) {
+    const reason = coverageErrorReason || (!anySummaryFound ? 'no coverage summary in SonarQube' : 'coverableLines is 0 for all candidate files');
+    const { key, rule, file, line, message, hash } = candidates[0];
+    const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
+    return {
+      issue,
+      source,
+      candidates: candidates.length,
+      skippedPaths,
+      totalChecked,
+      coverage: 'unavailable',
+      coverageReason: reason,
+      ...extra,
+    };
+  }
+
+  for (const c of candidates) {
+    const cov = coverageCache.get(c.file);
+    if (cov) {
+      c.lineCoveragePercent = cov.fileCoveragePercent;
+      const uncoveredSet = new Set(cov.uncoveredLines);
+      c.isUntested = uncoveredSet.has(c.line);
+      c.uncoveredLines = cov.uncoveredLines;
+    } else {
+      c.lineCoveragePercent = 0;
+      c.isUntested = false;
+      c.uncoveredLines = [];
+    }
+  }
+
+  candidates.sort((a, b) => {
+    if (a.isUntested !== b.isUntested) {
+      return a.isUntested ? 1 : -1;
+    }
+    if (a.lineCoveragePercent !== b.lineCoveragePercent) {
+      return b.lineCoveragePercent - a.lineCoveragePercent;
+    }
+    if (a.file !== b.file) {
+      return a.file < b.file ? -1 : 1;
+    }
+    return (a.line ?? 0) - (b.line ?? 0);
+  });
+
+  const best = candidates[0];
+  const issue = { key: best.key, rule: best.rule, file: best.file, line: best.line, message: best.message, ...(best.hash ? { hash: best.hash } : {}) };
+  return {
+    issue,
+    source,
+    candidates: candidates.length,
+    skippedPaths,
+    totalChecked,
+    coverage: 'available',
+    coverageEvidence: {
+      fileCoveragePercent: best.lineCoveragePercent,
+      uncoveredLines: best.uncoveredLines,
+    },
+    ...(best.isUntested ? { untested: true } : {}),
+    ...extra,
+  };
 }

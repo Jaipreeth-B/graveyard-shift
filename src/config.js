@@ -101,6 +101,7 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
         mainBranch: env.TARGET_MAIN_BRANCH || 'master',
         strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', `stryker.${name}.json`),
         testCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
+        coverageCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
         sonarSources: 'src',
         sonarTests: 'test',
         allowedPaths: defaultPaths,
@@ -125,6 +126,7 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
         mainBranch: env.TARGET_MAIN_BRANCH || 'master',
         strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', 'stryker.validator.json'),
         testCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
+        coverageCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
         sonarSources: 'src',
         sonarTests: 'test',
         allowedPaths: defaultPaths,
@@ -169,6 +171,9 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
     const testCommand = Object.freeze(
       entry.testCommand ? [...entry.testCommand] : (entry.targetTestCommand ? [...entry.targetTestCommand] : [...DEFAULT_TEST_COMMAND]),
     );
+    const coverageCommand = entry.coverageCommand
+      ? Object.freeze([...entry.coverageCommand])
+      : (name === 'validator.js' || key?.includes('validator') ? Object.freeze([...DEFAULT_TEST_COMMAND]) : undefined);
     const sonarSources = entry.sonarSources || 'src';
     const sonarTests = entry.sonarTests || 'test';
     const entryRules = entry.allowedRules ? entry.allowedRules : defaultRules;
@@ -184,6 +189,7 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
       mainBranch,
       strykerConfigPath,
       testCommand,
+      ...(coverageCommand ? { coverageCommand } : {}),
       sonarSources,
       sonarTests,
       allowedPaths: Object.freeze([...entryPaths]),

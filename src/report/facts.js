@@ -172,6 +172,9 @@ function fixFacts(entry, dir, config) {
     stagingConfirmSeconds: num(confirm?.seconds),
     stagingConfirmReason: confirm?.reason ?? null,
     proveSeconds: proof?.startedAt && proof?.finishedAt ? seconds(proof.startedAt, proof.finishedAt) : null,
+    scoutUntested: steps.scout_pick?.untested === true || entry.failedAt === 'scout',
+    scoutCoverage: steps.scout_pick?.coverage ?? 'unavailable',
+    scoutCoverageReason: steps.scout_pick?.coverageReason ?? null,
   };
 }
 
@@ -386,6 +389,16 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     const targetProven = targetFixes.filter((f) => f.outcome === 'proven' || f.landed).length;
     const targetRefused = targetFixes.filter((f) => f.outcome === 'refused').length;
     const targetCrewErrors = targetFixes.filter((f) => f.crewError || f.outcome === 'crew_error' || f.outcome === 'crew error').length;
+    const testedPicks = targetFixes.filter((f) => f.issue && !f.scoutUntested && f.scoutCoverage === 'available').length;
+    const untestedRefused = targetFixes.filter((f) => f.scoutUntested).length;
+    const unavailableFix = targetFixes.find((f) => f.scoutCoverage === 'unavailable');
+    const covUnavailableLog = shiftLog.find((l) => (l.event === 'shift.coverage_unavailable' || l.event === 'scout.coverage_unavailable') && (l.target === name || !l.target));
+    const isCoverageUnavailable = Boolean(unavailableFix || covUnavailableLog);
+    const scoutReason = unavailableFix?.scoutCoverageReason ?? covUnavailableLog?.reason ?? 'no coverage summary in SonarQube';
+    const scout = isCoverageUnavailable
+      ? { coverage: 'unavailable', reason: scoutReason, testedPicks: 0, untestedRefused: 0, tirionCallsSaved: 0 }
+      : { coverage: 'available', testedPicks, untestedRefused, tirionCallsSaved: untestedRefused };
+
     return {
       name,
       repo: tRepo,
@@ -397,6 +410,7 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
       proven: targetProven,
       refused: targetRefused,
       crewErrors: targetCrewErrors,
+      scout,
     };
   }));
 

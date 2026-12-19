@@ -245,6 +245,58 @@ test('a crew error retries the same fix folder once (it resumes) and succeeds', 
   }
 });
 
+test('clock-in runs coverageCommand before scan and continues when it fails', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const execCalls = [];
+    const scanCalls = [];
+    const customConfig = {
+      ...config,
+      targets: [
+        {
+          name: 'target-with-cov',
+          key: 'key1',
+          dir: '/tmp/target1',
+          stagingBranch: 'stage',
+          coverageCommand: ['npm', 'run', 'coverage'],
+        },
+      ],
+    };
+    const customExec = async (cmd, args, opts) => {
+      execCalls.push({ cmd, args, opts });
+      if (cmd === 'npm') return { code: 1, seconds: 1.5 }; // simulate failure
+      return { code: 0, seconds: 0.5 };
+    };
+    const customScan = async (args) => {
+      scanCalls.push(args);
+      return { ok: true, seconds: 2 };
+    };
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), []);
+    await runShift({
+      config: customConfig,
+      deps: deps({ run, exec: customExec, scan: customScan }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: true },
+    });
+
+    assert.equal(execCalls.length, 1);
+    assert.deepEqual(execCalls[0], {
+      cmd: 'npm',
+      args: ['run', 'coverage'],
+      opts: { cwd: '/tmp/target1', timeoutMs: config.commandTimeoutMs },
+    });
+    assert.equal(scanCalls.length, 1);
+
+    const logLines = await readLines(join(shiftDir, 'log.jsonl'));
+    const covLog = logLines.find((l) => l.event === 'shift.coverage');
+    assert.ok(covLog);
+    assert.equal(covLog.ok, false);
+    assert.equal(covLog.target, 'target-with-cov');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('a crew error twice moves on without refusing the issue; 3 crew errors in a row stop the shift', async () => {
   const { runsDir, config, shiftDir } = await setup();
   try {

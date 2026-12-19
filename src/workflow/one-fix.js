@@ -134,9 +134,19 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       candidates: picked.candidates ?? 0,
       totalChecked: picked.totalChecked ?? 0,
       target: config.currentTarget?.name ?? config.name ?? (config.targets?.[0]?.name ?? 'validator.js'),
+      ...(picked.untested ? { untested: true } : {}),
+      ...(picked.coverage ? { coverage: picked.coverage } : {}),
+      ...(picked.coverageReason ? { coverageReason: picked.coverageReason } : {}),
+      ...(picked.coverageEvidence ? { coverageEvidence: picked.coverageEvidence } : {}),
     };
     if (result.source === 'api') result.fallbackReason = picked.fallbackReason ?? 'unknown (no reason given)';
     rd.saveStep('scout_pick', result);
+    if (result.coverage === 'unavailable') {
+      rd.log('scout', 'scout.coverage_unavailable', `Scout coverage unavailable for ${result.target}: ${result.coverageReason}`, {
+        target: result.target,
+        reason: result.coverageReason,
+      });
+    }
     if (result.source === 'api') {
       rd.log('scout', 'scout.fallback', `Scout used the Web API because: ${result.fallbackReason}`, {
         fallbackReason: result.fallbackReason,
@@ -144,9 +154,15 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     }
     if (result.issue) {
       const { rule, file, line } = result.issue;
-      rd.log('scout', 'scout.picked', `Scout picked ${rule} ${file}:${line} via ${result.source}`, {
-        issue: result.issue, candidates: result.candidates,
-      });
+      if (result.untested) {
+        rd.log('scout', 'scout.picked_untested', `Scout picked ${rule} ${file}:${line} on untested line (refusing before Tirion call)`, {
+          issue: result.issue, candidates: result.candidates,
+        });
+      } else {
+        rd.log('scout', 'scout.picked', `Scout picked ${rule} ${file}:${line} via ${result.source}`, {
+          issue: result.issue, candidates: result.candidates,
+        });
+      }
     } else {
       rd.log('scout', 'scout.none', `Scout found no issue to fix via ${result.source}`, { candidates: 0 });
     }
@@ -158,6 +174,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     const state = rd.readState();
     if (state.steps.surgeon_fix) return state.steps.surgeon_fix;
     const issue = state.steps.scout_pick?.issue;
+    const untested = state.steps.scout_pick?.untested;
     if (!issue) {
       const skipped = { skipped: true, reason: 'no issue picked' };
       rd.saveStep('surgeon_fix', skipped);
@@ -180,6 +197,23 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       contextLeaseIds: [contextLease.id],
     });
     trace(rd, 'agent.task.delegated', { task });
+
+    if (untested) {
+      const refusalReason = `SonarQube coverage shows line ${issue.line} of ${issue.file} is not run by any test; not touching it`;
+      rd.log('surgeon', 'surgeon.skipped', `Surgeon skipped: ${refusalReason}`);
+      sendMessage(rd, {
+        from: ACTORS.surgeon,
+        to: ACTORS.scout,
+        intent: 'response',
+        taskId: task.id,
+        content: { outcome: 'no fix', reason: refusalReason },
+        contentSummary: `No fix: ${refusalReason}`,
+      });
+      const result = { skipped: true, ok: false, reason: refusalReason, taskId: task.id };
+      rd.saveStep('surgeon_fix', result);
+      return result;
+    }
+
     rd.log('surgeon', 'surgeon.started', `Surgeon asked Tirion to fix ${issue.rule} ${issue.file}:${issue.line}`, {
       taskId: task.id, leaseId: contextLease.id,
     });
@@ -278,8 +312,24 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
   /** Lands (check-first) and records prover_land; `reconciled` marks a landing finished outside Omega after a crash. */
   async function landAndRecord(rd, state, { reconciled = false } = {}) {
     const issue = state.steps.scout_pick?.issue;
+    const untested = state.steps.scout_pick?.untested;
     const fix = state.steps.surgeon_fix;
     const verdict = state.steps.prover_prove;
+    if (untested) {
+      const reason = `SonarQube coverage shows line ${issue.line} of ${issue.file} is not run by any test; not touching it`;
+      sendMessage(rd, {
+        from: ACTORS.prover,
+        to: ACTORS.scout,
+        intent: 'response',
+        taskId: fix?.taskId ?? null,
+        content: { outcome: 'refused', reason, failedAt: 'scout', stagingCommit: null },
+        contentSummary: `Refused at scout: ${reason}`,
+      });
+      const result = { landed: false, outcome: 'refused', failedAt: 'scout', reason };
+      rd.saveStep('prover_land', result);
+      rd.log('prover', 'land.refused', `Refused: scout ${reason}`, { failedAt: 'scout', reason });
+      return result;
+    }
     if (!issue || !fix?.ok || !verdict || verdict.skipped) {
       const skipped = { skipped: true, outcome: 'nothing to land', reason: verdict?.reason ?? fix?.reason ?? 'no issue picked' };
       rd.saveStep('prover_land', skipped);

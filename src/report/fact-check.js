@@ -134,6 +134,21 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
   }).length;
 
   const drill = rawJson(join(shiftDir, 'drill.json'));
+  const defaultTargetName = cfg.targets?.[0]?.name ?? 'validator.js';
+  const targetsScout = (cfg.targets ?? []).map((t) => {
+    const targetStates = states.filter((s) => (s.target ?? s.steps?.scout_pick?.target ?? defaultTargetName) === t.name);
+    const testedPicks = targetStates.filter((s) => s.steps?.scout_pick?.issue && !s.steps?.scout_pick?.untested && s.steps?.scout_pick?.coverage === 'available').length;
+    const untestedRefused = targetStates.filter((s) => s.steps?.scout_pick?.untested === true || s.steps?.prover_land?.failedAt === 'scout').length;
+    const unavailableFix = targetStates.find((s) => s.steps?.scout_pick?.issue && s.steps?.scout_pick?.coverage !== 'available');
+    const covUnavailableLog = events.find((l) => (l.event === 'shift.coverage_unavailable' || l.event === 'scout.coverage_unavailable') && (l.target === t.name || (!l.target && targetStates.length > 0)));
+    const isCoverageUnavailable = Boolean(unavailableFix || covUnavailableLog);
+    const reason = unavailableFix?.steps?.scout_pick?.coverageReason ?? covUnavailableLog?.reason ?? 'no coverage summary in SonarQube';
+    const scout = isCoverageUnavailable
+      ? { coverage: 'unavailable', reason, testedPicks: 0, untestedRefused: 0, tirionCallsSaved: 0 }
+      : { coverage: 'available', testedPicks, untestedRefused, tirionCallsSaved: untestedRefused };
+    return { name: t.name, scout };
+  });
+
   return {
     tried: tried.length,
     proven: proven.length,
@@ -145,6 +160,7 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     unplannedCrashes,
     commitsAhead,
     drillPassed: drill ? drill.passed === true : null,
+    targetsScout,
     receipts: proven.map((s) => {
       const evidence = s.steps.prover_prove?.evidence ?? {};
       return {
@@ -273,6 +289,20 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
       compare(`facts block: receipt ${r.commit?.slice(0, 7)} fake bugs killed`, f?.mutation?.killed, r.killed);
       compare(`facts block: receipt ${r.commit?.slice(0, 7)} fake bugs total`, f?.mutation?.total, r.total);
     }
+    if (Array.isArray(block.targets)) {
+      for (const tScout of saved.targetsScout) {
+        const bTarget = block.targets.find((bt) => bt.name === tScout.name);
+        if (bTarget?.scout) {
+          compare(`facts block: target ${tScout.name} scout coverage`, bTarget.scout.coverage, tScout.scout.coverage);
+          if (tScout.scout.coverage === 'available') {
+            compare(`facts block: target ${tScout.name} scout testedPicks`, bTarget.scout.testedPicks, tScout.scout.testedPicks);
+            compare(`facts block: target ${tScout.name} scout untestedRefused`, bTarget.scout.untestedRefused, tScout.scout.untestedRefused);
+          } else {
+            compare(`facts block: target ${tScout.name} scout reason`, bTarget.scout.reason, tScout.scout.reason);
+          }
+        }
+      }
+    }
   } else {
     compare('facts block', 'missing', 'present');
   }
@@ -293,6 +323,19 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
   }
 
   // every receipt commit is really on staging in the target repo
+  if (saved.targetsScout) {
+    for (const tScout of saved.targetsScout) {
+      const s = tScout.scout;
+      if (s.coverage === 'unavailable') {
+        const expectedLine = `- ${tScout.name}: Scout: coverage unavailable: ${s.reason}`;
+        compare(`printed report: target ${tScout.name} scout line`, reportMarkdown.includes(expectedLine), true);
+      } else {
+        const expectedLine = `- ${tScout.name}: Scout: coverage-aware: ${s.testedPicks} picks on tested lines, ${s.untestedRefused} untested lines refused before calling Tirion (Tirion calls saved: ${s.tirionCallsSaved})`;
+        compare(`printed report: target ${tScout.name} scout line`, reportMarkdown.includes(expectedLine), true);
+      }
+    }
+  }
+
   if (git) {
     for (const r of saved.receipts) {
       const tObj = cfg.targets?.find((t) => t.name === r.target || t.key === r.target) ?? cfg.targets?.[0];

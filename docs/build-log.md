@@ -1,5 +1,9 @@
 # Build log (written as we go)
 
+## 2026-12-20
+
+Upgrade: coverage-aware Scout. SonarQube's line coverage (via Sonar MCP) decides what Scout picks: tested lines first; untested lines are refused before any Tirion call.
+
 ## 2026-12-17
 
 Tirion created the project skeleton: README, licence, package.json, .gitignore, SonarQube Cloud configuration, a placeholder `version()` module and its test.

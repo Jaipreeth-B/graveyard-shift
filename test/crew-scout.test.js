@@ -13,13 +13,20 @@ const mcpIssues = [
   { key: 'AAA-zzz-0005', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'closed', status: 'CLOSED', textRange: { startLine: 1 } },
 ];
 
-function fakeReader(issues) {
+function fakeReader(issues, coverageByFile) {
   const calls = [];
   return {
     calls,
     async callTool(name, args) {
       calls.push({ name, args });
-      return { content: [{ type: 'text', text: JSON.stringify({ issues }) }] };
+      if (name === 'search_sonar_issues_in_projects') {
+        return { content: [{ type: 'text', text: JSON.stringify({ issues }) }] };
+      }
+      if (name === 'get_file_coverage_details') {
+        const file = args.key.split(':').slice(1).join(':');
+        const cov = coverageByFile?.[file] ?? { summary: { lineCoveragePercent: 100, coverableLines: 10 }, uncoveredLines: [] };
+        return { content: [{ type: 'text', text: JSON.stringify(cov) }] };
+      }
     },
   };
 }
@@ -29,10 +36,8 @@ const noApi = { searchIssues: async () => assert.fail('API must not be called') 
 test('scout picks the first allowed open issue from MCP', async () => {
   const reader = fakeReader(mcpIssues);
   const out = await scout({ config, mcpReader: reader, sonarClient: noApi });
-  assert.deepEqual(reader.calls, [{
-    name: 'search_sonar_issues_in_projects',
-    args: { projectKeys: ['proj'], branch: 'stage', pageSize: 500 },
-  }]);
+  assert.equal(reader.calls[0].name, 'search_sonar_issues_in_projects');
+  assert.deepEqual(reader.calls[0].args, { projectKeys: ['proj'], branch: 'stage', pageSize: 500 });
   assert.equal(out.source, 'mcp');
   assert.equal(out.candidates, 3);
   assert.deepEqual(out.issue, {
@@ -167,4 +172,93 @@ test('the MCP reader only allows read-only tools and hides the token', async () 
 test('the default MCP reader builds an McpHttpClient without connecting', async () => {
   const reader = createSonarMcpReader({ url: 'http://127.0.0.1:9/mcp', token: 't' });
   await assert.rejects(reader.callTool('change_sonar_issue_status', {}), /Scout may not call/);
+});
+
+test('scout coverage-aware ordering: tested lines by coverage % first, untested lines last', async () => {
+  const issues = [
+    { key: 'ISSUE-B1', rule: 'javascript:S7773', component: 'proj:src/b.js', message: 'b1', status: 'OPEN', textRange: { startLine: 5 } },
+    { key: 'ISSUE-A1', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'a1', status: 'OPEN', textRange: { startLine: 10 } },
+    { key: 'ISSUE-A2', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'a2', status: 'OPEN', textRange: { startLine: 30 } },
+  ];
+  const coverageByFile = {
+    'src/a.js': { summary: { lineCoveragePercent: 90, coverableLines: 100 }, uncoveredLines: [30] },
+    'src/b.js': { summary: { lineCoveragePercent: 70, coverableLines: 100 }, uncoveredLines: [] },
+  };
+  function fakeCovReader(iss) {
+    const calls = [];
+    return {
+      calls,
+      async callTool(name, args) {
+        calls.push({ name, args });
+        if (name === 'search_sonar_issues_in_projects') {
+          return { content: [{ type: 'text', text: JSON.stringify({ issues: iss }) }] };
+        }
+        if (name === 'get_file_coverage_details') {
+          const file = args.key.split(':').slice(1).join(':');
+          const cov = coverageByFile[file];
+          return { content: [{ type: 'text', text: JSON.stringify(cov) }] };
+        }
+      },
+    };
+  }
+
+  const reader = fakeCovReader(issues);
+  const out1 = await scout({ config, mcpReader: reader, sonarClient: noApi });
+  assert.equal(out1.coverage, 'available');
+  assert.equal(out1.issue.key, 'ISSUE-A1');
+  assert.equal(out1.untested, undefined);
+
+  // Exclude A1 -> picks B1 (70% tested) before A2 (90% untested)
+  const out2 = await scout({ config, mcpReader: fakeCovReader(issues), sonarClient: noApi, exclude: ['ISSUE-A1'] });
+  assert.equal(out2.issue.key, 'ISSUE-B1');
+  assert.equal(out2.untested, undefined);
+
+  // Exclude A1 and B1 -> picks A2 (untested line 30) and flags untested: true
+  const out3 = await scout({ config, mcpReader: fakeCovReader(issues), sonarClient: noApi, exclude: ['ISSUE-A1', 'ISSUE-B1'] });
+  assert.equal(out3.issue.key, 'ISSUE-A2');
+  assert.equal(out3.untested, true);
+});
+
+test('scout coverage caching: calls get_file_coverage_details only once per unique candidate file', async () => {
+  const issues = [
+    { key: 'ISSUE-A1', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'a1', status: 'OPEN', textRange: { startLine: 10 } },
+    { key: 'ISSUE-A2', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'a2', status: 'OPEN', textRange: { startLine: 20 } },
+    { key: 'ISSUE-B1', rule: 'javascript:S7773', component: 'proj:src/b.js', message: 'b1', status: 'OPEN', textRange: { startLine: 5 } },
+  ];
+  const calls = [];
+  const reader = {
+    async callTool(name, args) {
+      calls.push({ name, args });
+      if (name === 'search_sonar_issues_in_projects') {
+        return { content: [{ type: 'text', text: JSON.stringify({ issues }) }] };
+      }
+      if (name === 'get_file_coverage_details') {
+        return { content: [{ type: 'text', text: JSON.stringify({ summary: { lineCoveragePercent: 80, coverableLines: 50 }, uncoveredLines: [] }) }] };
+      }
+    },
+  };
+
+  await scout({ config, mcpReader: reader, sonarClient: noApi });
+  const covCalls = calls.filter((c) => c.name === 'get_file_coverage_details');
+  assert.equal(covCalls.length, 2);
+  assert.deepEqual(covCalls.map((c) => c.args.key).sort(), ['proj:src/a.js', 'proj:src/b.js']);
+});
+
+test('scout coverage unavailable when MCP returns error or coverableLines 0 everywhere', async () => {
+  const issues = [
+    { key: 'I1', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'm1', status: 'OPEN', textRange: { startLine: 5 } },
+  ];
+  const throwingCovReader = {
+    async callTool(name) {
+      if (name === 'search_sonar_issues_in_projects') {
+        return { content: [{ type: 'text', text: JSON.stringify({ issues }) }] };
+      }
+      throw new Error('coverage endpoint missing');
+    },
+  };
+
+  const out = await scout({ config, mcpReader: throwingCovReader, sonarClient: noApi });
+  assert.equal(out.coverage, 'unavailable');
+  assert.equal(out.issue.key, 'I1');
+  assert.equal(out.coverageReason, 'coverage endpoint missing');
 });

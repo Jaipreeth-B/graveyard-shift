@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defaultGit } from '../crew/surgeon.js';
+import { spawnExec as realSpawnExec } from '../crew/prover.js';
 import { runScan as realRunScan } from '../sonar/scan.js';
 import { assertRunId, istIso, openRunDir } from '../run/run-dir.js';
 import { runOneFix as realRunOneFix, STEP_IDS } from '../workflow/one-fix.js';
@@ -23,6 +24,7 @@ export function configForTarget(config, target) {
     targetMainBranch: target.mainBranch,
     strykerConfigPath: target.strykerConfigPath,
     targetTestCommand: target.testCommand,
+    coverageCommand: target.coverageCommand,
     sonarSources: target.sonarSources ?? 'src',
     sonarTests: target.sonarTests ?? 'test',
     allowedPaths: target.allowedPaths,
@@ -146,6 +148,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
   const {
     runOneFix = realRunOneFix,
     scan = realRunScan,
+    exec = realSpawnExec,
     git = defaultGit(config),
     now = () => new Date(),
     onLog,
@@ -233,6 +236,25 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     for (const t of targets) {
       const tCfg = configForTarget(config, t);
       resetWorkspace(git, tCfg);
+      if (tCfg.coverageCommand && Array.isArray(tCfg.coverageCommand) && tCfg.coverageCommand.length > 0) {
+        const [covCmd, ...covArgs] = tCfg.coverageCommand;
+        try {
+          const res = await exec(covCmd, covArgs, { cwd: t.dir, timeoutMs: config.commandTimeoutMs });
+          const covOk = res?.code === 0;
+          const covSecs = res?.seconds ?? 0;
+          log('shift.coverage', `Clock-in: coverage run for ${t.name} ${covOk ? 'succeeded' : 'failed'} (${covSecs}s)`, {
+            ok: covOk,
+            seconds: covSecs,
+            target: t.name,
+          });
+        } catch (err) {
+          log('shift.coverage', `Clock-in: coverage run for ${t.name} failed (${err?.message ?? err})`, {
+            ok: false,
+            seconds: 0,
+            target: t.name,
+          });
+        }
+      }
       let message;
       let details;
       try {
@@ -362,6 +384,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     targetIndex++;
   }
 
+  const loggedUnavailableTargets = new Set();
   for (;;) {
     const folders = fixFolders(dir);
     const lastFolder = folders.at(-1);
@@ -408,6 +431,15 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       if (result?.status === 'failed') error = result.error ?? `workflow ${result.workflowStatus ?? 'failed'}`;
     } catch (err) {
       error = err?.message ?? String(err);
+    }
+
+    const scoutPickStep = result?.state?.steps?.scout_pick;
+    if (scoutPickStep?.coverage === 'unavailable' && !loggedUnavailableTargets.has(activeTarget.name)) {
+      loggedUnavailableTargets.add(activeTarget.name);
+      log('shift.coverage_unavailable', `Scout coverage unavailable for target ${activeTarget.name}: ${scoutPickStep.coverageReason}`, {
+        target: activeTarget.name,
+        reason: scoutPickStep.coverageReason,
+      });
     }
 
     const fixStep = result?.state?.steps?.surgeon_fix;
