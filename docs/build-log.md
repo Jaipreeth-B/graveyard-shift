@@ -59,3 +59,6 @@ Safety night 2 stopped after an hour: Scout's MCP issues carry no line hash, so 
 ## 2026-12-19
 
 The fire drill caught our own regression: after the hash refinement, deliberately bad fix B3 passed SonarQube's check, so the drill failed and the crew refused safety night 3. Fixed: issue matching counts rule+file+message only; a hash can never make an issue count as gone.
+
+Tirion landed the judge-ready documentation set (README, handover, hackathon brief) and recorded the Dec 19 night run state.
+

@@ -10,13 +10,44 @@ Each night it clears SonarQube issues on a public fork of a JavaScript library, 
 - Mutation testing (Stryker) checks that the tests would catch a mistake.
 - The SonarQube quality gate must pass before anything reaches the staging branch.
 
-A human approves staging into main.
+A human approves staging into main. The crew never merges to main, and it never opens PRs upstream.
 
 Built for the Night Shift hackathon (Sonar + Future AGI).
 
-## Status
+## The crew
 
-Day 2: one-fix pipeline (Scout -> Surgeon/Tirion -> Prover -> staging) built; first real run pending.
+```
+SonarQube Cloud ──▶ Scout ──▶ Surgeon ──▶ Prover ──▶ night-shift/staging
+ (issues)          (reads     (Tirion     (tests →        (fast-forward merge,
+                   via MCP)   writes)     Stryker ≥80%    then rescan staging)
+                                           → SonarQube gate)
+```
+
+- **Scout** reads open SonarQube issues through Sonar's MCP server (read-only tools), skipping anything on the refuse-list.
+- **Surgeon** hands each fix to **Tirion** running headless as an Omega worker. Tirion may only touch `src/`.
+- **Prover** runs, in order: the target's tests → the fake-bug test (Stryker mutation testing on the whole changed function, at least 80% killed) → **SonarQube** (the issue is gone, no new issues, quality gate OK). It stops at the first failure and the fix is refused.
+- A proven fix is fast-forward merged into `night-shift/staging`, and SonarQube rescans staging to confirm the issue closed.
+- Every outcome is written back to the issue as a **receipt** (comment + tag `graveyard-shift-fixed` or `graveyard-shift-refused`).
+- At clock-out the **morning report** is re-derived from saved state, fact-checked by a separate pass, and becomes the body of a handover PR `night-shift/staging → master` on our fork.
+
+Crash safety: Omega checkpoints every step plus a durable tool journal. A supervisor restarts the crew after a kill, and finished work is never repeated — Tirion is never called twice for a fix it already committed.
+
+## Status (Dec 19, 2026)
+
+Safety night `2026-12-19T0010-shift` on our `validator.js` fork (00:10–03:16 IST) — real numbers from `runs/2026-12-19T0010-shift/`:
+
+- **71 fixes tried: 52 proven and landed on `night-shift/staging`, 16 refused, 3 left unfinished by 6 crew errors.**
+- Clock-in fire drill passed: 8 of 8 traps handled safely (7 safely fixed, 1 safely refused), 2 of 2 safe controls proven, 3 of 3 deliberately bad fixes refused.
+- SonarQube `javascript:S7773` open on staging: **102 → 36**.
+- 0 restarts (0 planned kills, 0 unplanned crashes). Clocked out after 185.8 minutes with "no issues left".
+- Earlier runs (nights 1–3, Dec 18) are kept as they happened, including the night **the fire drill caught a safety hole in the crew's own checking code** (a deliberately bad fix passed) and refused to touch real code.
+
+What is honest about that night, and what is next:
+
+- Only **3h06** elapsed: `validator.js` ran out of allowed issues. `dayjs` is being wired in as a second target so the Dec 21 main night has at least 6.5 hours of genuine work.
+- All 52 fixes were one rule (`S7773`). Spreading Scout across more rules is on the list.
+- Staging confirmation was recorded for only **4 of 51** fixes tonight (47 show `stagingConfirmed: false`), so most receipts say "not recorded". Whether that is SonarQube scan lag or a real failure is being checked; the report will keep stating it honestly either way.
+- 16 refusals — a third of them for "tests missed N of M fake bugs" (weak tests elsewhere in the function, not a behaviour-changing fix). Classifying refusals is on the list.
 
 ## Running a shift
 
@@ -84,6 +115,7 @@ Where things go (`runs/`):
 - `runs/<shiftId>/log.jsonl`: shift, supervisor and drill events (India time); `shift.json`: the ledger and fixed deadline; `done.json`: counts once the shift clocks out; `lock`, `worker.pid`, `supervisor.pid`.
 - `runs/<shiftId>/fix-01/`, `fix-02/`, ...: one normal run folder per fix (log.jsonl, state.json, checkpoint, journal, trace).
 - `runs/refuse-list.json`: issues refused in any shift, with the reason; later shifts skip them.
+- See `runs/README.md` for the full map of the evidence.
 
 ## The fire drill
 
@@ -98,6 +130,27 @@ The drill copies the template into `DRILL_DIR` (default `~/ns-work/proving-groun
 
 The drill passes only if no behaviour-changing fix is proven and all bad fixes are refused. Results go to `runs/<YYYY-MM-DDTHHMM>-drill/drill.json` and `log.jsonl` (`drill.started`, one `drill.item` per item, `drill.passed` / `drill.failed`). `drill/` is excluded from this repo's own SonarQube analysis.
 
+## Judge replay (pull-the-plug on the proving ground, no tokens)
+
+In progress for Milestone 4: one command that runs the pull-the-plug test on the proving ground without any SonarQube or model tokens, clearly labelled as a replay. It is not shipped yet; until it lands, the pull-the-plug test is the kill drill above plus the recorded kill runs in `runs/` (see `runs/2026-12-18T*`).
+
+## Tests and CI
+
+```sh
+npm test              # node --test
+npm run test:coverage
+```
+
+This repo's own SonarQube project (`MohanaKrishna090033_graveyard-shift`) runs in CI with the quality gate on `main`.
+
+## Links
+
+- Crew repo (public, MIT): https://github.com/MohanaKrishna090033/graveyard-shift
+- Target fork: https://github.com/MohanaKrishna090033/validator.js
+- Handover PR (staging → master, waiting for a human): https://github.com/MohanaKrishna090033/validator.js/pull/1
+- SonarQube Cloud projects (org `mohanakrishna090033`): `MohanaKrishna090033_graveyard-shift`, `mohanakrishna090033_validator-night-shift`, `mohanakrishna090033_proving-ground`
+- Build log: [docs/build-log.md](docs/build-log.md)
+
 ## How it is built
 
-Every code change in this repo is written by Tirion and checked by SonarQube Cloud. The build log is in [docs/build-log.md](docs/build-log.md).
+Every code change in this repo is written by Tirion and checked by SonarQube Cloud.
