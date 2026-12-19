@@ -11,10 +11,10 @@ import { openHandoverPr } from '../src/report/handover.js';
 import { mergeTraces, runTeamworkCheck } from '../src/report/teamwork.js';
 import { parseReportArgs } from '../bin/report.js';
 
-test('parseReportArgs parses --shift-id and --no-pr', () => {
-  assert.deepEqual(parseReportArgs(['--shift-id', 'S1', '--no-pr']), { shiftId: 'S1', openPr: false });
-  assert.deepEqual(parseReportArgs(['--shift-id=S2']), { shiftId: 'S2', openPr: true });
-  assert.deepEqual(parseReportArgs(['S3']), { shiftId: 'S3', openPr: true });
+test('parseReportArgs parses --shift-id, --no-pr, and --no-chronicler', () => {
+  assert.deepEqual(parseReportArgs(['--shift-id', 'S1', '--no-pr', '--no-chronicler']), { shiftId: 'S1', openPr: false, chronicler: false });
+  assert.deepEqual(parseReportArgs(['--shift-id=S2', '--chronicler']), { shiftId: 'S2', openPr: true, chronicler: true });
+  assert.deepEqual(parseReportArgs(['S3']), { shiftId: 'S3', openPr: true, chronicler: undefined });
   assert.throws(() => parseReportArgs([]), /Usage:/);
 });
 
@@ -50,14 +50,17 @@ test('collectFacts on fixture copy of runs/2026-12-18T0909-shift', async () => {
   }
 });
 
-test('renderReport contains all sections and facts block', async () => {
+test('renderReport contains all sections, chronicler story under title, and facts block', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'gs-report-'));
   try {
     const shiftDir = join(tmp, 'shift');
     cpSync('runs/2026-12-18T0909-shift', shiftDir, { recursive: true });
     const facts = await collectFacts(shiftDir);
+    facts.chronicler = { story: 'Good morning developer! 2 fixes were proven.', rejected: false };
     const md = renderReport(facts);
     assert.match(md, /^# Graveyard Shift: night of 2026-12-18 \(IST\)/m);
+    assert.match(md, /^## The night in a minute/m);
+    assert.match(md, /^\*written by the Chronicler \(Tirion\), every number checked against saved state\*/m);
     assert.match(md, /^## Summary/m);
     assert.match(md, /^## What needs you/m);
     assert.match(md, /^## Receipts/m);
@@ -69,6 +72,11 @@ test('renderReport contains all sections and facts block', async () => {
     assert.match(md, /^## Rule scoreboard/m);
     assert.match(md, /^## Checks/m);
     assert.match(md, /^## Cost/m);
+
+    const titleIdx = md.indexOf('# Graveyard Shift: night of 2026-12-18 (IST)');
+    const chroniclerIdx = md.indexOf('## The night in a minute');
+    const summaryIdx = md.indexOf('## Summary');
+    assert.ok(titleIdx < chroniclerIdx && chroniclerIdx < summaryIdx, 'Chronicler section must be right under title and before Summary');
     assert.match(md, /<!-- graveyard-shift-facts \{.*\} -->/);
   } finally {
     await rm(tmp, { recursive: true, force: true });

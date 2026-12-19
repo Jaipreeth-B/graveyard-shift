@@ -149,6 +149,12 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     return { name: t.name, scout };
   });
 
+  const teamworkPerFix = {
+    ready: states.filter((s) => !crewErrorFixes.includes(s)).length,
+    total: states.length,
+    blocked: crewErrorFixes.length,
+  };
+
   return {
     tried: tried.length,
     proven: proven.length,
@@ -161,6 +167,7 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     commitsAhead,
     drillPassed: drill ? drill.passed === true : null,
     targetsScout,
+    teamworkPerFix,
     receipts: proven.map((s) => {
       const evidence = s.steps.prover_prove?.evidence ?? {};
       return {
@@ -303,6 +310,11 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
         }
       }
     }
+    if (block.teamworkPerFix && saved.teamworkPerFix) {
+      compare('facts block: teamworkPerFix ready', block.teamworkPerFix.ready, saved.teamworkPerFix.ready);
+      compare('facts block: teamworkPerFix total', block.teamworkPerFix.total, saved.teamworkPerFix.total);
+      compare('facts block: teamworkPerFix blocked', block.teamworkPerFix.blocked, saved.teamworkPerFix.blocked);
+    }
   } else {
     compare('facts block', 'missing', 'present');
   }
@@ -333,6 +345,15 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
         const expectedLine = `- ${tScout.name}: Scout: coverage-aware: ${s.testedPicks} picks on tested lines, ${s.untestedRefused} untested lines refused before calling Tirion (Tirion calls saved: ${s.tirionCallsSaved})`;
         compare(`printed report: target ${tScout.name} scout line`, reportMarkdown.includes(expectedLine), true);
       }
+    }
+  }
+
+  if (saved.teamworkPerFix && reportMarkdown.includes('Teamwork check per fix:')) {
+    const tPerFixMatch = /Teamwork check per fix: ready on (\d+) of (\d+) fixes; blocked on (\d+)/.exec(reportMarkdown);
+    if (tPerFixMatch) {
+      compare('printed report: teamworkPerFix ready', Number(tPerFixMatch[1]), saved.teamworkPerFix.ready);
+      compare('printed report: teamworkPerFix total', Number(tPerFixMatch[2]), saved.teamworkPerFix.total);
+      compare('printed report: teamworkPerFix blocked', Number(tPerFixMatch[3]), saved.teamworkPerFix.blocked);
     }
   }
 

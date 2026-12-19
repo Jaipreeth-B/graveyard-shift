@@ -10,6 +10,7 @@ import { writeShiftReport } from '../src/report/report.js';
 export function parseReportArgs(argv) {
   let shiftId = null;
   let openPr = true;
+  let chronicler = undefined;
   for (let i = 0; i < argv.length; i++) {
     const raw = argv[i];
     if (raw === '--shift-id') {
@@ -18,20 +19,24 @@ export function parseReportArgs(argv) {
       shiftId = raw.slice('--shift-id='.length);
     } else if (raw === '--no-pr') {
       openPr = false;
+    } else if (raw === '--no-chronicler') {
+      chronicler = false;
+    } else if (raw === '--chronicler') {
+      chronicler = true;
     } else if (!raw.startsWith('-') && !shiftId) {
       shiftId = raw;
     } else {
-      throw new Error(`Unknown argument: ${raw}\nUsage: node bin/report.js --shift-id ID [--no-pr]`);
+      throw new Error(`Unknown argument: ${raw}\nUsage: node bin/report.js --shift-id ID [--no-pr] [--no-chronicler]`);
     }
   }
   if (!shiftId) {
-    throw new Error('Usage: node bin/report.js --shift-id ID [--no-pr]');
+    throw new Error('Usage: node bin/report.js --shift-id ID [--no-pr] [--no-chronicler]');
   }
-  return { shiftId, openPr };
+  return { shiftId, openPr, chronicler };
 }
 
 async function main() {
-  const { shiftId, openPr } = parseReportArgs(process.argv.slice(2));
+  const { shiftId, openPr, chronicler } = parseReportArgs(process.argv.slice(2));
   const config = loadConfig();
   const shiftDir = join(config.runsDir, shiftId);
   if (!existsSync(shiftDir)) {
@@ -42,7 +47,7 @@ async function main() {
     console.log(`report ${event}: ${messageText}`);
     shift.log('report', event, messageText, details);
   };
-  const result = await writeShiftReport({ config, shiftDir, shiftId, log, openPr });
+  const result = await writeShiftReport({ config, shiftDir, shiftId, log, openPr, chronicler });
   if (!result.reportPath) {
     throw new Error(`Morning report failed for shift ${shiftId}`);
   }

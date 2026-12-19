@@ -1,6 +1,7 @@
 /** Markers the fact-check uses to find the parts of the report it re-checks. */
 export const FACTS_BLOCK_START = '<!-- graveyard-shift-facts ';
 export const FACTS_BLOCK_END = ' -->';
+export const CHRONICLER_HEADING = '## The night in a minute';
 export const SUMMARY_HEADING = '## Summary';
 export const RECEIPTS_HEADING = '## Receipts';
 export const DRILL_HEADING = '## Fire drill';
@@ -207,7 +208,17 @@ export function renderReport(facts, opts = {}) {
   const proven = facts.fixes.filter((f) => f.landed);
   const refused = facts.fixes.filter((f) => f.outcome === 'refused');
   const unsure = unsureItems(facts);
-  const out = [`# Graveyard Shift: night of ${date} (IST)`, '', `Shift \`${facts.shiftId}\`.`, '', SUMMARY_HEADING, '', summary(facts, o), ''];
+  const chronicler = facts.chronicler ?? opts.chronicler;
+  const out = [`# Graveyard Shift: night of ${date} (IST)`, '', `Shift \`${facts.shiftId}\`.`, ''];
+
+  if (chronicler && chronicler.story) {
+    const marking = chronicler.rejected
+      ? `*template story (Chronicler output rejected: ${chronicler.reason || (chronicler.offending?.length ? `offending numbers ${chronicler.offending.join(', ')}` : 'validation failed')})*`
+      : '*written by the Chronicler (Tirion), every number checked against saved state*';
+    out.push(CHRONICLER_HEADING, '', marking, '', chronicler.story, '');
+  }
+
+  out.push(SUMMARY_HEADING, '', summary(facts, o), '');
 
   if (facts.targets && facts.targets.length) {
     out.push('## Per-target summary', '');
@@ -309,9 +320,20 @@ export function renderReport(facts, opts = {}) {
   for (const r of facts.rules) out.push(`| ${cell(r.rule)} | ${r.checked} | ${r.broken} | ${cell(r.note ?? '')} |`);
   out.push('');
 
-  out.push('## Checks', '', teamworkLine(o.teamwork, facts), '', ...factCheckLines(o.factCheck), '');
+  const tPerFix = facts.teamworkPerFix ?? opts.teamworkPerFix;
+  const tPerFixLine = tPerFix?.line ?? (tPerFix ? `Teamwork check per fix: ready on ${tPerFix.ready ?? 0} of ${tPerFix.total ?? 0} fixes; blocked on ${tPerFix.blocked ?? 0}.` : null);
+  const checkLines = [teamworkLine(o.teamwork, facts)];
+  if (tPerFixLine) {
+    checkLines.push(tPerFixLine);
+  }
+  checkLines.push(...factCheckLines(o.factCheck));
 
-  const usd = facts.fixes.reduce((acc, f) => acc + (f.tirionUsdEstimate ?? 0), 0);
+  out.push('## Checks', '', checkLines.join('\n\n'), '');
+
+  let usd = facts.fixes.reduce((acc, f) => acc + (f.tirionUsdEstimate ?? 0), 0);
+  if (chronicler?.tirion?.usd) {
+    usd += chronicler.tirion.usd;
+  }
   const groups = new Map();
   for (const f of facts.fixes) {
     const key = `${f.tirionProvider ?? ''}|${f.tirionModel ?? ''}`;
@@ -321,6 +343,16 @@ export function renderReport(facts, opts = {}) {
     const g = groups.get(key);
     g.calls += (f.tirionCalls > 0 ? f.tirionCalls : 1);
     g.usd += (f.tirionUsdEstimate ?? 0);
+  }
+  if (chronicler?.tirion) {
+    const ct = chronicler.tirion;
+    const key = `${ct.provider ?? ''}|${ct.model ?? ''}`;
+    if (!groups.has(key)) {
+      groups.set(key, { provider: ct.provider, model: ct.model, calls: 0, usd: 0 });
+    }
+    const g = groups.get(key);
+    g.calls += 1;
+    g.usd += (ct.usd ?? 0);
   }
 
   out.push('## Cost', '');
@@ -370,17 +402,23 @@ export function renderTargetReport(facts, targetName, opts = {}) {
   const targetFixes = (facts.fixes ?? []).filter((f) => f.target === targetName || (!f.target && (facts.targets?.length ?? 0) <= 1));
   const proven = targetFixes.filter((f) => f.landed);
   const refused = targetFixes.filter((f) => f.outcome === 'refused');
+  const chronicler = facts.chronicler ?? opts.chronicler;
 
   const out = [
     `# Graveyard Shift: night of ${date} (IST)`,
     '',
     `Shift \`${shiftId}\`.`,
     '',
-    SUMMARY_HEADING,
-    '',
-    summary(facts, o),
-    '',
   ];
+
+  if (chronicler && chronicler.story) {
+    const marking = chronicler.rejected
+      ? `*template story (Chronicler output rejected: ${chronicler.reason || (chronicler.offending?.length ? `offending numbers ${chronicler.offending.join(', ')}` : 'validation failed')})*`
+      : '*written by the Chronicler (Tirion), every number checked against saved state*';
+    out.push(CHRONICLER_HEADING, '', marking, '', chronicler.story, '');
+  }
+
+  out.push(SUMMARY_HEADING, '', summary(facts, o), '');
 
   const targetRow = facts.targets?.find((t) => t.name === targetName || t.key === targetName) ?? {
     name: targetName, seen: targetFixes.length, tried: targetFixes.length, proven: proven.length, refused: refused.length, crewErrors: 0,
@@ -435,7 +473,15 @@ export function renderTargetReport(facts, targetName, opts = {}) {
   else out.push('No incidents tonight.');
   out.push('');
 
-  out.push('## Checks', '', teamworkLine(o.teamwork, facts), '', ...factCheckLines(o.factCheck), '');
+  const tPerFixTarget = facts.teamworkPerFix ?? opts.teamworkPerFix;
+  const tPerFixLineTarget = tPerFixTarget?.line ?? (tPerFixTarget ? `Teamwork check per fix: ready on ${tPerFixTarget.ready ?? 0} of ${tPerFixTarget.total ?? 0} fixes; blocked on ${tPerFixTarget.blocked ?? 0}.` : null);
+  const targetCheckLines = [teamworkLine(o.teamwork, facts)];
+  if (tPerFixLineTarget) {
+    targetCheckLines.push(tPerFixLineTarget);
+  }
+  targetCheckLines.push(...factCheckLines(o.factCheck));
+
+  out.push('## Checks', '', targetCheckLines.join('\n\n'), '');
 
   const usd = targetFixes.reduce((acc, f) => acc + (f.tirionUsdEstimate ?? 0), 0);
   const groups = new Map();

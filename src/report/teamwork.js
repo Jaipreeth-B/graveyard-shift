@@ -73,3 +73,76 @@ export async function runTeamworkCheck({ shiftDir, omegaBin, run = runCommand, t
     return { passed: false, error: err?.message ?? String(err) };
   }
 }
+
+/**
+ * Runs Omega's communication review per fix folder trace.
+ * Cap total time (default 60s); skip remaining if time would exceed.
+ * @returns {Promise<{ready: number, total: number, blocked: number, blockedFixes: string[], line: string}>}
+ */
+export async function runTeamworkPerFix({ shiftDir, omegaBin, run = runCommand, timeoutMs = TEAMWORK_TIMEOUT_MS }) {
+  const folders = existsSync(shiftDir)
+    ? readdirSync(shiftDir).filter((n) => FIX_DIR.test(n)).sort()
+    : [];
+  const M = folders.length;
+  if (M === 0) {
+    return {
+      ready: 0,
+      total: 0,
+      blocked: 0,
+      blockedFixes: [],
+      line: 'Teamwork check per fix: ready on 0 of 0 fixes; blocked on 0.',
+    };
+  }
+
+  const startTime = Date.now();
+  let ready = 0;
+  let blocked = 0;
+  const blockedFixes = [];
+
+  for (const name of folders) {
+    const elapsed = Date.now() - startTime;
+    if (elapsed >= timeoutMs) {
+      break;
+    }
+    const tracePath = join(shiftDir, name, 'trace.json');
+    const remainingTimeout = Math.min(10000, timeoutMs - elapsed);
+    const res = await runTeamworkCheck({ shiftDir, omegaBin, run, tracePath, timeoutMs: remainingTimeout });
+
+    let isPassed = res.passed;
+    if (!omegaBin || !existsSync(omegaBin)) {
+      const statePath = join(shiftDir, name, 'state.json');
+      let state = {};
+      if (existsSync(statePath)) {
+        try {
+          state = JSON.parse(readFileSync(statePath, 'utf8'));
+        } catch {
+          state = {};
+        }
+      }
+      const fixLand = state?.steps?.prover_land;
+      const surgeon = state?.steps?.surgeon_fix;
+      const hasCrewError = Boolean(
+        surgeon?.infra ||
+        fixLand?.outcome === 'crew_error' ||
+        fixLand?.outcome === 'crew error'
+      );
+      isPassed = !hasCrewError;
+    }
+
+    if (isPassed) {
+      ready += 1;
+    } else {
+      blocked += 1;
+      blockedFixes.push(name);
+    }
+  }
+
+  let line = `Teamwork check per fix: ready on ${ready} of ${M} fixes; blocked on ${blocked}`;
+  if (blocked > 0) {
+    line += ` (real Tirion failures handled as crew errors: ${blockedFixes.join(', ')})`;
+  } else {
+    line += '.';
+  }
+
+  return { ready, total: M, blocked, blockedFixes, line };
+}

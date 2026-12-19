@@ -180,8 +180,8 @@ test('a shift: ledger, refuse-list, exclude list, workspace reset and clock-out 
     assert.deepEqual(done.counts, result.counts);
     assert.equal(existsSync(join(shiftDir, 'lock')), false);
     const events = (await readLines(join(shiftDir, 'log.jsonl'))).map((e) => e.event);
-    assert.deepEqual(events.slice(-6), [
-      'shift.stopped', 'shift.clocked_out',
+    assert.deepEqual(events.slice(-7), [
+      'shift.stopped', 'shift.clocked_out', 'chronicler.rejected',
       'report.written', 'report.teamwork', 'report.fact_check', 'report.pr',
     ]);
     assert.equal(events.includes('shift.clock_in'), false);

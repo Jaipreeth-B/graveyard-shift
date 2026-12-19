@@ -1,10 +1,11 @@
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defaultGit } from '../crew/surgeon.js';
+import { chronicle, createChroniclerTraceEvents } from '../crew/chronicler.js';
 import { collectFacts } from './facts.js';
 import { factCheck } from './fact-check.js';
 import { FACTS_BLOCK_START, renderReport } from './render.js';
-import { runTeamworkCheck } from './teamwork.js';
+import { mergeTraces, runTeamworkCheck, runTeamworkPerFix } from './teamwork.js';
 import { openHandoverPr } from './handover.js';
 
 const message = (err) => err?.message ?? String(err);
@@ -17,9 +18,9 @@ const message = (err) => err?.message ?? String(err);
  *   deps?: {git?: Function, gh?: Function, runOmega?: Function}, openPr?: boolean}} args
  * @returns {Promise<{reportPath: string|null, facts?: object, teamwork?: object, factCheck?: object, pr?: object}>}
  */
-export async function writeShiftReport({ config, shiftDir, shiftId, log, deps = {}, openPr = config.openPr !== false }) {
+export async function writeShiftReport({ config, shiftDir, shiftId, log, deps = {}, openPr = config.openPr !== false, chronicler }) {
   const git = deps.git ?? defaultGit(config);
-  const { gh, runOmega } = deps;
+  const { gh, runner, runOmega } = deps;
   let facts;
   try {
     facts = await collectFacts(shiftDir, { git, maxChangedLines: config.maxChangedLines, config });
@@ -28,8 +29,62 @@ export async function writeShiftReport({ config, shiftDir, shiftId, log, deps = 
     return { reportPath: null };
   }
 
-  const teamwork = await runTeamworkCheck({ shiftDir, omegaBin: config.omegaBin, ...(runOmega ? { run: runOmega } : {}) });
-  const renderOpts = { stagingBranch: config.stagingBranch, mainBranch: config.targetMainBranch, targetRepo: config.targetRepo, teamwork };
+  const useChronicler = chronicler ?? (config.tirionProviderProfile ? true : false);
+  let chroniclerResult = null;
+  const mergedTraceRes = mergeTraces(shiftDir);
+  const tracePath = mergedTraceRes.path;
+
+  if (useChronicler) {
+    try {
+      chroniclerResult = await chronicle({ facts, config, runner });
+      if (chroniclerResult.rejected) {
+        log('chronicler.rejected', `Chronicler story rejected (${chroniclerResult.reason ?? 'validation failed'}), used template`, {
+          offending: chroniclerResult.offending,
+          reason: chroniclerResult.reason,
+        });
+      } else {
+        log('chronicler.written', 'Chronicler morning story written', { length: chroniclerResult.story.length });
+      }
+
+      // Add chronicler trace events to the shift's merged trace before teamwork check runs
+      const chroniclerEvents = createChroniclerTraceEvents({ story: chroniclerResult.story, facts });
+      let traceList = [];
+      if (existsSync(tracePath)) {
+        try {
+          traceList = JSON.parse(readFileSync(tracePath, 'utf8'));
+        } catch {
+          traceList = [];
+        }
+      }
+      const seenIds = new Set(traceList.map((e) => e.id).filter(Boolean));
+      for (const event of chroniclerEvents) {
+        if (!event.id || !seenIds.has(event.id)) {
+          traceList.push(event);
+          if (event.id) seenIds.add(event.id);
+        }
+      }
+      writeFileSync(tracePath, `${JSON.stringify(traceList, null, 2)}\n`);
+    } catch (err) {
+      log('chronicler.failed', `Chronicler execution failed (${message(err)}), used template`);
+    }
+  }
+
+  if (chroniclerResult) {
+    facts.chronicler = chroniclerResult;
+  }
+
+  const teamwork = await runTeamworkCheck({ shiftDir, omegaBin: config.omegaBin, tracePath, ...(runOmega ? { run: runOmega } : {}) });
+  const teamworkPerFix = await runTeamworkPerFix({ shiftDir, omegaBin: config.omegaBin, ...(runOmega ? { run: runOmega } : {}) });
+  facts.teamworkPerFix = teamworkPerFix;
+
+  const renderOpts = {
+    stagingBranch: config.stagingBranch,
+    mainBranch: config.targetMainBranch,
+    targetRepo: config.targetRepo,
+    teamwork,
+    teamworkPerFix,
+    chronicler: chroniclerResult,
+  };
 
   const reportPath = join(shiftDir, 'report.md');
   let fc;

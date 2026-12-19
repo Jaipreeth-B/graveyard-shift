@@ -4,6 +4,8 @@
 
 Upgrade: coverage-aware Scout. SonarQube's line coverage (via Sonar MCP) decides what Scout picks: tested lines first; untested lines are refused before any Tirion call.
 
+Upgrade: the Chronicler (Tirion as an Omega worker) writes the morning story from saved facts; a number guard rejects any number not in saved state. Teamwork check also reported per fix.
+
 ## 2026-12-17
 
 Tirion created the project skeleton: README, licence, package.json, .gitignore, SonarQube Cloud configuration, a placeholder `version()` module and its test.
