@@ -5,23 +5,59 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { prove as realProve, spawnExec } from '../src/crew/prover.js';
-import { defaultGit } from '../src/crew/surgeon.js';
-import { openRunDir } from '../src/run/run-dir.js';
-import { runShift } from '../src/shift/shift.js';
-import { superviseShift } from '../src/shift/supervisor.js';
-import {
-  createRecordedSonarClient,
-  createRecordedSurgeon,
-  createReplayConfig,
-  ensureRepoDeps,
-  resumeLine,
-  summaryText,
-} from '../src/drill/replay.js';
+import { ensureRepoDeps } from '../src/drill/replay-deps.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
+ensureRepoDeps({
+  repoRoot: REPO_ROOT,
+  exists: existsSync,
+  runNpm: (args, cwd) => execFileSync('npm', args, { cwd, stdio: 'inherit' }),
+  log: console.log,
+});
+
+async function loadModules() {
+  const { prove: realProve, spawnExec } = await import('../src/crew/prover.js');
+  const { defaultGit } = await import('../src/crew/surgeon.js');
+  const { openRunDir } = await import('../src/run/run-dir.js');
+  const { runShift } = await import('../src/shift/shift.js');
+  const { superviseShift } = await import('../src/shift/supervisor.js');
+  const {
+    createRecordedSonarClient,
+    createRecordedSurgeon,
+    createReplayConfig,
+    resumeLine,
+    summaryText,
+  } = await import('../src/drill/replay.js');
+
+  return {
+    realProve,
+    spawnExec,
+    defaultGit,
+    openRunDir,
+    runShift,
+    superviseShift,
+    createRecordedSonarClient,
+    createRecordedSurgeon,
+    createReplayConfig,
+    resumeLine,
+    summaryText,
+  };
+}
+
 async function runWorker(optsJson) {
+  const {
+    realProve,
+    spawnExec,
+    defaultGit,
+    openRunDir,
+    runShift,
+    createRecordedSonarClient,
+    createRecordedSurgeon,
+    createReplayConfig,
+    resumeLine,
+  } = await loadModules();
+
   const opts = JSON.parse(optsJson);
   const { runsDir, workspace, repoRoot, home, shiftId } = opts;
 
@@ -97,12 +133,7 @@ async function runSupervisor(keep) {
     "REPLAY (recorded SonarQube results) — no Tirion calls, no tokens, no SonarQube/GitHub/Gemini network. Only network use: npm install of this repo's dependencies if missing, and of the proving-ground test tools (mocha + Stryker) from the npm registry.",
   );
 
-  ensureRepoDeps({
-    repoRoot: REPO_ROOT,
-    exists: existsSync,
-    runNpm: (args, cwd) => execFileSync('npm', args, { cwd, stdio: 'inherit' }),
-    log: console.log,
-  });
+  const { superviseShift, summaryText } = await loadModules();
 
   const startTime = Date.now();
   const tempDir = mkdtempSync(join(tmpdir(), 'gs-replay-'));

@@ -64,3 +64,5 @@ Tirion landed the judge-ready documentation set (README, handover, hackathon bri
 
 Judge replay works in a fresh clone: node bin/replay.js now installs the repo's own dependencies (npm install --prefer-offline --no-audit --no-fund) when node_modules/@future-agi/omega-core is missing, because a fresh clone failed with ERR_MODULE_NOT_FOUND for @future-agi/omega-core.
 
+Fresh-clone follow-up: the dependency preflight now runs before any src module is imported (ensureRepoDeps moved to a node:path-only module src/drill/replay-deps.js; bin/replay.js loads src modules with dynamic import afterwards), because static imports of src/crew/surgeon.js pulled in @future-agi/omega-core before runSupervisor could install it.
+

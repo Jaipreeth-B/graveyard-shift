@@ -240,4 +240,39 @@ describe('replay module', () => {
     assert.strictEqual(loggedMessages.length, 0);
     assert.deepStrictEqual(result, { installed: false });
   });
+
+  it('bin/replay.js imports no src modules statically before preflight', () => {
+    const binReplayPath = new URL('../bin/replay.js', import.meta.url);
+    const binReplaySrc = readFileSync(binReplayPath, 'utf8');
+
+    assert.strictEqual(
+      /^\s*import\s[^;]*from\s+['"]\.\.\/src\/(?!drill\/replay-deps\.js)/m.test(binReplaySrc),
+      false,
+      'bin/replay.js must not statically import any ../src/ module except ../src/drill/replay-deps.js',
+    );
+
+    assert.ok(
+      /^ensureRepoDeps\(/m.test(binReplaySrc),
+      'bin/replay.js must call ensureRepoDeps at top level',
+    );
+
+    assert.ok(
+      binReplaySrc.includes("import { ensureRepoDeps } from '../src/drill/replay-deps.js';") ||
+        binReplaySrc.includes('import { ensureRepoDeps } from "../src/drill/replay-deps.js";'),
+      'bin/replay.js must import ensureRepoDeps from ../src/drill/replay-deps.js',
+    );
+
+    const replayDepsPath = new URL('../src/drill/replay-deps.js', import.meta.url);
+    const replayDepsSrc = readFileSync(replayDepsPath, 'utf8');
+
+    assert.ok(
+      /^\s*import\s+.*from\s+['"]node:path['"];?\s*$/m.test(replayDepsSrc),
+      'src/drill/replay-deps.js must import from node:path',
+    );
+    assert.strictEqual(
+      /^\s*import\s+.*from\s+['"](?!node:path['"])/m.test(replayDepsSrc),
+      false,
+      'src/drill/replay-deps.js must only import node:path',
+    );
+  });
 });
