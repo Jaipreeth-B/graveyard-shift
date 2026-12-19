@@ -103,18 +103,19 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
   let skippedPaths = 0;
   const candidates = [];
   for (const i of raw) {
+    const file = i.file ?? fileOf(i.component);
     if (!rules.has(i.rule) || (i.status !== undefined && i.status !== 'OPEN') || skip.has(i.key)) {
       continue;
     }
-    if (!isPathAllowed(i.file, config)) {
+    if (!isPathAllowed(file, config)) {
       skippedPaths++;
       continue;
     }
-    candidates.push(i);
+    candidates.push({ ...i, file });
   }
   candidates.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0)));
-  if (candidates.length === 0) return { issue: null, source, candidates: 0, skippedPaths, ...extra };
+  if (candidates.length === 0) return { issue: null, source, candidates: 0, skippedPaths, totalChecked: raw.length, ...extra };
   const { key, rule, file, line, message, hash } = candidates[0];
   const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
-  return { issue, source, candidates: candidates.length, skippedPaths, ...extra };
+  return { issue, source, candidates: candidates.length, skippedPaths, totalChecked: raw.length, ...extra };
 }

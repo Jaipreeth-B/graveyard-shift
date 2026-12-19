@@ -190,6 +190,15 @@ export function renderReport(facts, opts = {}) {
   const unsure = unsureItems(facts);
   const out = [`# Graveyard Shift: night of ${date} (IST)`, '', `Shift \`${facts.shiftId}\`.`, '', SUMMARY_HEADING, '', summary(facts, o), ''];
 
+  if (facts.targets && facts.targets.length) {
+    out.push('## Per-target summary', '');
+    out.push('| Target | Issues seen | Proven | Refused | Crew errors |', '|---|---|---|---|---|');
+    for (const t of facts.targets) {
+      out.push(`| ${cell(t.name)} | ${t.seen ?? t.tried ?? 0} | ${t.proven} | ${t.refused} | ${t.crewErrors} |`);
+    }
+    out.push('');
+  }
+
   out.push('## What needs you', '');
   const whatNeeds = [];
   if (facts.drill && !facts.drill.passed) {

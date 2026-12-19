@@ -50,7 +50,7 @@ test('scout honours exclude and allowedRules', async () => {
   assert.equal(other.issue.key, 'AAA-zzz-0004');
 
   const none = await scout({ config: { ...config, allowedRules: ['js:none'] }, mcpReader: fakeReader(mcpIssues), sonarClient: noApi });
-  assert.deepEqual(none, { issue: null, source: 'mcp', candidates: 0, skippedPaths: 0 });
+  assert.deepEqual(none, { issue: null, source: 'mcp', candidates: 0, skippedPaths: 0, totalChecked: 4 });
 });
 
 test('scout skips issues on denied paths and returns skippedPaths', async () => {
@@ -96,7 +96,7 @@ test('scout fallbackReason is redacted and capped at 300 chars, and absent when 
   const sonarClient = { searchIssues: async () => [] };
   const long = { callTool: async () => { throw new Error(`bad sekret ${'x'.repeat(500)}`); } };
   const out = await scout({ config, mcpReader: long, sonarClient, token: 'sekret' });
-  assert.deepEqual(Object.keys(out).sort(), ['candidates', 'fallbackReason', 'issue', 'skippedPaths', 'source']);
+  assert.deepEqual(Object.keys(out).sort(), ['candidates', 'fallbackReason', 'issue', 'skippedPaths', 'source', 'totalChecked']);
   assert.equal(out.fallbackReason.length, 300);
   assert.ok(out.fallbackReason.startsWith('bad *** xxx'));
   const notJson = { callTool: async () => ({ content: [{ type: 'text', text: 'Organization is required' }] }) };

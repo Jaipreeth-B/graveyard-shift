@@ -141,6 +141,7 @@ function fixFacts(entry, dir, config) {
   return {
     n: entry.n ?? null,
     runId: entry.runId,
+    target: entry.target ?? steps.scout_pick?.target ?? config?.targets?.[0]?.name ?? 'validator.js',
     issue: issue ? { rule: issue.rule, file: issue.file, line: issue.line, key: issue.key } : null,
     outcome: entry.outcome,
     reason: entry.reason ?? null,
@@ -358,6 +359,28 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     }
   }
 
+  const configuredTargets = cfg.targets ?? [];
+  const targetNames = [...new Set([
+    ...configuredTargets.map((t) => t.name),
+    ...fixes.map((f) => f.target).filter(Boolean),
+  ])];
+
+  const targetsSummary = targetNames.map((name) => {
+    const targetFixes = fixes.filter((f) => f.target === name);
+    const targetTried = targetFixes.filter((f) => f.issue || f.issueKey || (f.outcome !== 'nothing to land' && f.outcome !== null)).length;
+    const targetProven = targetFixes.filter((f) => f.outcome === 'proven' || f.landed).length;
+    const targetRefused = targetFixes.filter((f) => f.outcome === 'refused').length;
+    const targetCrewErrors = targetFixes.filter((f) => f.crewError || f.outcome === 'crew_error' || f.outcome === 'crew error').length;
+    return {
+      name,
+      seen: targetTried,
+      tried: targetTried,
+      proven: targetProven,
+      refused: targetRefused,
+      crewErrors: targetCrewErrors,
+    };
+  });
+
   return {
     version: 1,
     shiftId: ledger.shiftId ?? done?.shiftId ?? null,
@@ -378,6 +401,7 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
       unplannedCrashes: kills.unplanned.length,
       sweeps: shiftLog.filter((l) => l.event === 'supervisor.sweep').length,
     },
+    targets: targetsSummary,
     fixes,
     timeSplit: {
       fixingSeconds: sum(fixes, (f) => f.tirionSeconds),

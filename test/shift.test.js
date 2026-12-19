@@ -514,3 +514,74 @@ test('fire drill: full/quick/off, done-once across restart, failed drill stops n
     await rm(runsDir, { recursive: true, force: true });
   }
 });
+
+test('multi-target: scout moves to next target when first target has no open issues', async () => {
+  const { runsDir } = await setup();
+  try {
+    const config = loadConfig({
+      HOME: '/home/x',
+      RUNS_DIR: runsDir,
+      OPEN_PR: '0',
+      OMEGA_BIN: join(runsDir, 'no-omega'),
+      TARGETS_JSON: JSON.stringify([
+        { dir: '/home/x/ns-work/validator.js', key: 'mohanakrishna090033_validator-night-shift' },
+        { dir: '/home/x/ns-work/dayjs', key: 'mohanakrishna090033_dayjs-night-shift' },
+      ]),
+    });
+
+    const sonarClient = {
+      searchIssues: async ({ projectKey }) => {
+        if (projectKey === 'mohanakrishna090033_validator-night-shift') {
+          return [];
+        }
+        if (projectKey === 'mohanakrishna090033_dayjs-night-shift') {
+          return [
+            { key: 'DAYJS-01', rule: 'javascript:S7773', component: 'dayjs:src/index.js', line: 12, message: 'fix dayjs' },
+          ];
+        }
+        return [];
+      },
+    };
+
+    const run = fakeRunOneFix(
+      [{ key: 'DAYJS-01', rule: 'javascript:S7773', file: 'src/index.js', line: 12, message: 'fix dayjs' }],
+      ['proven'],
+    );
+
+    const result = await runShift({
+      config,
+      deps: deps({ run, sonarClient }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false, maxFixes: 1 },
+    });
+
+    assert.equal(result.status, 'finished');
+    const ledger = await readJson(join(runsDir, SHIFT_ID, 'shift.json'));
+    assert.equal(ledger.fixes[0].target, 'dayjs');
+    assert.equal(ledger.fixes[0].issueKey, 'DAYJS-01');
+
+    const logLines = await readLines(join(runsDir, SHIFT_ID, 'log.jsonl'));
+    const exhaustedEvent = logLines.find((l) => l.event === 'shift.target_exhausted');
+    assert.ok(exhaustedEvent);
+    assert.equal(exhaustedEvent.target, 'validator.js');
+    assert.equal(exhaustedEvent.checked, 0);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('receipts carry the target name', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 2), ['proven', 'refused']);
+    await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(ledger.fixes.length, 3);
+    for (const fix of ledger.fixes) {
+      assert.ok('target' in fix);
+      assert.equal(fix.target, 'validator.js');
+    }
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});

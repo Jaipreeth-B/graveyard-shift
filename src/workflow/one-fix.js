@@ -128,7 +128,12 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     const saved = rd.readState().steps.scout_pick;
     if (saved) return saved;
     const picked = await scout({ config, mcpReader, sonarClient, exclude, ...(token ? { token } : {}) });
-    const result = { issue: picked.issue ?? null, source: picked.source ?? null, candidates: picked.candidates ?? 0 };
+    const result = {
+      issue: picked.issue ?? null,
+      source: picked.source ?? null,
+      candidates: picked.candidates ?? 0,
+      target: config.currentTarget?.name ?? config.name ?? (config.targets?.[0]?.name ?? 'validator.js'),
+    };
     if (result.source === 'api') result.fallbackReason = picked.fallbackReason ?? 'unknown (no reason given)';
     rd.saveStep('scout_pick', result);
     if (result.source === 'api') {

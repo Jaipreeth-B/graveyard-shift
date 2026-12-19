@@ -44,6 +44,9 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.targetRepo, 'MohanaKrishna090033/validator.js');
   assert.equal(c.targetMainBranch, 'master');
   assert.equal(c.openPr, true);
+  assert.equal(c.targets.length, 1);
+  assert.equal(c.targets[0].key, 'mohanakrishna090033_validator-night-shift');
+  assert.equal(c.targets[0].dir, '/home/x/ns-work/validator.js');
   assert.ok(Object.isFrozen(c));
 });
 
@@ -61,6 +64,7 @@ test('loadConfig() honours overrides', () => {
     sonarHost: 'h', sonarOrg: 'o', targetProjectKey: 'k', targetDir: 'd',
     stagingBranch: 's', tokenFile: 'f', runsDir: 'r',
     sonarMcpUrl: 'm', allowedRules: ['js:S1', 'js:S2'], allowedPaths: ['src/'],
+    targets: c.targets,
     maxTirionCalls: 150, commandTimeoutMs: 900000,
     tirionFallbackProfile: 'google', tirionFallbackModel: 'gemini-3.5-flash',
     fallbackBudgetUsd: 10, maxShiftUsd: 10,
@@ -76,6 +80,46 @@ test('loadConfig() honours overrides', () => {
   assert.equal(loadConfig({ MAX_MUTATE_LINES: '-3' }).maxMutateLines, 200);
   assert.equal(loadConfig({ MIN_MUTATION_SCORE: '2' }).minMutationScore, 0.8);
   assert.equal(loadConfig({ MIN_MUTATION_SCORE: '0' }).minMutationScore, 0);
+});
+
+test('TARGETS_JSON inline array and file path both parse', async () => {
+  const inline = JSON.stringify([
+    { dir: '/tmp/target1' },
+    { dir: '/tmp/target2', key: 'custom-key', stagingBranch: 'b2', testCommand: ['npm', 'test'] },
+  ]);
+  const c1 = loadConfig({ TARGETS_JSON: inline });
+  assert.equal(c1.targets.length, 2);
+  assert.equal(c1.targets[0].dir, '/tmp/target1');
+  assert.equal(c1.targets[0].name, 'target1');
+  assert.equal(c1.targets[0].key, 'mohanakrishna090033_target1-night-shift');
+  assert.equal(c1.targets[1].key, 'custom-key');
+  assert.equal(c1.targets[1].stagingBranch, 'b2');
+  assert.deepEqual(c1.targets[1].testCommand, ['npm', 'test']);
+
+  const dir = await mkdtemp(join(tmpdir(), 'gs-targets-'));
+  try {
+    const file = join(dir, 'targets.json');
+    await writeFile(file, JSON.stringify([{ dir: '/tmp/target3' }]));
+    const c2 = loadConfig({ TARGETS_JSON: file });
+    assert.equal(c2.targets.length, 1);
+    assert.equal(c2.targets[0].name, 'target3');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('unset TARGETS_JSON reproduces today single-target config exactly', () => {
+  const c = loadConfig({ HOME: '/home/x' });
+  assert.equal(c.targets.length, 1);
+  assert.equal(c.targets[0].key, c.targetProjectKey);
+  assert.equal(c.targets[0].dir, c.targetDir);
+  assert.equal(c.targets[0].stagingBranch, c.stagingBranch);
+  assert.equal(c.targets[0].repo, c.targetRepo);
+  assert.equal(c.targets[0].mainBranch, c.targetMainBranch);
+  assert.equal(c.targets[0].strykerConfigPath, c.strykerConfigPath);
+  assert.deepEqual(c.targets[0].testCommand, c.targetTestCommand);
+  assert.deepEqual(c.targets[0].allowedPaths, c.allowedPaths);
+  assert.deepEqual(c.targets[0].allowedRules, c.allowedRules);
 });
 
 test('isPathAllowed checks allowed src file vs denied files and dirs', () => {

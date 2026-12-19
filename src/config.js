@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,17 +31,23 @@ export function loadConfig(env = process.env) {
     .split(',')
     .map((p) => p.trim())
     .filter(Boolean);
+  const defaultRules = Object.freeze(rules.length ? rules : ['javascript:S7773']);
+  const defaultPaths = Object.freeze(paths.length ? paths : ['src/']);
+
+  const targets = parseTargets(env, home, defaultRules, defaultPaths);
+
   return Object.freeze({
     sonarHost: env.SONAR_HOST || 'https://sonarcloud.io',
     sonarOrg: env.SONAR_ORG || 'mohanakrishna090033',
-    targetProjectKey: env.TARGET_PROJECT_KEY || 'mohanakrishna090033_validator-night-shift',
-    targetDir: env.TARGET_DIR || `${home}/ns-work/validator.js`,
-    stagingBranch: env.STAGING_BRANCH || 'night-shift/staging',
+    targetProjectKey: targets[0].key,
+    targetDir: targets[0].dir,
+    stagingBranch: targets[0].stagingBranch,
     tokenFile: env.SONAR_TOKEN_FILE || `${home}/.config/night-shift/sonar-token`,
     runsDir: env.RUNS_DIR || join(REPO_ROOT, 'runs'),
     sonarMcpUrl: env.SONAR_MCP_URL || 'https://api.sonarcloud.io/mcp',
-    allowedRules: Object.freeze(rules.length ? rules : ['javascript:S7773']),
-    allowedPaths: Object.freeze(paths.length ? paths : ['src/']),
+    allowedRules: targets[0].allowedRules,
+    allowedPaths: targets[0].allowedPaths,
+    targets,
     maxTirionCalls: positiveInt(env.MAX_TIRION_CALLS, 150),
     commandTimeoutMs: positiveInt(env.COMMAND_TIMEOUT_MS, 900000),
     tirionFallbackProfile: env.TIRION_FALLBACK_PROFILE || 'google',
@@ -55,8 +61,8 @@ export function loadConfig(env = process.env) {
     tirionMaxRequests: positiveInt(env.TIRION_MAX_REQUESTS, 25),
     tirionTimeoutMs: positiveInt(env.TIRION_TIMEOUT_MS, 300000),
     maxChangedLines: positiveInt(env.MAX_CHANGED_LINES, 20),
-    targetTestCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
-    strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', 'stryker.validator.json'),
+    targetTestCommand: targets[0].testCommand,
+    strykerConfigPath: targets[0].strykerConfigPath,
     minMutationScore: fraction(env.MIN_MUTATION_SCORE, 0.8),
     pushStaging: env.PUSH_STAGING !== '0',
     maxMutateLines: positiveInt(env.MAX_MUTATE_LINES, 200),
@@ -65,10 +71,84 @@ export function loadConfig(env = process.env) {
     drillProjectKey: env.DRILL_PROJECT_KEY || 'mohanakrishna090033_proving-ground',
     omegaBin: env.OMEGA_BIN || join(dirname(process.execPath), 'omega'),
     ghBin: env.GH_BIN || '/usr/bin/gh',
-    targetRepo: env.TARGET_REPO || 'MohanaKrishna090033/validator.js',
-    targetMainBranch: env.TARGET_MAIN_BRANCH || 'master',
+    targetRepo: targets[0].repo,
+    targetMainBranch: targets[0].mainBranch,
     openPr: env.OPEN_PR !== '0',
   });
+}
+
+function expandHome(pathStr, home) {
+  if (!pathStr || typeof pathStr !== 'string') return pathStr;
+  return pathStr.startsWith('~/') ? join(home, pathStr.slice(2)) : pathStr;
+}
+
+function parseTargets(env, home, defaultRules, defaultPaths) {
+  const targetsJson = env.TARGETS_JSON?.trim();
+  if (!targetsJson) {
+    const dir = expandHome(env.TARGET_DIR || `${home}/ns-work/validator.js`, home);
+    const name = basename(dir);
+    const single = Object.freeze({
+      key: env.TARGET_PROJECT_KEY || 'mohanakrishna090033_validator-night-shift',
+      name,
+      dir,
+      stagingBranch: env.STAGING_BRANCH || 'night-shift/staging',
+      repo: env.TARGET_REPO || 'MohanaKrishna090033/validator.js',
+      mainBranch: env.TARGET_MAIN_BRANCH || 'master',
+      strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', 'stryker.validator.json'),
+      testCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
+      allowedPaths: defaultPaths,
+      allowedRules: defaultRules,
+    });
+    return Object.freeze([single]);
+  }
+
+  let rawList;
+  if (targetsJson.startsWith('[')) {
+    rawList = JSON.parse(targetsJson);
+  } else {
+    const filePath = expandHome(targetsJson, home);
+    const content = readFileSync(resolve(filePath), 'utf8');
+    rawList = JSON.parse(content);
+  }
+
+  if (!Array.isArray(rawList)) {
+    throw new Error('TARGETS_JSON must be a JSON array or a file path containing a JSON array');
+  }
+
+  const list = rawList.map((entry) => {
+    if (!entry || typeof entry !== 'object' || !entry.dir) {
+      throw new Error('Each target entry must be an object with a dir property');
+    }
+    const dir = expandHome(entry.dir, home);
+    const name = entry.name || basename(dir);
+    const key = entry.key || entry.targetProjectKey || `mohanakrishna090033_${name}-night-shift`;
+    const stagingBranch = entry.stagingBranch || 'night-shift/staging';
+    const mainBranch = entry.mainBranch || entry.targetMainBranch || 'master';
+    const repo = entry.repo || entry.targetRepo || `MohanaKrishna090033/${name}`;
+    const strykerConfigPath = entry.strykerConfigPath
+      ? resolve(REPO_ROOT, expandHome(entry.strykerConfigPath, home))
+      : join(REPO_ROOT, 'config', `stryker.${name}.json`);
+    const testCommand = Object.freeze(
+      entry.testCommand ? [...entry.testCommand] : (entry.targetTestCommand ? [...entry.targetTestCommand] : [...DEFAULT_TEST_COMMAND]),
+    );
+    const entryRules = entry.allowedRules ? entry.allowedRules : defaultRules;
+    const entryPaths = entry.allowedPaths ? entry.allowedPaths : defaultPaths;
+
+    return Object.freeze({
+      key,
+      name,
+      dir,
+      stagingBranch,
+      repo,
+      mainBranch,
+      strykerConfigPath,
+      testCommand,
+      allowedPaths: Object.freeze([...entryPaths]),
+      allowedRules: Object.freeze([...entryRules]),
+    });
+  });
+
+  return Object.freeze(list);
 }
 
 function positiveNumber(value, fallback) {

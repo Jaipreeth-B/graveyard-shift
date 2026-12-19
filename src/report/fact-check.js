@@ -101,6 +101,7 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     receipts: proven.map((s) => {
       const evidence = s.steps.prover_prove?.evidence ?? {};
       return {
+        target: s.target ?? s.steps.scout_pick?.target ?? null,
         commit: s.steps.surgeon_fix?.commit ?? null,
         tests: evidence.tests?.passing ?? null,
         killed: evidence.mutation?.killed ?? null,
