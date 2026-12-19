@@ -129,13 +129,13 @@ test('Stryker non-zero exit with stderr and no report includes stderr detail in 
 });
 
 test('score below threshold fails at mutation, with survivors', async () => {
-  const mutants = [mutant('Killed'), mutant('Survived', 3, '""'), mutant('NoCoverage'), mutant('Killed')];
+  const mutants = [mutant('Killed', 3), mutant('Survived', 1, '""'), mutant('NoCoverage', 5), mutant('Killed', 3)];
   const { verdict, calls, scanCalls, config } = await run({ exec: { mutants } });
   assert.equal(verdict.failedAt, 'mutation');
   assert.match(verdict.reason, /0\.50 below 0\.8/);
   const m = verdict.evidence.mutation;
   assert.deepEqual([m.killed, m.survived, m.noCoverage, m.total, m.score], [2, 1, 1, 4, 0.5]);
-  assert.deepEqual(m.survivors, [{ file: 'src/lib/isInt.js', line: 3, replacement: '""' }]);
+  assert.deepEqual(m.survivors, [{ file: 'src/lib/isInt.js', line: 1, replacement: '""' }]);
   const stryker = calls.find((c) => c.cmd === 'node_modules/.bin/stryker');
   assert.deepEqual(stryker.args, ['run', config.strykerConfigPath, '--mutate', 'src/lib/isInt.js:1-6']);
   assert.equal(m.mutate, 'src/lib/isInt.js:1-6');
@@ -796,6 +796,161 @@ test('prove mutates the whole enclosing function when the fix file has one', asy
       exec: fakeExec(dir, { mutants: killedAll }).exec, now, token: TOKEN,
     });
     assert.deepEqual([v2.evidence.mutation.mutate, v2.evidence.mutation.scope], ['src/lib/isInt.js:1-4', 'changed-lines']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('enclosingBlock handles class method, getter, async generator method, and nested arrow callback', () => {
+  const classHead = 'class ExcelReader {';
+  const prefix = Array.from({ length: 150 }, (_, i) => `  // line ${i}`);
+  const getter = [
+    '  get name() {',
+    '    return this._name;',
+    '  }',
+  ];
+  const asyncGen = [
+    '  async *_parse(stream) {',
+    '    for await (const chunk of stream) {',
+    '      yield chunk;',
+    '    }',
+    '  }',
+  ];
+  const methodWithCallback = [
+    '  processItems(items) {',
+    '    items.forEach((item) => {',
+    '      this.handle(item);',
+    '    });',
+    '  }',
+  ];
+  const suffix = Array.from({ length: 100 }, (_, i) => `  // line ${i + 200}`);
+  const classClose = '}';
+
+  const src = lines(classHead, ...prefix, ...getter, ...asyncGen, ...methodWithCallback, ...suffix, classClose);
+
+  // Getter starts at line 152, ends at line 154
+  assert.deepEqual(enclosingBlock(src, [153, 153]), [152, 154]);
+
+  // Async generator method starts at line 155, ends at line 159
+  assert.deepEqual(enclosingBlock(src, [157, 157]), [155, 159]);
+
+  // Nested arrow callback inside processItems:
+  // processItems is lines 160-164. Arrow callback is lines 161-163.
+  assert.deepEqual(enclosingBlock(src, [162, 162]), [161, 163]);
+});
+
+test('enclosingBlock falling back outward when inner block exceeds maxLines then to ±2', () => {
+  const head = 'class BigClass {';
+  const innerHead = '  method(items) {';
+  const callbackHead = '    items.forEach((item) => {';
+  const callbackBody = Array.from({ length: 210 }, (_, i) => `      item.x += ${i};`);
+  const callbackClose = '    });';
+  const innerClose = '  }';
+  const classClose = '}';
+
+  const src = lines(head, innerHead, callbackHead, ...callbackBody, callbackClose, innerClose, classClose);
+  // Callback is lines 3..214 (212 lines > 200).
+  // Method is lines 2..215 (214 lines > 200).
+  // Class is lines 1..216 (216 lines > 200).
+  // With maxLines = 200, none fit, so it returns null.
+  assert.equal(enclosingBlock(src, [50, 50]), null);
+
+  // With maxLines = 213, callback fits (212 lines <= 213).
+  assert.deepEqual(enclosingBlock(src, [50, 50], { maxLines: 213 }), [3, 214]);
+
+  // With maxLines = 215, callback fits (212 lines <= 215).
+  assert.deepEqual(enclosingBlock(src, [50, 50], { maxLines: 215 }), [3, 214]);
+});
+
+test('safety rule: NoCoverage on changed line causes refusal', async () => {
+  const { dir, config } = await setup();
+  try {
+    await mkdir(join(dir, 'src/lib'), { recursive: true });
+    await writeFile(join(dir, fix.file), lines('function isInt(str) {', '  const n = parseInt(str, 10);', '  if (n < 0) {', '    return false;', '  }', '  return true;', '}'));
+    const mutants = [
+      mutant('Killed', 1),
+      mutant('NoCoverage', 2),
+      mutant('Killed', 3),
+      mutant('Killed', 6),
+    ];
+    const ex = fakeExec(dir, { mutants });
+    const verdict = await prove({
+      fix: { ...fix, changedRange: [2, 2] }, issue, config, sonarClient: fakeSonar(), scan: fakeScan().scan, exec: ex.exec, now, token: TOKEN,
+    });
+    assert.equal(verdict.proven, false);
+    assert.equal(verdict.failedAt, 'mutation');
+    assert.match(verdict.reason, /the changed line is not run by any test \(1 fake bug on it had no test coverage\)/);
+    assert.deepEqual(verdict.evidence.mutation.changedLine, { total: 1, killed: 0, survived: 0, noCoverage: 1 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('safety rule: Survived on changed line causes refusal', async () => {
+  const { dir, config } = await setup();
+  try {
+    await mkdir(join(dir, 'src/lib'), { recursive: true });
+    await writeFile(join(dir, fix.file), lines('function isInt(str) {', '  const n = parseInt(str, 10);', '  if (n < 0) {', '    return false;', '  }', '  return true;', '}'));
+    const mutants = [
+      mutant('Killed', 1),
+      mutant('Survived', 2, '""'),
+      mutant('Killed', 3),
+      mutant('Killed', 6),
+    ];
+    const ex = fakeExec(dir, { mutants });
+    const verdict = await prove({
+      fix: { ...fix, changedRange: [2, 2] }, issue, config, sonarClient: fakeSonar(), scan: fakeScan().scan, exec: ex.exec, now, token: TOKEN,
+    });
+    assert.equal(verdict.proven, false);
+    assert.equal(verdict.failedAt, 'mutation');
+    assert.equal(verdict.reason, 'a fake bug on the changed line itself survived');
+    assert.deepEqual(verdict.evidence.mutation.changedLine, { total: 1, killed: 0, survived: 1, noCoverage: 0 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('safety rule: all killed on changed line + block score 0.85 is proven', async () => {
+  const { dir, config } = await setup();
+  try {
+    await mkdir(join(dir, 'src/lib'), { recursive: true });
+    await writeFile(join(dir, fix.file), lines('function isInt(str) {', '  const n = parseInt(str, 10);', '  if (n < 0) {', '    return false;', '  }', '  return true;', '}'));
+    const mutants = [
+      mutant('Killed', 2),
+      mutant('Killed', 2),
+      ...Array.from({ length: 15 }, () => mutant('Killed', 3)),
+      mutant('Survived', 1, '""'),
+      mutant('Survived', 6, '""'),
+      mutant('NoCoverage', 6),
+    ];
+    const ex = fakeExec(dir, { mutants });
+    const verdict = await prove({
+      fix: { ...fix, changedRange: [2, 2] }, issue, config, sonarClient: fakeSonar(), scan: fakeScan().scan, exec: ex.exec, now, token: TOKEN,
+    });
+    assert.equal(verdict.proven, true);
+    assert.equal(verdict.evidence.mutation.score, 0.85);
+    assert.deepEqual(verdict.evidence.mutation.changedLine, { total: 2, killed: 2, survived: 0, noCoverage: 0 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('safety rule: no mutants on changed line + block score 0.90 is proven', async () => {
+  const { dir, config } = await setup();
+  try {
+    await mkdir(join(dir, 'src/lib'), { recursive: true });
+    await writeFile(join(dir, fix.file), lines('function isInt(str) {', '  const n = parseInt(str, 10);', '  if (n < 0) {', '    return false;', '  }', '  return true;', '}'));
+    const mutants = [
+      ...Array.from({ length: 9 }, () => mutant('Killed', 3)),
+      mutant('Survived', 6, '""'),
+    ];
+    const ex = fakeExec(dir, { mutants });
+    const verdict = await prove({
+      fix: { ...fix, changedRange: [2, 2] }, issue, config, sonarClient: fakeSonar(), scan: fakeScan().scan, exec: ex.exec, now, token: TOKEN,
+    });
+    assert.equal(verdict.proven, true);
+    assert.equal(verdict.evidence.mutation.score, 0.9);
+    assert.deepEqual(verdict.evidence.mutation.changedLine, { total: 0, killed: 0, survived: 0, noCoverage: 0 });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

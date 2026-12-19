@@ -18,6 +18,8 @@ report fact-check now classifies fixes that ended in a crew error before landing
 
 exceljs target now runs integration tests in both the target test command and its Stryker mocha spec (unit-only covered 73/99 S7773 issue lines, unit+integration 91/99; combined suite 1078 passing in ~5 s).
 
+Fake-bug test now finds the enclosing method in class-based code (exceljs) and adds a hard rule: every fake bug planted on the changed line itself must be caught, so a fix on an untested line can never pass on the strength of the rest of the method.
+
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).

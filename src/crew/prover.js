@@ -82,42 +82,121 @@ export function mutateRange([start, end]) {
 const startsAtColumn0 = (line) => line.length > 0 && line[0] !== ' ' && line[0] !== '\t';
 const isCloser = (line) => line[0] === '}' || line[0] === ')' || line[0] === ']';
 const isComment = (line) => line.startsWith('//') || line.startsWith('/*') || line[0] === '*';
-/** A top-level line that can open a block: column 0, not blank, not a closer, not a comment. */
-const isBlockHead = (line) => startsAtColumn0(line) && !isCloser(line) && !isComment(line);
+
+const CONTROL_KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'else', 'do', 'try', 'finally']);
+
+function getIndent(line) {
+  const m = line.match(/^[ \t]*/);
+  return m ? m[0].length : 0;
+}
+
+function isFunctionOrMethodStart(line, indent) {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) return false;
+  if (trimmed.startsWith('}') || trimmed.startsWith(')') || trimmed.startsWith(']')) return false;
+
+  if (indent === 0) {
+    if (/^(export\s+)?(default\s+)?(async\s+)?function\b/.test(trimmed)) return true;
+    if (/^(export\s+)?(default\s+)?class\b/.test(trimmed)) return true;
+    if (/^(export\s+)?(const|let|var)\s+[\w$]+\s*=\s*(async\s+)?(\([^)]*\)|[\w$]+)\s*=>/.test(trimmed)) return true;
+    if (/^(export\s+)?(const|let|var)\s+[\w$]+\s*=\s*(async\s+)?function\b/.test(trimmed)) return true;
+    if (trimmed.startsWith('function ') || trimmed.startsWith('export default function')) return true;
+  }
+
+  if (/\bfunction\b/.test(trimmed)) return true;
+  if (/^async\s+/.test(trimmed)) return true;
+  if (/^get\s+/.test(trimmed)) return true;
+  if (/^set\s+/.test(trimmed)) return true;
+  if (/^static\s+/.test(trimmed)) return true;
+  if (/^\*\s*[\w$#\[]/.test(trimmed)) return true;
+
+  if (/=>\s*\{/.test(trimmed) || /=>\s*$/.test(trimmed)) return true;
+
+  const m = trimmed.match(/^([\w$#]+|\[.+?\])\s*\(/);
+  if (m) {
+    const name = m[1];
+    if (!CONTROL_KEYWORDS.has(name)) {
+      if (trimmed.includes('{') || trimmed.endsWith('(') || trimmed.includes('=>')) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 /**
- * The 1-based line range [first, last] of the top-level block (function, class, const = ...) around the
- * changed lines, or null when the change is outside any block or the block is longer than maxLines.
- * Linear-time line scan: up from `start` to the nearest top-level head line (crossing a column-0 `}` fails),
- * down to the first line starting with `}` at column 0, which must be at or below `end` (crossing another
- * head line fails).
+ * The 1-based line range [first, last] of the enclosing function, method, or block around the
+ * changed lines, or null when the change is outside any function or no enclosing block fits maxLines.
  */
 export function enclosingBlock(sourceText, [start, end], { maxLines = DEFAULT_MAX_MUTATE_LINES } = {}) {
   const lines = String(sourceText ?? '').split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > lines.length) return null;
-  let first = null;
-  for (let i = start; i >= 1; i--) {
+
+  let minChangedIndent = Infinity;
+  for (let i = start; i <= end; i++) {
     const line = lines[i - 1];
-    if (isBlockHead(line)) {
-      first = i;
-      break;
+    if (line.trim().length > 0) {
+      minChangedIndent = Math.min(minChangedIndent, getIndent(line));
     }
-    if (i < start && line[0] === '}') return null;
   }
-  if (first === null) return null;
-  // Down from just below the head, so a column-0 `}` between the head and `end` (the change spans two
-  // blocks) is seen; the first one at or after `end` closes the block.
-  let last = null;
-  for (let j = first + 1; j <= lines.length; j++) {
-    const line = lines[j - 1];
-    if (line[0] === '}') {
-      last = j;
-      break;
+  if (minChangedIndent === Infinity) minChangedIndent = 0;
+
+  let currentSearchStart = start;
+  let maxAllowedIndent = minChangedIndent + 1;
+
+  while (currentSearchStart >= 1) {
+    let candidateStart = null;
+    let candidateIndent = null;
+
+    for (let i = currentSearchStart; i >= 1; i--) {
+      const line = lines[i - 1];
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const ind = getIndent(line);
+
+      if (ind < maxAllowedIndent && isFunctionOrMethodStart(line, ind)) {
+        candidateStart = i;
+        candidateIndent = ind;
+        break;
+      }
+
+      if (trimmed.startsWith('}') && ind < maxAllowedIndent) {
+        maxAllowedIndent = ind;
+      }
     }
-    if (isBlockHead(line)) return null;
+
+    if (candidateStart === null) break;
+
+    let candidateEnd = null;
+    for (let j = candidateStart + 1; j <= lines.length; j++) {
+      const line = lines[j - 1];
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const ind = getIndent(line);
+
+      if (ind === candidateIndent && trimmed.startsWith('}')) {
+        candidateEnd = j;
+        break;
+      }
+      if (ind < candidateIndent && !trimmed.startsWith('//') && !trimmed.startsWith('/*') && !trimmed.startsWith('*')) {
+        break;
+      }
+    }
+
+    if (candidateEnd !== null && candidateEnd >= end) {
+      const len = candidateEnd - candidateStart + 1;
+      if (len <= maxLines) {
+        return [candidateStart, candidateEnd];
+      }
+    }
+
+    maxAllowedIndent = candidateIndent;
+    currentSearchStart = candidateStart - 1;
   }
-  if (last === null || last < end || last - first + 1 > maxLines) return null;
-  return [first, last];
+
+  return null;
 }
 
 /**
@@ -147,6 +226,29 @@ export function summarizeMutationReport(report) {
   }
   const total = killed + survived + noCoverage;
   return { killed, survived, noCoverage, total, score: total ? killed / total : null, survivors };
+}
+
+/**
+ * Counts mutants whose start line falls within fix.changedRange.
+ */
+export function summarizeChangedLineMutants(report, fix) {
+  let killed = 0;
+  let survived = 0;
+  let noCoverage = 0;
+  const [startLine, endLine] = fix?.changedRange ?? [0, -1];
+
+  for (const [path, file] of Object.entries(report?.files ?? {})) {
+    for (const m of file?.mutants ?? []) {
+      const line = m.location?.start?.line;
+      if (typeof line === 'number' && line >= startLine && line <= endLine) {
+        if (KILLED.has(m.status)) killed++;
+        else if (m.status === 'NoCoverage') noCoverage++;
+        else if (m.status === 'Survived') survived++;
+      }
+    }
+  }
+  const total = killed + survived + noCoverage;
+  return { killed, survived, noCoverage, total };
 }
 
 const isDigit = (ch) => ch >= '0' && ch <= '9';
@@ -193,13 +295,15 @@ async function runTests({ fix, config, exec }) {
 async function runMutation({ fix, config, exec }) {
   const cwd = config.targetDir;
   let block = null;
+  let source = null;
   try {
-    const source = await readFile(join(cwd, fix.file), 'utf8');
+    source = await readFile(join(cwd, fix.file), 'utf8');
     block = enclosingBlock(source, fix.changedRange, { maxLines: config.maxMutateLines ?? DEFAULT_MAX_MUTATE_LINES });
   } catch {
     block = null; // unreadable file: fall back to the changed lines
   }
-  const scope = block ? 'function' : 'changed-lines';
+  const isCol0 = block && source ? source.split('\n')[block[0] - 1]?.search(/\S/) === 0 : false;
+  const scope = block ? (isCol0 ? 'function' : 'method') : 'changed-lines';
   const [start, end] = block ?? mutateRange(fix.changedRange);
   const mutate = `${fix.file}:${start}-${end}`;
   const reportPath = join(cwd, MUTATION_REPORT);
@@ -226,6 +330,7 @@ async function runMutation({ fix, config, exec }) {
     };
   }
   const s = summarizeMutationReport(report);
+  const cl = summarizeChangedLineMutants(report, fix);
   const evidence = {
     mutate,
     scope,
@@ -236,9 +341,30 @@ async function runMutation({ fix, config, exec }) {
     score: s.score,
     seconds: r.seconds,
     survivors: s.survivors,
+    changedLine: {
+      total: cl.total,
+      killed: cl.killed,
+      survived: cl.survived,
+      noCoverage: cl.noCoverage,
+    },
   };
   if (s.total === 0) {
     return { pass: false, reason: 'no mutants on the changed lines', evidence: { ...evidence, note: 'nothing to mutate' } };
+  }
+  if (cl.noCoverage > 0) {
+    const bugText = cl.noCoverage === 1 ? '1 fake bug' : `${cl.noCoverage} fake bugs`;
+    return {
+      pass: false,
+      reason: `the changed line is not run by any test (${bugText} on it had no test coverage)`,
+      evidence,
+    };
+  }
+  if (cl.survived > 0) {
+    return {
+      pass: false,
+      reason: 'a fake bug on the changed line itself survived',
+      evidence,
+    };
   }
   if (s.score < config.minMutationScore) {
     return {
