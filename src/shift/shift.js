@@ -7,6 +7,7 @@ import { assertRunId, istIso, openRunDir } from '../run/run-dir.js';
 import { runOneFix as realRunOneFix, STEP_IDS } from '../workflow/one-fix.js';
 import { writeShiftReport } from '../report/report.js';
 import { addRefusal, readJsonFile, refusedKeys, writeJsonFileAtomic } from './refuse-list.js';
+import { openCrewMemory } from '../crew/memory.js';
 import { failureSummary, runDrill as realRunDrill } from '../drill/drill.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true, drill: 'full' });
@@ -508,6 +509,20 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       ...proofFacts(result.state),
     };
     record(entry, c.issue);
+    try {
+      const crewMem = await openCrewMemory({ config: fixConfig });
+      const written = await crewMem.writeMemoriesFromFixState(result?.state ?? {}, { shiftId, fixId: runId, defaultTarget: activeTarget.name });
+      for (const m of written) {
+        log('shift.memory_written', `Crew memory written: ${m.content}`, {
+          id: m.id,
+          kind: m.metadata?.kind,
+          file: m.metadata?.file,
+          target: m.metadata?.target,
+        });
+      }
+    } catch {
+      // skip
+    }
     const spendDetails = (ledger.spendUsd ?? 0) > 0 ? { spendUsd: ledger.spendUsd } : {};
     log('shift.fix_done', `${runId}: ${c.outcome} ${c.issue.rule} ${c.issue.file}:${c.issue.line}${c.outcome === 'proven' ? '' : ` (${c.reason})`}`, {
       fix: runId, target: activeTarget.name, issueKey: c.issue.key, outcome: c.outcome, reason: c.reason, ...spendDetails,

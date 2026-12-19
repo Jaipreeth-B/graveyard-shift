@@ -237,6 +237,15 @@ export function renderReport(facts, opts = {}) {
         out.push(`- ${cell(t.name)}: Scout: coverage-aware: ${n} picks on tested lines, ${m} untested lines refused before calling Tirion (Tirion calls saved: ${m})`);
       }
     }
+    if (facts.memory) {
+      const mem = facts.memory;
+      const k = mem.kinds ?? {};
+      const a = k['weak-tests'] ?? 0;
+      const b = k['untested-line'] ?? 0;
+      const c = k['tirion-struggled'] ?? 0;
+      const d = k['proven'] ?? 0;
+      out.push(`- Crew memory: recalled ${mem.recalled ?? 0} memories for ${mem.picks ?? 0} picks; wrote ${mem.written ?? 0} new memories (weak-tests ${a}, untested-line ${b}, tirion-struggled ${c}, proven ${d})`);
+    }
     out.push('');
   }
 
@@ -435,6 +444,15 @@ export function renderTargetReport(facts, targetName, opts = {}) {
     const n = s?.testedPicks ?? 0;
     const m = s?.untestedRefused ?? 0;
     out.push(`- ${cell(targetRow.name)}: Scout: coverage-aware: ${n} picks on tested lines, ${m} untested lines refused before calling Tirion (Tirion calls saved: ${m})`);
+  }
+  if (facts.memory) {
+    const mem = facts.memory;
+    const k = mem.kinds ?? {};
+    const a = k['weak-tests'] ?? 0;
+    const b = k['untested-line'] ?? 0;
+    const c = k['tirion-struggled'] ?? 0;
+    const d = k['proven'] ?? 0;
+    out.push(`- Crew memory: recalled ${mem.recalled ?? 0} memories for ${mem.picks ?? 0} picks; wrote ${mem.written ?? 0} new memories (weak-tests ${a}, untested-line ${b}, tirion-struggled ${c}, proven ${d})`);
   }
   out.push('');
 

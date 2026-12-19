@@ -192,6 +192,60 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     notChecked: twNotChecked,
   };
 
+  let memoryRecalled = 0;
+  let memoryPicks = 0;
+  for (const e of events) {
+    if (e.event === 'scout.memory' || e.recalled !== undefined) {
+      memoryRecalled += e.recalled ?? 0;
+      memoryPicks += e.picks ?? 0;
+    }
+  }
+
+  const memoryKinds = { 'weak-tests': 0, 'untested-line': 0, 'tirion-struggled': 0, 'proven': 0 };
+  for (const s of states) {
+    const issue = s.steps?.scout_pick?.issue;
+    const proverLand = s.steps?.prover_land;
+    const proverProve = s.steps?.prover_prove;
+    const surgeonFix = s.steps?.surgeon_fix;
+    if (issue?.file) {
+      const isUntestedRefusal =
+        s.steps?.scout_pick?.untested === true ||
+        proverLand?.failedAt === 'scout' ||
+        (surgeonFix?.skipped === true && String(surgeonFix?.reason ?? '').toLowerCase().includes('untested line'));
+      if (isUntestedRefusal) memoryKinds['untested-line']++;
+
+      const isTirionStruggled =
+        (surgeonFix?.ok === false && !surgeonFix?.skipped) ||
+        (surgeonFix?.tirion && (surgeonFix.tirion.status === 'failed' || surgeonFix.tirion.status === 'error')) ||
+        (surgeonFix?.reason && (
+          surgeonFix.reason.includes('step_limit') ||
+          surgeonFix.reason.includes('recovery_exhausted') ||
+          surgeonFix.reason.includes('changed nothing') ||
+          surgeonFix.reason.includes('touched other files') ||
+          surgeonFix.reason.includes('changed') ||
+          surgeonFix.reason.includes('error') ||
+          surgeonFix.reason.includes('gave up')
+        ));
+      if (isTirionStruggled) memoryKinds['tirion-struggled']++;
+
+      const isWeakTests =
+        proverLand?.failedAt === 'mutation' ||
+        (proverProve?.proven === false && proverProve?.failedAt === 'mutation');
+      if (isWeakTests) memoryKinds['weak-tests']++;
+
+      const isProven = proverLand?.outcome === 'proven' || proverLand?.landed === true;
+      if (isProven) memoryKinds['proven']++;
+    }
+  }
+  const memoryWritten = Object.values(memoryKinds).reduce((a, b) => a + b, 0);
+
+  const memory = {
+    recalled: memoryRecalled,
+    picks: memoryPicks,
+    written: memoryWritten,
+    kinds: memoryKinds,
+  };
+
   return {
     tried: tried.length,
     proven: proven.length,
@@ -205,6 +259,7 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     drillPassed: drill ? drill.passed === true : null,
     targetsScout,
     teamworkPerFix,
+    memory,
     receipts: proven.map((s) => {
       const evidence = s.steps.prover_prove?.evidence ?? {};
       return {
@@ -312,7 +367,9 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
   let checked = 0;
   const compare = (fact, report, truth) => {
     checked += 1;
-    if (report !== truth) mismatches.push({ fact, report: report ?? null, saved: truth ?? null });
+    const rVal = report ?? null;
+    const tVal = truth ?? null;
+    if (rVal !== tVal) mismatches.push({ fact, report: rVal, saved: tVal });
   };
 
   // (a) the facts block
@@ -351,6 +408,15 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
       compare('facts block: teamworkPerFix ready', block.teamworkPerFix.ready, saved.teamworkPerFix.ready);
       compare('facts block: teamworkPerFix total', block.teamworkPerFix.total, saved.teamworkPerFix.total);
       compare('facts block: teamworkPerFix blocked', block.teamworkPerFix.blocked, saved.teamworkPerFix.blocked);
+    }
+    if (block.memory && saved.memory) {
+      compare('facts block: memory recalled', block.memory.recalled, saved.memory.recalled);
+      compare('facts block: memory picks', block.memory.picks, saved.memory.picks);
+      compare('facts block: memory written', block.memory.written, saved.memory.written);
+      compare('facts block: memory weak-tests', block.memory.kinds?.['weak-tests'], saved.memory.kinds['weak-tests']);
+      compare('facts block: memory untested-line', block.memory.kinds?.['untested-line'], saved.memory.kinds['untested-line']);
+      compare('facts block: memory tirion-struggled', block.memory.kinds?.['tirion-struggled'], saved.memory.kinds['tirion-struggled']);
+      compare('facts block: memory proven', block.memory.kinds?.['proven'], saved.memory.kinds['proven']);
     }
   } else {
     compare('facts block', 'missing', 'present');
@@ -392,6 +458,12 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
       compare('printed report: teamworkPerFix total', Number(tPerFixMatch[2]), saved.teamworkPerFix.total);
       compare('printed report: teamworkPerFix blocked', Number(tPerFixMatch[3]), saved.teamworkPerFix.blocked);
     }
+  }
+
+  if (saved.memory) {
+    const k = saved.memory.kinds ?? {};
+    const expectedLine = `- Crew memory: recalled ${saved.memory.recalled} memories for ${saved.memory.picks} picks; wrote ${saved.memory.written} new memories (weak-tests ${k['weak-tests'] ?? 0}, untested-line ${k['untested-line'] ?? 0}, tirion-struggled ${k['tirion-struggled'] ?? 0}, proven ${k['proven'] ?? 0})`;
+    compare('printed report: crew memory line', reportMarkdown.includes(expectedLine), true);
   }
 
   if (git) {

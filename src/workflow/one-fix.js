@@ -18,6 +18,7 @@ import {
 import { scout as realScout } from '../crew/scout.js';
 import { surgeon as realSurgeon } from '../crew/surgeon.js';
 import { land as realLand, prove as realProve } from '../crew/prover.js';
+import { openCrewMemory } from '../crew/memory.js';
 import { interactionToTraceEvent, openRunDir } from '../run/run-dir.js';
 
 export const WORKFLOW_ID = 'graveyard-shift-one-fix';
@@ -141,6 +142,12 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     };
     if (result.source === 'api') result.fallbackReason = picked.fallbackReason ?? 'unknown (no reason given)';
     rd.saveStep('scout_pick', result);
+    if (result.recalledMemories !== undefined) {
+      rd.log('scout', 'scout.memory', `Recalled ${result.recalledMemories} memories for ${result.memoryPicks} picks`, {
+        recalled: result.recalledMemories,
+        picks: result.memoryPicks,
+      });
+    }
     if (result.coverage === 'unavailable') {
       rd.log('scout', 'scout.coverage_unavailable', `Scout coverage unavailable for ${result.target}: ${result.coverageReason}`, {
         target: result.target,
@@ -479,6 +486,20 @@ export async function runOneFix({ config, deps = {}, runId }) {
     const reason = describeWorkflowFailure(out) ?? out.statusReason ?? out.status;
     rd.log('crew', 'run.failed', `Run ${runId} stopped (${reason}); run again to resume`, { workflowStatus: out.status });
     return { status: 'failed', resumed: Boolean(saved), runId, state, workflowStatus: out.status, error: reason };
+  }
+  try {
+    const crewMem = await openCrewMemory({ config });
+    const written = await crewMem.writeMemoriesFromFixState(state, { fixId: runId });
+    for (const m of written) {
+      rd.log('crew', 'memory.written', `Crew memory written: ${m.content}`, {
+        id: m.id,
+        kind: m.metadata?.kind,
+        file: m.metadata?.file,
+        target: m.metadata?.target,
+      });
+    }
+  } catch {
+    // skip memory write failure
   }
   const outcome = state.steps.prover_land?.outcome ?? 'nothing to land';
   rd.writeDone({ workflowRunId: out.id, workflowStatus: out.status, outcome });

@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+Upgrade: crew memory (Future AGI omega-memory) - the crew remembers weak-test files, Tirion's struggles and proven fixes across nights; Scout ranks with it and Surgeon passes notes to Tirion.
+
 Upgrade: coverage-aware Scout. SonarQube's line coverage (via Sonar MCP) decides what Scout picks: tested lines first; untested lines are refused before any Tirion call.
 
 Upgrade: the Chronicler (Tirion as an Omega worker) writes the morning story from saved facts; a number guard rejects any number not in saved state. Teamwork check also reported per fix.

@@ -1,5 +1,6 @@
 import { McpHttpClient } from '@future-agi/omega-core';
 import { isPathAllowed } from '../config.js';
+import { openCrewMemory } from './memory.js';
 
 /** The read-only Sonar MCP tools Scout may call. */
 export const SONAR_MCP_READ_ONLY_TOOLS = Object.freeze([
@@ -86,7 +87,7 @@ async function issuesFromMcp(mcpReader, config) {
  * When it falls back, `fallbackReason` holds the MCP error (token redacted, at most 300 chars).
  * @returns {Promise<{issue: object|null, source: 'mcp'|'api', candidates: number, fallbackReason?: string}>}
  */
-export async function scout({ config, mcpReader, sonarClient, exclude = [], token }) {
+export async function scout({ config, mcpReader, sonarClient, exclude = [], token, crewMemory }) {
   let raw;
   let source = 'mcp';
   let fallbackReason;
@@ -115,9 +116,58 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
   }
   candidates.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0)));
   const totalChecked = raw.filter((i) => i.status === undefined || i.status === 'OPEN').length;
+
+  let memStore = crewMemory;
+  if (!memStore && config) {
+    try {
+      memStore = await openCrewMemory({ config });
+    } catch {
+      memStore = null;
+    }
+  }
+
+  const memoryCache = new Map();
+  let totalRecalled = 0;
+  let picksCount = 0;
+
+  if (memStore) {
+    const candidateFiles = [...new Set(candidates.map((c) => c.file))];
+    for (const f of candidateFiles) {
+      let recs = [];
+      try {
+        recs = await memStore.recallForFile(f);
+      } catch {
+        recs = [];
+      }
+      memoryCache.set(f, recs);
+      totalRecalled += recs.length;
+      picksCount++;
+    }
+  }
+
+  for (const c of candidates) {
+    const mems = memoryCache.get(c.file) ?? [];
+    const provenCount = mems.filter((m) => m.metadata?.kind === 'proven' || m.tags?.includes('proven')).length;
+    const weakCount = mems.filter((m) => m.metadata?.kind === 'weak-tests' || m.tags?.includes('weak-tests')).length;
+    c.hasProvenMemory = provenCount > 0;
+    c.has2PlusWeakTests = weakCount >= 2;
+  }
+
   if (candidates.length === 0) return { issue: null, source, candidates: 0, skippedPaths, totalChecked, ...extra };
 
   if (source === 'api' || !mcpReader) {
+    candidates.sort((a, b) => {
+      if (a.hasProvenMemory !== b.hasProvenMemory) {
+        return a.hasProvenMemory ? -1 : 1;
+      }
+      if (a.has2PlusWeakTests !== b.has2PlusWeakTests) {
+        return a.has2PlusWeakTests ? 1 : -1;
+      }
+      if (a.file !== b.file) {
+        return a.file < b.file ? -1 : 1;
+      }
+      return (a.line ?? 0) - (b.line ?? 0);
+    });
     const { key, rule, file, line, message, hash } = candidates[0];
     const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
     return {
@@ -128,6 +178,8 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       totalChecked,
       coverage: 'unavailable',
       coverageReason: fallbackReason || 'no MCP reader',
+      recalledMemories: totalRecalled,
+      memoryPicks: picksCount,
       ...extra,
     };
   }
@@ -177,6 +229,18 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
 
   if (!anySummaryFound || maxCoverableLines === 0 || coverageCache.size === 0) {
     const reason = coverageErrorReason || (!anySummaryFound ? 'no coverage summary in SonarQube' : 'coverableLines is 0 for all candidate files');
+    candidates.sort((a, b) => {
+      if (a.hasProvenMemory !== b.hasProvenMemory) {
+        return a.hasProvenMemory ? -1 : 1;
+      }
+      if (a.has2PlusWeakTests !== b.has2PlusWeakTests) {
+        return a.has2PlusWeakTests ? 1 : -1;
+      }
+      if (a.file !== b.file) {
+        return a.file < b.file ? -1 : 1;
+      }
+      return (a.line ?? 0) - (b.line ?? 0);
+    });
     const { key, rule, file, line, message, hash } = candidates[0];
     const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
     return {
@@ -187,6 +251,8 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       totalChecked,
       coverage: 'unavailable',
       coverageReason: reason,
+      recalledMemories: totalRecalled,
+      memoryPicks: picksCount,
       ...extra,
     };
   }
@@ -212,6 +278,12 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
     if (a.lineCoveragePercent !== b.lineCoveragePercent) {
       return b.lineCoveragePercent - a.lineCoveragePercent;
     }
+    if (a.hasProvenMemory !== b.hasProvenMemory) {
+      return a.hasProvenMemory ? -1 : 1;
+    }
+    if (a.has2PlusWeakTests !== b.has2PlusWeakTests) {
+      return a.has2PlusWeakTests ? 1 : -1;
+    }
     if (a.file !== b.file) {
       return a.file < b.file ? -1 : 1;
     }
@@ -231,6 +303,8 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       fileCoveragePercent: best.lineCoveragePercent,
       uncoveredLines: best.uncoveredLines,
     },
+    recalledMemories: totalRecalled,
+    memoryPicks: picksCount,
     ...(best.isUntested ? { untested: true } : {}),
     ...extra,
   };

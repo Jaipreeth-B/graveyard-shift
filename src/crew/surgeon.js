@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { CommandSubagentRunner, createShellSubagentProfile, LocalSandbox } from '@future-agi/omega-core';
 import { isPathAllowed } from '../config.js';
+import { openCrewMemory } from './memory.js';
 
 /**
  * Returns true if text (or JSON object text) indicates a provider usage/rate limit.
@@ -14,26 +15,64 @@ export function isProviderLimit(text) {
 }
 
 /**
+ * Builds note lines for Surgeon from recalled memories.
+ */
+export function buildMemoryNotes(recalledMemories, file) {
+  if (!Array.isArray(recalledMemories) || recalledMemories.length === 0) return [];
+  const notes = [];
+  for (const m of recalledMemories) {
+    const kind = m.metadata?.kind ?? m.tags?.[2];
+    if (kind === 'tirion-struggled') {
+      const reason = m.metadata?.reason ?? 'step_limit';
+      notes.push(`Last night Tirion hit ${reason} in this file: change only the flagged expression, do not explore the rest of the file.`);
+    } else if (kind === 'proven') {
+      const rule = m.metadata?.rule ?? 'the rule';
+      const lines = m.metadata?.linesChanged ?? 0;
+      notes.push(`Proven fix on this file for ${rule}: changed ${lines} lines.`);
+    }
+  }
+  return notes.slice(0, 5);
+}
+
+/**
  * The instruction Tirion receives on stdin for one SonarQube issue.
  * @param {{rule: string, file: string, line: number, message: string, key?: string}} issue
+ * @param {string[]|string} [notes] Optional notes from past nights (max 5 lines)
  */
-export function buildTirionPrompt(issue) {
-  return [
+export function buildTirionPrompt(issue, notes = []) {
+  const noteLines = Array.isArray(notes)
+    ? notes.slice(0, 5)
+    : typeof notes === 'string' && notes
+    ? [notes]
+    : [];
+
+  const parts = [
     'Fix exactly this one SonarQube issue and nothing else.',
     '',
     `Rule: ${issue.rule}`,
     `File: ${issue.file}`,
     `Line: ${issue.line}`,
     `Message: ${issue.message}`,
-    '',
-    'Rules:',
-    `- Change only the file ${issue.file}, and only the lines needed to resolve this issue.`,
-    '- Keep behaviour identical: no refactoring, renaming, reformatting or unrelated fixes.',
-    '- Do not edit tests, configuration, package manifests, lockfiles or dependencies.',
-    '- Do not install anything.',
-    '- Do not commit, and do not run git commands that change history or branches (commit, reset, rebase, checkout, stash, push).',
-    '- Leave the change uncommitted in the working tree; it will be reviewed and committed for you.',
-  ].join('\n');
+  ];
+
+  if (noteLines.length > 0) {
+    parts.push('');
+    parts.push('Notes from past nights:');
+    for (const note of noteLines) {
+      parts.push(`- ${note}`);
+    }
+  }
+
+  parts.push('');
+  parts.push('Rules:');
+  parts.push(`- Change only the file ${issue.file}, and only the lines needed to resolve this issue.`);
+  parts.push('- Keep behaviour identical: no refactoring, renaming, reformatting or unrelated fixes.');
+  parts.push('- Do not edit tests, configuration, package manifests, lockfiles or dependencies.');
+  parts.push('- Do not install anything.');
+  parts.push('- Do not commit, and do not run git commands that change history or branches (commit, reset, rebase, checkout, stash, push).');
+  parts.push('- Leave the change uncommitted in the working tree; it will be reviewed and committed for you.');
+
+  return parts.join('\n');
 }
 
 /**
@@ -193,7 +232,7 @@ function ensureGitIdentity(run) {
  * Resume-safe: a fix a killed run already committed is returned (reused: true) without calling Tirion, and any
  * other leftovers of a killed run (merge in progress, dirty tree, stale fix branch) are reset first.
  */
-export async function surgeon({ issue, config, git, runner, trace, sandbox, provider, model }) {
+export async function surgeon({ issue, config, git, runner, trace, sandbox, provider, model, crewMemory, memoryNotes }) {
   const run = git ?? defaultGit(config);
   const agentRunner = runner ?? new CommandSubagentRunner();
   const box = sandbox ?? new LocalSandbox({ mode: 'local', root: config.targetDir, inheritEnv: false });
@@ -221,6 +260,26 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   let currentModel = currentProvider === 'fallback' ? config.tirionFallbackModel : (config.tirionModel);
   if (model) currentModel = model;
 
+  let notes = memoryNotes ?? [];
+  if ((!notes || notes.length === 0) && (crewMemory || config)) {
+    let memStore = crewMemory;
+    if (!memStore && config) {
+      try {
+        memStore = await openCrewMemory({ config });
+      } catch {
+        memStore = null;
+      }
+    }
+    if (memStore) {
+      try {
+        const recalled = await memStore.recallForFile(issue.file);
+        notes = buildMemoryNotes(recalled, issue.file);
+      } catch {
+        notes = [];
+      }
+    }
+  }
+
   let result;
   let out;
   let tirionRunError = null;
@@ -228,7 +287,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   const executeRun = async (prof, mod) => {
     try {
       const res = await agentRunner.run({
-        task: buildTirionPrompt(issue),
+        task: buildTirionPrompt(issue, notes),
         profile: tirionProfile(config, config.targetDir, { profile: prof, model: mod }),
         sandbox: box,
         trace,

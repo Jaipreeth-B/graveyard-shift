@@ -1,0 +1,204 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { FileMemoryStore, createMemoryRecord } from '@future-agi/omega-memory';
+
+export const CREW_MEMORY_OWNER = 'graveyard-shift';
+export const CREW_MEMORY_SCOPE = 'user';
+export const KINDS = Object.freeze(['weak-tests', 'untested-line', 'tirion-struggled', 'proven']);
+
+/**
+ * Opens or creates the crew memory store at <runsDir>/crew-memory/records.json.
+ */
+export async function openCrewMemory({ config }) {
+  const runsDir = config?.runsDir ?? 'runs';
+  const memoryDir = join(runsDir, 'crew-memory');
+  if (!existsSync(memoryDir)) {
+    await mkdir(memoryDir, { recursive: true });
+  }
+  const filePath = join(memoryDir, 'records.json');
+  const store = new FileMemoryStore(filePath, { encryption: false });
+  await store.load?.();
+
+  function getAllRecords() {
+    return Array.from(store.records.values());
+  }
+
+  function hasRecord(shiftId, fix, kind) {
+    const records = getAllRecords();
+    return records.some(
+      (r) =>
+        r.metadata?.shiftId === shiftId &&
+        r.metadata?.fix === fix &&
+        (r.metadata?.kind === kind || (Array.isArray(r.tags) && r.tags.includes(kind)))
+    );
+  }
+
+  async function recallForFile(file) {
+    if (!file) return [];
+    const records = getAllRecords();
+    return records.filter((r) => {
+      if (Array.isArray(r.tags) && (r.tags[1] === file || r.tags.includes(file))) {
+        return true;
+      }
+      if (r.metadata?.file === file) {
+        return true;
+      }
+      return false;
+    });
+  }
+
+  async function writeRecord({ target, file, kind, content, shiftId, fix, sourceEvent, extraMetadata = {} }) {
+    if (!KINDS.includes(kind)) {
+      throw new Error(`Invalid memory kind: ${kind}`);
+    }
+    if (hasRecord(shiftId, fix, kind)) {
+      return null;
+    }
+    const rec = createMemoryRecord({
+      content,
+      scope: CREW_MEMORY_SCOPE,
+      ownerId: CREW_MEMORY_OWNER,
+      tags: [target, file, kind],
+      importance: 1,
+      metadata: {
+        shiftId,
+        fix,
+        kind,
+        sourceEvent,
+        file,
+        target,
+        ...extraMetadata,
+      },
+    });
+    await store.put(rec);
+    return rec;
+  }
+
+  async function writeMemoriesFromFixState(state, { shiftId, fixId, defaultTarget = 'validator.js' } = {}) {
+    if (!state || typeof state !== 'object') return [];
+    const sId = shiftId ?? state.shiftId ?? 'unknown-shift';
+    const fId = fixId ?? state.runId ?? state._folderName ?? 'unknown-fix';
+
+    const steps = state.steps ?? {};
+    const scoutPick = steps.scout_pick ?? {};
+    const surgeonFix = steps.surgeon_fix ?? {};
+    const proverProve = steps.prover_prove ?? {};
+    const proverLand = steps.prover_land ?? {};
+
+    const target = state.target ?? scoutPick.target ?? defaultTarget;
+    const issue = scoutPick.issue ?? {};
+    const file = issue.file ?? surgeonFix.file ?? null;
+
+    if (!file) return [];
+
+    const written = [];
+
+    // 1. Untested line refusal
+    const isUntestedRefusal =
+      scoutPick.untested === true ||
+      proverLand.failedAt === 'scout' ||
+      (surgeonFix.skipped === true && String(surgeonFix.reason ?? '').toLowerCase().includes('untested line'));
+
+    if (isUntestedRefusal) {
+      const lineStr = issue.line ? ` line ${issue.line}` : '';
+      const rec = await writeRecord({
+        target,
+        file,
+        kind: 'untested-line',
+        content: `Scout refused uncovered${lineStr} in ${file}`,
+        shiftId: sId,
+        fix: fId,
+        sourceEvent: 'scout_pick',
+        extraMetadata: { line: issue.line, rule: issue.rule },
+      });
+      if (rec) written.push(rec);
+    }
+
+    // 2. Tirion struggled
+    const isTirionStruggled =
+      (surgeonFix.ok === false && !surgeonFix.skipped) ||
+      (surgeonFix.tirion && (surgeonFix.tirion.status === 'failed' || surgeonFix.tirion.status === 'error')) ||
+      (surgeonFix.reason && (
+        surgeonFix.reason.includes('step_limit') ||
+        surgeonFix.reason.includes('recovery_exhausted') ||
+        surgeonFix.reason.includes('changed nothing') ||
+        surgeonFix.reason.includes('touched other files') ||
+        surgeonFix.reason.includes('changed') ||
+        surgeonFix.reason.includes('error') ||
+        surgeonFix.reason.includes('gave up')
+      ));
+
+    if (isTirionStruggled) {
+      const reason = surgeonFix.reason ?? surgeonFix.tirion?.status ?? 'failed';
+      const rec = await writeRecord({
+        target,
+        file,
+        kind: 'tirion-struggled',
+        content: `Tirion struggled on ${file}: ${reason}`,
+        shiftId: sId,
+        fix: fId,
+        sourceEvent: 'surgeon_fix',
+        extraMetadata: { reason, rule: issue.rule },
+      });
+      if (rec) written.push(rec);
+    }
+
+    // 3. Weak tests (mutation refusal)
+    const isWeakTests =
+      proverLand.failedAt === 'mutation' ||
+      (proverProve.proven === false && proverProve.failedAt === 'mutation');
+
+    if (isWeakTests) {
+      const mut = proverProve.evidence?.mutation ?? {};
+      const killed = mut.killed ?? '?';
+      const total = mut.total ?? '?';
+      const score = typeof mut.score === 'number' ? `${Math.round(mut.score * 100)}%` : '?';
+      const reason = proverProve.reason ?? proverLand.reason ?? `mutation score ${score}`;
+      const rec = await writeRecord({
+        target,
+        file,
+        kind: 'weak-tests',
+        content: `Mutation testing refused ${file} (killed ${killed}/${total}, score ${score}): ${reason}`,
+        shiftId: sId,
+        fix: fId,
+        sourceEvent: 'prover_prove',
+        extraMetadata: { killed: mut.killed, total: mut.total, score: mut.score, reason },
+      });
+      if (rec) written.push(rec);
+    }
+
+    // 4. Proven fix
+    const isProven =
+      proverLand.outcome === 'proven' ||
+      proverLand.landed === true;
+
+    if (isProven) {
+      const linesChanged = surgeonFix.linesChanged ?? 0;
+      const rule = issue.rule ?? 'unknown-rule';
+      const rec = await writeRecord({
+        target,
+        file,
+        kind: 'proven',
+        content: `Proven fix on ${file} for ${rule}: changed ${linesChanged} lines`,
+        shiftId: sId,
+        fix: fId,
+        sourceEvent: 'prover_land',
+        extraMetadata: { rule, linesChanged, commit: surgeonFix.commit ?? proverLand.stagingCommit },
+      });
+      if (rec) written.push(rec);
+    }
+
+    return written;
+  }
+
+  return {
+    store,
+    filePath,
+    getAllRecords,
+    hasRecord,
+    recallForFile,
+    writeRecord,
+    writeMemoriesFromFixState,
+  };
+}
