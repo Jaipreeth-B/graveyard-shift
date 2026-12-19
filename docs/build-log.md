@@ -6,6 +6,8 @@ Upgrade: coverage-aware Scout. SonarQube's line coverage (via Sonar MCP) decides
 
 Upgrade: the Chronicler (Tirion as an Omega worker) writes the morning story from saved facts; a number guard rejects any number not in saved state. Teamwork check also reported per fix.
 
+Per-fix teamwork check now runs Omega's review in-process for every fix (no time cap, no unchecked fixes hidden).
+
 ## 2026-12-17
 
 Tirion created the project skeleton: README, licence, package.json, .gitignore, SonarQube Cloud configuration, a placeholder `version()` module and its test.

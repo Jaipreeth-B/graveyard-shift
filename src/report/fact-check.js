@@ -2,6 +2,7 @@
 // It deliberately does NOT use collectFacts (src/report/facts.js): two separate code paths must agree.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { reviewCommunicationTrace } from '@future-agi/omega-core';
 import { loadConfig } from '../config.js';
 import { DRILL_HEADING, FACTS_BLOCK_END, FACTS_BLOCK_START, RECEIPTS_HEADING, SUMMARY_HEADING } from './render.js';
 
@@ -149,10 +150,46 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     return { name: t.name, scout };
   });
 
+  const folders = existsSync(shiftDir)
+    ? readdirSync(shiftDir).filter((name) => FIX_DIR.test(name)).sort()
+    : [];
+  let twReady = 0;
+  let twBlocked = 0;
+  let twNotChecked = 0;
+  for (const name of folders) {
+    const tracePath = join(shiftDir, name, 'trace.json');
+    if (!existsSync(tracePath)) {
+      twNotChecked += 1;
+      continue;
+    }
+    let traceEvents;
+    try {
+      traceEvents = JSON.parse(readFileSync(tracePath, 'utf8'));
+    } catch {
+      twNotChecked += 1;
+      continue;
+    }
+    if (!Array.isArray(traceEvents) || traceEvents.length === 0) {
+      twNotChecked += 1;
+      continue;
+    }
+    try {
+      const review = reviewCommunicationTrace(traceEvents);
+      if (review.ready === true || review.status === 'ready') {
+        twReady += 1;
+      } else {
+        twBlocked += 1;
+      }
+    } catch {
+      twNotChecked += 1;
+    }
+  }
+
   const teamworkPerFix = {
-    ready: states.filter((s) => !crewErrorFixes.includes(s)).length,
-    total: states.length,
-    blocked: crewErrorFixes.length,
+    ready: twReady,
+    total: folders.length,
+    blocked: twBlocked,
+    notChecked: twNotChecked,
   };
 
   return {
@@ -349,7 +386,7 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
   }
 
   if (saved.teamworkPerFix && reportMarkdown.includes('Teamwork check per fix:')) {
-    const tPerFixMatch = /Teamwork check per fix: ready on (\d+) of (\d+) fixes; blocked on (\d+)/.exec(reportMarkdown);
+    const tPerFixMatch = /Teamwork check per fix: ready on (\d+) of (\d+) fixes; blocked on (\d+)(?: \(.*?\))?(?:; not checked (\d+))?/.exec(reportMarkdown);
     if (tPerFixMatch) {
       compare('printed report: teamworkPerFix ready', Number(tPerFixMatch[1]), saved.teamworkPerFix.ready);
       compare('printed report: teamworkPerFix total', Number(tPerFixMatch[2]), saved.teamworkPerFix.total);

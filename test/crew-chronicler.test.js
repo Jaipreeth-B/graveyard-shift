@@ -25,11 +25,34 @@ const sampleFacts = {
   fixes: [],
 };
 
-test('verifyStory accepts a faithful story with numbers from facts', () => {
-  const faithfulStory = 'Good morning! The shift tried 5 fixes: 3 proven and 2 refused. 1 planned kill was executed. Fire drill passed cleanly. Spent 6h35 (395 min).';
-  const result = verifyStory(faithfulStory, sampleFacts);
+test('buildTemplateStory names fire drill and planned kill separately', () => {
+  const story = buildTemplateStory(sampleFacts);
+  assert.ok(story.includes('fire drill'));
+  assert.ok(story.includes('planned kill'));
+  assert.equal(story.includes('fire drill included'), false);
+});
+
+test('verifyStory and chronicle strip leading Markdown headings', async () => {
+  const storyWithHeading = '# The night in a minute\n\nGood morning! The shift tried 5 fixes: 3 proven and 2 refused. 1 planned kill was executed. Fire drill passed cleanly. Spent 6h35 (395 min).';
+  const result = verifyStory(storyWithHeading, sampleFacts);
   assert.equal(result.valid, true);
-  assert.deepEqual(result.offending, []);
+
+  const mockRunner = {
+    async run() {
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({
+          outcome: { status: 'succeeded' },
+          final_text: storyWithHeading,
+        }),
+      };
+    },
+  };
+
+  const cronRes = await chronicle({ facts: sampleFacts, config: {}, runner: mockRunner });
+  assert.equal(cronRes.rejected, false);
+  assert.ok(!cronRes.story.startsWith('#'));
+  assert.ok(cronRes.story.startsWith('Good morning!'));
 });
 
 test('verifyStory rejects a story with an invented number and falls back to template', async () => {
@@ -84,19 +107,63 @@ test('runTeamworkPerFix aggregates ready vs blocked fixes across fix folders', a
     mkdirSync(join(shiftDir, 'fix-01'), { recursive: true });
     mkdirSync(join(shiftDir, 'fix-02'), { recursive: true });
 
-    writeFileSync(join(shiftDir, 'fix-01', 'state.json'), JSON.stringify({
-      runId: 'fix-01',
-      steps: { prover_land: { outcome: 'proven' } },
-    }));
-    writeFileSync(join(shiftDir, 'fix-02', 'state.json'), JSON.stringify({
-      runId: 'fix-02',
-      steps: { prover_land: { outcome: 'crew_error' }, surgeon_fix: { infra: true } },
-    }));
+    const now = new Date().toISOString();
+    const readyTrace = [
+      {
+        id: 'e1',
+        timestamp: now,
+        kind: 'agent.context_lease.created',
+        data: {
+          contextLease: {
+            id: 'l1',
+            issuer: { id: 'scout', kind: 'agent' },
+            holder: { id: 'surgeon', kind: 'agent' },
+            refs: [{ kind: 'file', id: 'a.js' }],
+            permissions: ['read'],
+            createdAt: now,
+          },
+        },
+      },
+      {
+        id: 'e2',
+        timestamp: now,
+        kind: 'agent.task.delegated',
+        data: {
+          task: {
+            id: 't1',
+            from: { id: 'scout', kind: 'agent' },
+            to: { id: 'surgeon', kind: 'agent' },
+            goal: 'fix',
+          },
+        },
+      },
+    ];
 
-    const result = await runTeamworkPerFix({ shiftDir, omegaBin: '/nonexistent/omega' });
+    const blockedTrace = [
+      {
+        id: 'e3',
+        timestamp: now,
+        kind: 'agent.message.sent',
+        data: {
+          message: {
+            id: 'm1',
+            from: { id: 'scout', kind: 'agent' },
+            to: { id: 'surgeon', kind: 'agent' },
+            contentSummary: 'fail',
+          },
+        },
+        outcome: 'failed',
+      },
+    ];
+
+    writeFileSync(join(shiftDir, 'fix-01', 'trace.json'), JSON.stringify(readyTrace));
+    writeFileSync(join(shiftDir, 'fix-02', 'trace.json'), JSON.stringify(blockedTrace));
+
+    const result = await runTeamworkPerFix({ shiftDir });
     assert.equal(result.total, 2);
     assert.equal(result.ready, 1);
     assert.equal(result.blocked, 1);
+    assert.equal(result.notChecked, 0);
     assert.deepEqual(result.blockedFixes, ['fix-02']);
     assert.match(result.line, /ready on 1 of 2 fixes; blocked on 1 \(real Tirion failures handled as crew errors: fix-02\)/);
   } finally {

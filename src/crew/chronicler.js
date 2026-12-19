@@ -56,6 +56,9 @@ export function buildChroniclerPrompt() {
     '- Mention the fire drill.',
     '- Mention the proven and refused counts.',
     '- Mention the planned kill if any.',
+    '- Note: The fire drill (traps + bad fixes at clock-in) and the planned kill (a SIGKILL mid-shift) are different events; do not conflate them.',
+    '  Example for fire drill: "The fire drill passed cleanly before real fixes began."',
+    '  Example for planned kill: "1 planned kill was executed to verify crash recovery."',
     '- Mention what needs the human developer.',
     '- Output plain Markdown only.',
     '- Do not create, modify, or delete any files.',
@@ -152,7 +155,10 @@ export function verifyStory(story, facts) {
   if (!story || typeof story !== 'string' || !story.trim()) {
     return { valid: false, offending: [], reason: 'empty story' };
   }
-  const cleanStory = story.trim();
+  let cleanStory = story.trim();
+  while (/^#+\s+/.test(cleanStory)) {
+    cleanStory = cleanStory.replace(/^#+\s+[^\n]*\n*/, '').trim();
+  }
   if (cleanStory.length > 1200) {
     return { valid: false, offending: [], reason: `story too long (${cleanStory.length} chars > 1200)` };
   }
@@ -341,11 +347,15 @@ export async function chronicle({ facts, config, runner, trace, provider, model 
     };
 
     const rawText = out?.final_text ?? out?.result?.final_text ?? out?.outcome?.final_text ?? out?.result ?? (typeof result?.stdout === 'string' && !result.stdout.trim().startsWith('{') ? result.stdout : '');
+    let cleanText = typeof rawText === 'string' ? rawText.trim() : '';
+    while (/^#+\s+/.test(cleanText)) {
+      cleanText = cleanText.replace(/^#+\s+[^\n]*\n*/, '').trim();
+    }
 
-    const verification = verifyStory(rawText, facts);
+    const verification = verifyStory(cleanText, facts);
     if (verification.valid) {
       return {
-        story: rawText.trim(),
+        story: cleanText,
         rejected: false,
         offending: [],
         tirion,
