@@ -179,6 +179,15 @@ export function defaultGit(config) {
   return (args) => execFileSync(config.gitBin, args, { cwd: config.targetDir, encoding: 'utf8' });
 }
 
+function ensureGitIdentity(run) {
+  try {
+    run(['var', 'GIT_AUTHOR_IDENT']);
+  } catch {
+    run(['config', 'user.name', 'Graveyard Shift']);
+    run(['config', 'user.email', 'night-shift@graveyard-shift.invalid']);
+  }
+}
+
 /**
  * Lets Tirion fix one issue on a fresh fix branch off staging, checks the change and commits it.
  * Resume-safe: a fix a killed run already committed is returned (reused: true) without calling Tirion, and any
@@ -300,6 +309,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
 
   if (check.reason) return { ...abandon(check.reason), tirion, providerLimit: isLimit };
 
+  ensureGitIdentity(run);
   run(['add', '--', issue.file]);
   run([
     'commit', '-q', '-m',

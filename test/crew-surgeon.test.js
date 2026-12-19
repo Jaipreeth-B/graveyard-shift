@@ -351,3 +351,34 @@ test('buildTirionPrompt names the issue and the limits', () => {
     assert.ok(prompt.includes(part), part);
   }
 });
+
+test('surgeon sets local git identity when target repo and environment have none', async () => {
+  const { dir, git, config } = await makeRepo();
+  const emptyTmpDir = await mkdtemp(join(tmpdir(), 'gs-no-git-id-'));
+  try {
+    git(['config', '--unset', 'user.email']);
+    git(['config', '--unset', 'user.name']);
+
+    const customEnv = { ...process.env, HOME: emptyTmpDir, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+    delete customEnv.GIT_AUTHOR_NAME;
+    delete customEnv.GIT_AUTHOR_EMAIL;
+    delete customEnv.GIT_COMMITTER_NAME;
+    delete customEnv.GIT_COMMITTER_EMAIL;
+
+    const gitWrapper = (args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: customEnv });
+
+    const file = join(dir, 'src/a.js');
+    const runner = fakeRunner(async () => {
+      const text = await readFile(file, 'utf8');
+      await writeFile(file, text.replace('parseInt(x)', 'Number.parseInt(x)'));
+    });
+
+    const out = await surgeon({ issue, config, git: gitWrapper, runner, sandbox });
+    assert.equal(out.ok, true, out.reason);
+    assert.ok(out.commit);
+    assert.equal(git(['log', '-1', '--format=%an <%ae>']).trim(), 'Graveyard Shift <night-shift@graveyard-shift.invalid>');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+    await rm(emptyTmpDir, { recursive: true, force: true });
+  }
+});

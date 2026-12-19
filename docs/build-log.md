@@ -14,6 +14,8 @@ exceljs Stryker config: removed mochaOptions.timeout, which Stryker 9.6.1's moch
 
 drill config now also pins sonarSources src and sonarTests test, so targets with lib/spec Sonar paths (exceljs) no longer fail every proving-ground item at the branch scan.
 
+report fact-check now classifies fixes that ended in a crew error before landing as crew-error fixes (read from the shift ledger), so crew-error runs no longer fail fact-check; Surgeon sets a local git identity in a target clone that has none instead of failing the commit with "Author identity unknown".
+
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).

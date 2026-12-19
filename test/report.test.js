@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectFacts } from '../src/report/facts.js';
 import { renderReport } from '../src/report/render.js';
-import { factCheck } from '../src/report/fact-check.js';
+import { factCheck, savedNumbers } from '../src/report/fact-check.js';
 import { openHandoverPr } from '../src/report/handover.js';
 import { mergeTraces, runTeamworkCheck } from '../src/report/teamwork.js';
 import { parseReportArgs } from '../bin/report.js';
@@ -115,6 +115,56 @@ test('scoreboard flags an unlabelled SIGKILL restart as broken', async () => {
     assert.ok(rule);
     assert.equal(rule.checked, 1);
     assert.equal(rule.broken, 1);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('savedNumbers classifies crew errors prior to prover_land based on shift.json ledger', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-saved-'));
+  try {
+    const shiftDir = join(tmp, 'shift');
+    mkdirSync(join(shiftDir, 'fix-01'), { recursive: true });
+    writeFileSync(join(shiftDir, 'fix-01', 'state.json'), JSON.stringify({
+      runId: 'fix-01',
+      steps: {
+        scout_pick: { issue: { key: 'k', rule: 'javascript:S7773', file: 'src/a.js', line: 1 }, target: 'exceljs' },
+        surgeon_fix: { ok: true, commit: 'abc1234', file: 'src/a.js' },
+      },
+    }));
+    writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({
+      fixes: [{ n: 1, runId: 'fix-01', outcome: 'crew_error', crewError: true, reason: 'crew error: Prover infrastructure failure' }],
+      crewErrors: 1,
+    }));
+    writeFileSync(join(shiftDir, 'log.jsonl'), JSON.stringify({ at: '2026-12-19T00:00:00.000Z', role: 'crew', event: 'run.failed', message: 'failed' }) + '\n');
+
+    const res1 = savedNumbers(shiftDir);
+    assert.equal(res1.tried, 1);
+    assert.equal(res1.proven, 0);
+    assert.equal(res1.refused, 0);
+    assert.equal(res1.crewErrorFixes, 1);
+
+    const shiftDirRefused = join(tmp, 'shift-refused');
+    mkdirSync(join(shiftDirRefused, 'fix-01'), { recursive: true });
+    writeFileSync(join(shiftDirRefused, 'fix-01', 'state.json'), JSON.stringify({
+      runId: 'fix-01',
+      steps: {
+        scout_pick: { issue: { key: 'k', rule: 'javascript:S7773', file: 'src/a.js', line: 1 }, target: 'exceljs' },
+        surgeon_fix: { ok: true, commit: 'abc1234', file: 'src/a.js' },
+        prover_land: { outcome: 'refused' },
+      },
+    }));
+    writeFileSync(join(shiftDirRefused, 'shift.json'), JSON.stringify({
+      fixes: [{ n: 1, runId: 'fix-01', outcome: 'refused', reason: 'refused' }],
+      crewErrors: 0,
+    }));
+    writeFileSync(join(shiftDirRefused, 'log.jsonl'), '');
+
+    const res2 = savedNumbers(shiftDirRefused);
+    assert.equal(res2.tried, 1);
+    assert.equal(res2.proven, 0);
+    assert.equal(res2.refused, 1);
+    assert.equal(res2.crewErrorFixes, 0);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

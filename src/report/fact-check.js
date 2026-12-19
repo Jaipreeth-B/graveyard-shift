@@ -20,7 +20,13 @@ function readFixStates(shiftDir) {
   return readdirSync(shiftDir)
     .filter((name) => FIX_DIR.test(name))
     .sort()
-    .map((name) => rawJson(join(shiftDir, name, 'state.json')))
+    .map((name) => {
+      const state = rawJson(join(shiftDir, name, 'state.json'));
+      if (state && typeof state === 'object') {
+        state._folderName = name;
+      }
+      return state;
+    })
     .filter(Boolean);
 }
 
@@ -39,10 +45,30 @@ function readShiftEvents(shiftDir) {
 
 /** The numbers the fact-check knows from saved state alone. */
 export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = {}) {
+  const shiftJson = rawJson(join(shiftDir, 'shift.json')) ?? {};
+  const ledgerFixes = Array.isArray(shiftJson.fixes) ? shiftJson.fixes : [];
+  const ledgerByRunId = new Map();
+  for (const fix of ledgerFixes) {
+    if (fix && typeof fix === 'object' && fix.runId) {
+      ledgerByRunId.set(fix.runId, fix);
+    }
+  }
+
   const states = readFixStates(shiftDir);
   const tried = states.filter((s) => s.steps?.scout_pick?.issue);
-  const proven = tried.filter((s) => s.steps?.prover_land?.outcome === 'proven');
-  const crewErrorFixes = tried.filter((s) => s.steps?.surgeon_fix?.infra || s.steps?.prover_land?.outcome === 'crew_error' || s.steps?.prover_land?.outcome === 'crew error');
+  const proven = tried.filter((s) => {
+    const entry = ledgerByRunId.get(s.runId) ?? ledgerByRunId.get(s._folderName);
+    return entry ? entry.outcome === 'proven' : s.steps?.prover_land?.outcome === 'proven';
+  });
+  const crewErrorFixes = tried.filter((s) => {
+    const entry = ledgerByRunId.get(s.runId) ?? ledgerByRunId.get(s._folderName);
+    return (
+      (entry && (entry.crewError === true || entry.outcome === 'crew_error' || entry.outcome === 'crew error')) ||
+      Boolean(s.steps?.surgeon_fix?.infra) ||
+      s.steps?.prover_land?.outcome === 'crew_error' ||
+      s.steps?.prover_land?.outcome === 'crew error'
+    );
+  });
   const refused = tried.filter((s) => !proven.includes(s) && !crewErrorFixes.includes(s));
   const events = readShiftEvents(shiftDir);
   let killsWaiting = 0;
