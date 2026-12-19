@@ -132,6 +132,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       issue: picked.issue ?? null,
       source: picked.source ?? null,
       candidates: picked.candidates ?? 0,
+      totalChecked: picked.totalChecked ?? 0,
       target: config.currentTarget?.name ?? config.name ?? (config.targets?.[0]?.name ?? 'validator.js'),
     };
     if (result.source === 'api') result.fallbackReason = picked.fallbackReason ?? 'unknown (no reason given)';
@@ -425,9 +426,9 @@ export async function runOneFix({ config, deps = {}, runId }) {
   }
   const finished = out.status === 'succeeded' || Boolean(state.steps.prover_land);
   if (!finished) {
-    const reason = out.statusReason ?? out.status;
+    const reason = describeWorkflowFailure(out) ?? out.statusReason ?? out.status;
     rd.log('crew', 'run.failed', `Run ${runId} stopped (${reason}); run again to resume`, { workflowStatus: out.status });
-    return { status: 'failed', resumed: Boolean(saved), runId, state, workflowStatus: out.status };
+    return { status: 'failed', resumed: Boolean(saved), runId, state, workflowStatus: out.status, error: reason };
   }
   const outcome = state.steps.prover_land?.outcome ?? 'nothing to land';
   rd.writeDone({ workflowRunId: out.id, workflowStatus: out.status, outcome });

@@ -114,8 +114,9 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
     candidates.push({ ...i, file });
   }
   candidates.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0)));
-  if (candidates.length === 0) return { issue: null, source, candidates: 0, skippedPaths, totalChecked: raw.length, ...extra };
+  const totalChecked = raw.filter((i) => i.status === undefined || i.status === 'OPEN').length;
+  if (candidates.length === 0) return { issue: null, source, candidates: 0, skippedPaths, totalChecked, ...extra };
   const { key, rule, file, line, message, hash } = candidates[0];
   const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
-  return { issue, source, candidates: candidates.length, skippedPaths, totalChecked: raw.length, ...extra };
+  return { issue, source, candidates: candidates.length, skippedPaths, totalChecked, ...extra };
 }

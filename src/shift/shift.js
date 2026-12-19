@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { defaultGit } from '../crew/surgeon.js';
-import { scout as realScout } from '../crew/scout.js';
 import { runScan as realRunScan } from '../sonar/scan.js';
 import { assertRunId, istIso, openRunDir } from '../run/run-dir.js';
 import { runOneFix as realRunOneFix, STEP_IDS } from '../workflow/one-fix.js';
@@ -377,46 +376,12 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       stopReason = stopCheck();
       if (stopReason) break;
 
-      const scoutFn = deps.scout ?? realScout;
-      const exclude = [...new Set([
-        ...(opts.retryRefused ? [] : refusedKeys(config.runsDir)),
-        ...ledger.fixes.map((f) => f.issueKey).filter(Boolean),
-      ])];
-
-      if (deps.scout || sonarClient || deps.mcpReader) {
-        while (targetIndex < targets.length) {
-          const currentTarget = targets[targetIndex];
-          const currentCfg = configForTarget(config, currentTarget);
-          let scoutRes;
-          try {
-            scoutRes = await scoutFn({ config: currentCfg, mcpReader: deps.mcpReader, sonarClient, exclude, token });
-          } catch (err) {
-            scoutRes = { issue: null, candidates: 0, totalChecked: 0 };
-          }
-          if (!scoutRes.issue) {
-            const checkedCount = scoutRes.totalChecked ?? scoutRes.candidates ?? 0;
-            log('shift.target_exhausted', `Target ${currentTarget.name} has no open in-scope issues (${checkedCount} checked)`, {
-              target: currentTarget.name,
-              checked: checkedCount,
-            });
-            targetIndex++;
-            continue;
-          }
-          activeTarget = currentTarget;
-          activeTargetConfig = currentCfg;
-          break;
-        }
-      } else {
-        if (targetIndex < targets.length) {
-          activeTarget = targets[targetIndex];
-          activeTargetConfig = configForTarget(config, activeTarget);
-        }
-      }
-
-      if (!activeTarget) {
+      if (targetIndex >= targets.length) {
         stopReason = 'no issues left';
         break;
       }
+      activeTarget = targets[targetIndex];
+      activeTargetConfig = configForTarget(config, activeTarget);
 
       n = Math.max(0, lastFolder ?? 0, ...ledger.fixes.map((f) => f.n)) + 1;
       resetWorkspace(git, activeTargetConfig);
@@ -436,7 +401,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     let error = null;
     try {
       result = await runOneFix({ config: fixConfig, deps: { ...deps, exclude }, runId });
-      if (result?.status === 'failed') error = `workflow ${result.workflowStatus ?? 'failed'}`;
+      if (result?.status === 'failed') error = result.error ?? `workflow ${result.workflowStatus ?? 'failed'}`;
     } catch (err) {
       error = err?.message ?? String(err);
     }
@@ -493,13 +458,13 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
         checked: checkedCount,
       });
       targetIndex++;
-      rmSync(join(dir, runId), { recursive: true, force: true });
-      if (targetIndex >= targets.length) {
-        stopReason = 'no issues left';
-        record({ n, runId, target: activeTarget.name, issueKey: null, outcome: 'nothing to land', reason: 'no issues left' });
-        break;
+      if (targetIndex < targets.length) {
+        rmSync(join(dir, runId), { recursive: true, force: true });
+        continue;
       }
-      continue;
+      stopReason = 'no issues left';
+      record({ n, runId, target: activeTarget.name, issueKey: null, outcome: 'nothing to land', reason: 'no issues left' });
+      break;
     }
 
     const entry = {

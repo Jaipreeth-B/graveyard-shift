@@ -57,7 +57,13 @@ function fakeRunOneFix(pool, plan) {
     if (rd.isDone()) return { status: 'already-finished', runId, state: rd.readState() };
     let issue = rd.readState().steps.scout_pick?.issue;
     if (issue === undefined) {
-      issue = pool.find((i) => !deps.exclude.includes(i.key)) ?? null;
+      if (typeof deps.sonarClient?.searchIssues === 'function') {
+        const raw = await deps.sonarClient.searchIssues({ projectKey: config.targetProjectKey, branch: config.stagingBranch });
+        const found = raw.find((i) => !deps.exclude.includes(i.key));
+        issue = found ? { key: found.key, rule: found.rule, file: found.file ?? 'src/index.js', line: found.line ?? 1, message: found.message } : null;
+      } else {
+        issue = pool.find((i) => !deps.exclude.includes(i.key)) ?? null;
+      }
       rd.saveStep('scout_pick', { issue, source: 'mcp', candidates: issue ? 1 : 0 });
     }
     if (!issue) {
@@ -581,6 +587,124 @@ test('receipts carry the target name', async () => {
       assert.ok('target' in fix);
       assert.equal(fix.target, 'validator.js');
     }
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('regression: multi-target target 1 exhausted logs shift.target_exhausted, no ledger entry, proves on target 2, single Scout call per fix', async () => {
+  const { runsDir } = await setup();
+  try {
+    const config = loadConfig({
+      HOME: '/home/x',
+      RUNS_DIR: runsDir,
+      OPEN_PR: '0',
+      OMEGA_BIN: join(runsDir, 'no-omega'),
+      TARGETS_JSON: JSON.stringify([
+        { dir: '/home/x/ns-work/validator.js', key: 'key-validator' },
+        { dir: '/home/x/ns-work/dayjs', key: 'key-dayjs' },
+      ]),
+    });
+    let scoutCalls = 0;
+    const fakeCrew = {
+      async scout({ config: tCfg }) {
+        scoutCalls++;
+        if (tCfg.targetProjectKey === 'key-validator') {
+          return { issue: null, source: 'mcp', candidates: 0, totalChecked: 4 };
+        }
+        const issue = { key: 'DAYJS-01', rule: 'javascript:S7773', file: 'src/index.js', line: 12, message: 'fix dayjs' };
+        return { issue, source: 'mcp', candidates: 1, totalChecked: 1 };
+      },
+      async surgeon({ issue }) {
+        return { ok: true, branch: `night-shift/fix-${issue.key}`, commit: 'c0ffee1', file: issue.file, changedRange: [1, 1], linesChanged: 1 };
+      },
+      async prove() {
+        return { proven: true, failedAt: null, reason: 'all good', evidence: {} };
+      },
+      async land() {
+        return { landed: true, stagingCommit: 'c0ffee1' };
+      },
+      async runDrill() {
+        return { passed: true, items: [], badFixes: [], counts: {} };
+      },
+    };
+
+    const result = await runShift({
+      config,
+      deps: { ...fakeCrew, git: fakeGit().git, now: clock(), isPidAlive: () => false },
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false, maxFixes: 1 },
+    });
+
+    assert.equal(result.status, 'finished');
+    assert.equal(scoutCalls, 2);
+
+    const ledger = await readJson(join(runsDir, SHIFT_ID, 'shift.json'));
+    assert.equal(ledger.fixes.length, 1);
+    assert.equal(ledger.fixes[0].target, 'dayjs');
+    assert.equal(ledger.fixes[0].issueKey, 'DAYJS-01');
+    assert.equal(ledger.fixes[0].outcome, 'proven');
+
+    const logLines = await readLines(join(runsDir, SHIFT_ID, 'log.jsonl'));
+    const exhaustedEvent = logLines.find((l) => l.event === 'shift.target_exhausted');
+    assert.ok(exhaustedEvent);
+    assert.equal(exhaustedEvent.target, 'validator.js');
+    assert.equal(exhaustedEvent.checked, 4);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('regression: Scout error retries on same target, logs crew_error, does not log target_exhausted', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    let scoutCalls = 0;
+    const fakeCrew = {
+      async scout() {
+        scoutCalls++;
+        if (scoutCalls === 1) {
+          throw new Error('Sonar MCP search failed');
+        }
+        const issue = ISSUES[0];
+        return { issue, source: 'mcp', candidates: 1, totalChecked: 1 };
+      },
+      async surgeon({ issue }) {
+        return { ok: true, branch: `night-shift/fix-${issue.key}`, commit: 'c0ffee1', file: issue.file, changedRange: [1, 1], linesChanged: 1 };
+      },
+      async prove() {
+        return { proven: true, failedAt: null, reason: 'all good', evidence: {} };
+      },
+      async land() {
+        return { landed: true, stagingCommit: 'c0ffee1' };
+      },
+      async runDrill() {
+        return { passed: true, items: [], badFixes: [], counts: {} };
+      },
+    };
+
+    const result = await runShift({
+      config,
+      deps: { ...fakeCrew, git: fakeGit().git, now: clock(), isPidAlive: () => false },
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false, maxFixes: 1 },
+    });
+
+    assert.equal(result.status, 'finished');
+    assert.equal(result.counts.proven, 1);
+    assert.equal(result.counts.crewErrors, 1);
+
+    const logLines = await readLines(join(shiftDir, 'log.jsonl'));
+    const crewErr = logLines.find((l) => l.event === 'shift.crew_error');
+    assert.ok(crewErr);
+    assert.match(crewErr.message, /Sonar MCP search failed/);
+
+    const exhausted = logLines.find((l) => l.event === 'shift.target_exhausted');
+    assert.equal(exhausted, undefined);
+
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(ledger.fixes.length, 1);
+    assert.equal(ledger.fixes[0].issueKey, 'AZ-A');
+    assert.equal(ledger.fixes[0].outcome, 'proven');
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
