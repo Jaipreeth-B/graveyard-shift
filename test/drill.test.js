@@ -117,6 +117,8 @@ test('drillConfig() points the crew at the proving ground and never pushes or la
   assert.equal(dc.pushStaging, false);
   assert.equal(dc.confirmOnStaging, false);
   assert.equal(dc.sonarHost, config.sonarHost);
+  const customAllowed = drillConfig({ ...config, allowedPaths: ['lib/'] });
+  assert.deepEqual(customAllowed.allowedPaths, ['src/']);
   assert.ok(Object.isFrozen(dc));
   const custom = drillConfig(loadConfig({ HOME: '/h', DRILL_DIR: '/d', DRILL_PROJECT_KEY: 'k' }));
   assert.equal(custom.targetDir, '/d');

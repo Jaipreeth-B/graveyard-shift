@@ -30,7 +30,7 @@ async function setup() {
   return { dir, config };
 }
 
-function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true } = {}) {
+function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, strykerStderr = '', strykerCode = 0 } = {}) {
   const calls = [];
   const exec = async (cmd, args, opts) => {
     calls.push({ cmd, args, opts });
@@ -40,7 +40,7 @@ function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true } = {}) 
         await mkdir(join(dir, 'reports'), { recursive: true });
         await writeFile(join(dir, 'reports/mutation.json'), JSON.stringify(report(mutants)));
       }
-      return { code: 0, stdout: 'done', stderr: '', seconds: 12.5 };
+      return { code: strykerCode, stdout: 'done', stderr: strykerStderr, seconds: 12.5 };
     }
     return { code: testCode, stdout: testCode ? '1 failing' : '  412 passing (3s)\n', stderr: '', seconds: 3.1 };
   };
@@ -117,6 +117,15 @@ test('missing mutation report fails at mutation', async () => {
   const { verdict } = await run({ exec: { writeReport: false } });
   assert.equal(verdict.failedAt, 'mutation');
   assert.match(verdict.reason, /no readable report/);
+});
+
+test('Stryker non-zero exit with stderr and no report includes stderr detail in verdict reason', async () => {
+  const { verdict } = await run({
+    exec: { writeReport: false, strykerCode: 1, strykerStderr: 'ConfigError: bad option' },
+  });
+  assert.equal(verdict.failedAt, 'mutation');
+  assert.match(verdict.reason, /no readable report/);
+  assert.ok(verdict.reason.includes('ConfigError: bad option'));
 });
 
 test('score below threshold fails at mutation, with survivors', async () => {

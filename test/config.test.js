@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPathAllowed, loadConfig, readToken } from '../src/config.js';
 
@@ -207,4 +207,21 @@ test('TARGETS_JSON entry without sonarSources/sonarTests defaults to src/test', 
   const c = loadConfig({ TARGETS_JSON: inline, HOME: '/home/x' });
   assert.equal(c.targets[0].sonarSources, 'src');
   assert.equal(c.targets[0].sonarTests, 'test');
+});
+
+test('TARGETS_JSON strykerConfigPath resolves relative paths against crew repo root, expands home, keeps absolute', () => {
+  const inline = JSON.stringify([
+    { dir: '/home/x/ns-work/dayjs', strykerConfigPath: 'config/stryker.dayjs.json' },
+    { dir: '/home/x/ns-work/abs', strykerConfigPath: '/abs/path/stryker.json' },
+    { dir: '/home/x/ns-work/home', strykerConfigPath: '~/custom/stryker.json' },
+  ]);
+  const c = loadConfig({ TARGETS_JSON: inline, HOME: '/home/x' });
+  const [tRelative, tAbs, tHome] = c.targets;
+
+  assert.equal(isAbsolute(tRelative.strykerConfigPath), true);
+  assert.equal(tRelative.strykerConfigPath.endsWith(join('config', 'stryker.dayjs.json')), true);
+  assert.equal(tRelative.strykerConfigPath.includes('/ns-work/dayjs'), false);
+
+  assert.equal(tAbs.strykerConfigPath, '/abs/path/stryker.json');
+  assert.equal(tHome.strykerConfigPath, '/home/x/custom/stryker.json');
 });

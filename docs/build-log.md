@@ -10,6 +10,8 @@ Safety night 4: drill passed, 52 fixes proven and landed in 3h06 (validator.js r
 
 Per-target Sonar sources/tests: targets may now set sonarSources and sonarTests (default src/test; exceljs uses lib/spec); clock-in, branch, pull-request and staging scans pass them to the scanner, because every exceljs scan failed with "The folder 'src' does not exist".
 
+exceljs Stryker config: removed mochaOptions.timeout, which Stryker 9.6.1's mocha-runner schema rejects ("must NOT have additional properties"); the drill now always uses allowedPaths src/ so exceljs targets no longer refuse every proving-ground item; Prover's "no readable report" error now includes Stryker's last stderr lines.
+
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).

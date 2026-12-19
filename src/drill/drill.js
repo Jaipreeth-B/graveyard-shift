@@ -27,6 +27,7 @@ export function drillConfig(config) {
     stagingBranch: DRILL_STAGING,
     targetTestCommand: Object.freeze(['node_modules/.bin/mocha']),
     strykerConfigPath: join(DRILL_ROOT, 'stryker.drill.json'),
+    allowedPaths: Object.freeze(['src/']),
     pushStaging: false,
     confirmOnStaging: false,
   });

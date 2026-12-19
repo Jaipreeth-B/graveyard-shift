@@ -218,9 +218,10 @@ async function runMutation({ fix, config, exec }) {
   try {
     report = JSON.parse(await readFile(reportPath, 'utf8'));
   } catch {
+    const detail = lastLines(r.stderr, 8).trim() || lastLines(r.stdout, 8).trim();
     return {
       pass: false,
-      reason: `Stryker produced no readable report (exit ${r.code})`,
+      reason: `Stryker produced no readable report (exit ${r.code})${detail ? `: ${detail}` : ''}`,
       evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, tail: lastLines(r.stdout + r.stderr) },
     };
   }
