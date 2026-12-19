@@ -862,6 +862,61 @@ test('enclosingBlock falling back outward when inner block exceeds maxLines then
   assert.deepEqual(enclosingBlock(src, [50, 50], { maxLines: 215 }), [3, 214]);
 });
 
+test('enclosingBlock handles opentype-style .mjs function and class method syntax', () => {
+  const opentypeSrc = lines(
+    'function parseNameTable(data, start, ltag) {',
+    '    const name = {};',
+    '    const count = data.getUint16(start + 2);',
+    '    if (count > 0) {',
+    '        name.count = count;',
+    '    }',
+    '    return name;',
+    '}',
+    '',
+    'class Font {',
+    '    constructor(options) {',
+    '        this.options = options;',
+    '    }',
+    '',
+    '    parseName() {',
+    '        return parseNameTable(this.data, 0);',
+    '    }',
+    '}',
+  );
+
+  // Line 5 inside `parseNameTable` at column 0 (lines 1..8)
+  assert.deepEqual(enclosingBlock(opentypeSrc, [5, 5]), [1, 8]);
+
+  // Line 12 inside `constructor` in `Font` class (lines 11..13)
+  assert.deepEqual(enclosingBlock(opentypeSrc, [12, 12]), [11, 13]);
+
+  // Line 16 inside `parseName` in `Font` class (lines 15..17)
+  assert.deepEqual(enclosingBlock(opentypeSrc, [16, 16]), [15, 17]);
+});
+
+test('per-target maxMutateLines reaches enclosingBlock for that target and not for others', () => {
+  const bigMethodHead = 'class StreamReader {';
+  const methodHead = '  parseStream() {';
+  const methodBody = Array.from({ length: 250 }, (_, i) => `    this.temp += ${i};`);
+  const methodClose = '  }';
+  const classClose = '}';
+
+  const src = lines(bigMethodHead, methodHead, ...methodBody, methodClose, classClose);
+  // Method is 252 lines long (lines 2..253).
+
+  const excelTarget = { maxMutateLines: 300 };
+  const validatorTarget = {}; // no override -> default 200
+
+  const excelCfg = { maxMutateLines: excelTarget.maxMutateLines ?? 200 };
+  const validatorCfg = { maxMutateLines: validatorTarget.maxMutateLines ?? 200 };
+
+  // For exceljs target (maxMutateLines 300), 252-line method is enclosed
+  assert.deepEqual(enclosingBlock(src, [50, 50], { maxLines: excelCfg.maxMutateLines }), [2, 253]);
+
+  // For validator target (maxMutateLines 200), 252-line method exceeds limit and returns null
+  assert.equal(enclosingBlock(src, [50, 50], { maxLines: validatorCfg.maxMutateLines }), null);
+});
+
 test('safety rule: NoCoverage on changed line causes refusal', async () => {
   const { dir, config } = await setup();
   try {

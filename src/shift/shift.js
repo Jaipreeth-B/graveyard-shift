@@ -27,6 +27,7 @@ export function configForTarget(config, target) {
     sonarTests: target.sonarTests ?? 'test',
     allowedPaths: target.allowedPaths,
     allowedRules: target.allowedRules,
+    ...(target.maxMutateLines !== undefined ? { maxMutateLines: target.maxMutateLines } : {}),
     currentTarget: target,
   };
 }

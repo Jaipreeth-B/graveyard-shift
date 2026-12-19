@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPathAllowed, loadConfig, readToken } from '../src/config.js';
+import { configForTarget } from '../src/shift/shift.js';
 
 test('loadConfig() applies defaults and freezes', () => {
   const c = loadConfig({ HOME: '/home/x' });
@@ -164,12 +165,27 @@ test('readToken() prefers SONAR_TOKEN, then the trimmed file, else throws', asyn
   }
 });
 
-test('targets file wires exceljs with lib/ allowedPaths and denies tests and config files', () => {
+test('targets file wires opentype.js and exceljs with custom allowedPaths and per-target maxMutateLines', () => {
   const targetsFile = join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'targets.dayjs.json');
   const c = loadConfig({ TARGETS_JSON: targetsFile, HOME: '/home/x' });
   const byName = Object.fromEntries(c.targets.map((t) => [t.name, t]));
 
-  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'exceljs', 'dayjs']);
+  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs']);
+
+  const opentype = byName['opentype.js'];
+  assert.equal(opentype.dir, '/home/x/ns-work/opentype.js');
+  assert.equal(opentype.key, 'mohanakrishna090033_opentype-night-shift');
+  assert.equal(opentype.repo, 'MohanaKrishna090033/opentype.js');
+  assert.equal(opentype.stagingBranch, 'night-shift/staging');
+  assert.equal(opentype.mainBranch, 'master');
+  assert.equal(opentype.strykerConfigPath.endsWith('config/stryker.opentype.json'), true);
+  assert.deepEqual(opentype.testCommand, ['node_modules/.bin/mocha', '--recursive', '--ignore', 'test/dist.spec.mjs']);
+  assert.equal(opentype.sonarSources, 'src');
+  assert.equal(opentype.sonarTests, 'test');
+  assert.deepEqual(opentype.allowedPaths, ['src/']);
+
+  assert.equal(isPathAllowed('src/tables/name.mjs', opentype), true);
+  assert.equal(isPathAllowed('test/font.spec.mjs', opentype), false);
 
   const exceljs = byName.exceljs;
   assert.equal(exceljs.sonarSources, 'lib');
@@ -181,6 +197,13 @@ test('targets file wires exceljs with lib/ allowedPaths and denies tests and con
   assert.equal(exceljs.strykerConfigPath.endsWith('config/stryker.exceljs.json'), true);
   assert.deepEqual(exceljs.allowedPaths, ['lib/']);
   assert.deepEqual(exceljs.testCommand, ['node_modules/.bin/mocha', '--require', 'spec/config/setup', '--require', 'spec/config/setup-unit', 'spec/unit', 'spec/integration', '--recursive']);
+  assert.equal(exceljs.maxMutateLines, 300);
+
+  const excelCfg = configForTarget(c, exceljs);
+  assert.equal(excelCfg.maxMutateLines, 300);
+
+  const opentypeCfg = configForTarget(c, opentype);
+  assert.equal(opentypeCfg.maxMutateLines, 200);
 
   assert.equal(isPathAllowed('lib/utils/utils.js', exceljs), true);
   assert.equal(isPathAllowed('lib/doc/worksheet.js', exceljs), true);

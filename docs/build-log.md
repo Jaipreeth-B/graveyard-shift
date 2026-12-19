@@ -20,6 +20,8 @@ exceljs target now runs integration tests in both the target test command and it
 
 Fake-bug test now finds the enclosing method in class-based code (exceljs) and adds a hard rule: every fake bug planted on the changed line itself must be caught, so a fix on an untested line can never pass on the strength of the rest of the method.
 
+Targets: opentype.js added (62 S7773 issues, 61 on tested lines; mocha 12 with Stryker 10.2); exceljs allows 300-line methods for the fake-bug window.
+
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).

@@ -139,6 +139,7 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
     const sonarTests = entry.sonarTests || 'test';
     const entryRules = entry.allowedRules ? entry.allowedRules : defaultRules;
     const entryPaths = entry.allowedPaths ? entry.allowedPaths : defaultPaths;
+    const maxMutateLines = entry.maxMutateLines !== undefined ? positiveInt(entry.maxMutateLines, 200) : undefined;
 
     return Object.freeze({
       key,
@@ -153,6 +154,7 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
       sonarTests,
       allowedPaths: Object.freeze([...entryPaths]),
       allowedRules: Object.freeze([...entryRules]),
+      ...(maxMutateLines !== undefined ? { maxMutateLines } : {}),
     });
   });
 
