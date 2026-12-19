@@ -49,7 +49,7 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.targetRepo, 'MohanaKrishna090033/validator.js');
   assert.equal(c.targetMainBranch, 'master');
   assert.equal(c.openPr, true);
-  assert.equal(c.targets.length, 1);
+  assert.equal(c.targets.length, 5);
   assert.equal(c.targets[0].key, 'mohanakrishna090033_validator-night-shift');
   assert.equal(c.targets[0].dir, '/home/x/ns-work/validator.js');
   assert.ok(Object.isFrozen(c));
@@ -114,8 +114,22 @@ test('TARGETS_JSON inline array and file path both parse', async () => {
   }
 });
 
-test('unset TARGETS_JSON reproduces today single-target config exactly', () => {
+test('unset TARGETS_JSON uses config/targets.json if present', () => {
   const c = loadConfig({ HOME: '/home/x' });
+  assert.equal(c.targets.length, 5);
+  assert.equal(c.targets[0].key, c.targetProjectKey);
+  assert.equal(c.targets[0].dir, c.targetDir);
+  assert.equal(c.targets[0].stagingBranch, c.stagingBranch);
+  assert.equal(c.targets[0].repo, c.targetRepo);
+  assert.equal(c.targets[0].mainBranch, c.targetMainBranch);
+  assert.equal(c.targets[0].strykerConfigPath, c.strykerConfigPath);
+  assert.deepEqual(c.targets[0].testCommand, c.targetTestCommand);
+  assert.deepEqual(c.targets[0].allowedPaths, c.allowedPaths);
+  assert.deepEqual(c.targets[0].allowedRules, c.allowedRules);
+});
+
+test('unset TARGETS_JSON falls back to single-target default if config/targets.json does not exist', () => {
+  const c = loadConfig({ HOME: '/home/x', DEFAULT_TARGETS_PATH: '/nonexistent/targets.json' });
   assert.equal(c.targets.length, 1);
   assert.equal(c.targets[0].key, c.targetProjectKey);
   assert.equal(c.targets[0].dir, c.targetDir);
@@ -166,7 +180,7 @@ test('readToken() prefers SONAR_TOKEN, then the trimmed file, else throws', asyn
 });
 
 test('targets file wires opentype.js and exceljs with custom allowedPaths and per-target maxMutateLines', () => {
-  const targetsFile = join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'targets.dayjs.json');
+  const targetsFile = join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'targets.json');
   const c = loadConfig({ TARGETS_JSON: targetsFile, HOME: '/home/x' });
   const byName = Object.fromEntries(c.targets.map((t) => [t.name, t]));
 

@@ -6,6 +6,8 @@ Tirion created the project skeleton: README, licence, package.json, .gitignore, 
 
 ## 2026-12-19
 
+Real nights now use all targets by default (config/targets.json).
+
 Safety night 4: drill passed, 52 fixes proven and landed in 3h06 (validator.js ran out of issues). SonarQube shows S7773 open issues on staging 102 → 36. Fixed afterwards: staging confirmation uses issue counts, crew errors are their own outcome, real retries, Tirion step budget 25, plain-words teamwork result.
 
 Per-target Sonar sources/tests: targets may now set sonarSources and sonarTests (default src/test; exceljs uses lib/spec); clock-in, branch, pull-request and staging scans pass them to the scanner, because every exceljs scan failed with "The folder 'src' does not exist".

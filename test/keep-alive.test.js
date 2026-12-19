@@ -147,6 +147,7 @@ printf "%s" "$TIRION_MODEL" > "${tmp}/val_TIRION_MODEL"
 printf "%s" "$TIRION_MAX_REQUESTS" > "${tmp}/val_TIRION_MAX_REQUESTS"
 printf "%s" "$MAX_SHIFT_USD" > "${tmp}/val_MAX_SHIFT_USD"
 printf "%s" "$TZ" > "${tmp}/val_TZ"
+printf "%s" "$TARGETS_JSON" > "${tmp}/val_TARGETS_JSON"
 printf "%s" "$DISALLOWED_KEY" > "${tmp}/val_DISALLOWED_KEY"
 printf "%s" "$SECRET_TOKEN" > "${tmp}/val_SECRET_TOKEN"
 sleep 2
@@ -167,6 +168,7 @@ TIRION_MODEL=gemini=3.5=flash
 TIRION_MAX_REQUESTS=25
 MAX_SHIFT_USD=$(touch ${commandExecCheckFile})
 TZ="Asia/Kolkata"
+TARGETS_JSON=config/targets.json
 DISALLOWED_KEY=secret123
 SECRET_TOKEN=abc
 `,
@@ -207,6 +209,7 @@ SECRET_TOKEN=abc
     assert.equal(readVal('TIRION_MAX_REQUESTS'), '25');
     assert.equal(readVal('MAX_SHIFT_USD'), `$(touch ${commandExecCheckFile})`);
     assert.equal(readVal('TZ'), 'Asia/Kolkata');
+    assert.equal(readVal('TARGETS_JSON'), 'config/targets.json');
     assert.equal(readVal('DISALLOWED_KEY'), '');
     assert.equal(readVal('SECRET_TOKEN'), '');
 

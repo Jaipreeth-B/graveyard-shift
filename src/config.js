@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -86,28 +86,53 @@ function expandHome(pathStr, home) {
 
 function parseTargets(env, home, defaultRules, defaultPaths) {
   const targetsJson = env.TARGETS_JSON?.trim();
-  if (!targetsJson) {
-    const dir = expandHome(env.TARGET_DIR || `${home}/ns-work/validator.js`, home);
-    const name = basename(dir);
-    const single = Object.freeze({
-      key: env.TARGET_PROJECT_KEY || 'mohanakrishna090033_validator-night-shift',
-      name,
-      dir,
-      stagingBranch: env.STAGING_BRANCH || 'night-shift/staging',
-      repo: env.TARGET_REPO || 'MohanaKrishna090033/validator.js',
-      mainBranch: env.TARGET_MAIN_BRANCH || 'master',
-      strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', 'stryker.validator.json'),
-      testCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
-      sonarSources: 'src',
-      sonarTests: 'test',
-      allowedPaths: defaultPaths,
-      allowedRules: defaultRules,
-    });
-    return Object.freeze([single]);
-  }
-
   let rawList;
-  if (targetsJson.startsWith('[')) {
+
+  if (!targetsJson) {
+    if (env.TARGET_DIR || env.TARGET_PROJECT_KEY) {
+      const dir = expandHome(env.TARGET_DIR || `${home}/ns-work/validator.js`, home);
+      const name = basename(dir);
+      const single = Object.freeze({
+        key: env.TARGET_PROJECT_KEY || 'mohanakrishna090033_validator-night-shift',
+        name,
+        dir,
+        stagingBranch: env.STAGING_BRANCH || 'night-shift/staging',
+        repo: env.TARGET_REPO || 'MohanaKrishna090033/validator.js',
+        mainBranch: env.TARGET_MAIN_BRANCH || 'master',
+        strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', `stryker.${name}.json`),
+        testCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
+        sonarSources: 'src',
+        sonarTests: 'test',
+        allowedPaths: defaultPaths,
+        allowedRules: defaultRules,
+      });
+      return Object.freeze([single]);
+    }
+
+    const defaultTargetsPath = env.DEFAULT_TARGETS_PATH || join(REPO_ROOT, 'config', 'targets.json');
+    if (existsSync(defaultTargetsPath)) {
+      const content = readFileSync(defaultTargetsPath, 'utf8');
+      rawList = JSON.parse(content);
+    } else {
+      const dir = expandHome(env.TARGET_DIR || `${home}/ns-work/validator.js`, home);
+      const name = basename(dir);
+      const single = Object.freeze({
+        key: env.TARGET_PROJECT_KEY || 'mohanakrishna090033_validator-night-shift',
+        name,
+        dir,
+        stagingBranch: env.STAGING_BRANCH || 'night-shift/staging',
+        repo: env.TARGET_REPO || 'MohanaKrishna090033/validator.js',
+        mainBranch: env.TARGET_MAIN_BRANCH || 'master',
+        strykerConfigPath: env.STRYKER_CONFIG_PATH || join(REPO_ROOT, 'config', 'stryker.validator.json'),
+        testCommand: Object.freeze([...DEFAULT_TEST_COMMAND]),
+        sonarSources: 'src',
+        sonarTests: 'test',
+        allowedPaths: defaultPaths,
+        allowedRules: defaultRules,
+      });
+      return Object.freeze([single]);
+    }
+  } else if (targetsJson.startsWith('[')) {
     rawList = JSON.parse(targetsJson);
   } else {
     const filePath = expandHome(targetsJson, home);
@@ -119,19 +144,28 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
     throw new Error('TARGETS_JSON must be a JSON array or a file path containing a JSON array');
   }
 
-  const list = rawList.map((entry) => {
+  const list = rawList.map((entry, index) => {
     if (!entry || typeof entry !== 'object' || !entry.dir) {
       throw new Error('Each target entry must be an object with a dir property');
     }
-    const dir = expandHome(entry.dir, home);
-    const name = entry.name || basename(dir);
-    const key = entry.key || entry.targetProjectKey || `mohanakrishna090033_${name}-night-shift`;
-    const stagingBranch = entry.stagingBranch || 'night-shift/staging';
-    const mainBranch = entry.mainBranch || entry.targetMainBranch || 'master';
-    const repo = entry.repo || entry.targetRepo || `MohanaKrishna090033/${name}`;
-    const strykerConfigPath = entry.strykerConfigPath
-      ? resolve(REPO_ROOT, expandHome(entry.strykerConfigPath, home))
-      : join(REPO_ROOT, 'config', `stryker.${name}.json`);
+    const rawDir = (index === 0 && env.TARGET_DIR) ? env.TARGET_DIR : entry.dir;
+    const dir = expandHome(rawDir, home);
+    const name = (index === 0 && env.TARGET_DIR) ? basename(dir) : (entry.name || basename(dir));
+    const rawKey = (index === 0 && env.TARGET_PROJECT_KEY) ? env.TARGET_PROJECT_KEY : (entry.key || entry.targetProjectKey);
+    const key = rawKey || `mohanakrishna090033_${name}-night-shift`;
+    const stagingBranch = (index === 0 && env.STAGING_BRANCH) ? env.STAGING_BRANCH : (entry.stagingBranch || 'night-shift/staging');
+    const mainBranch = (index === 0 && env.TARGET_MAIN_BRANCH) ? env.TARGET_MAIN_BRANCH : (entry.mainBranch || entry.targetMainBranch || 'master');
+    const repo = (index === 0 && env.TARGET_REPO) ? env.TARGET_REPO : (entry.repo || entry.targetRepo || `MohanaKrishna090033/${name}`);
+
+    let strykerConfigPath;
+    if (index === 0 && env.STRYKER_CONFIG_PATH) {
+      strykerConfigPath = env.STRYKER_CONFIG_PATH;
+    } else if (entry.strykerConfigPath) {
+      strykerConfigPath = resolve(REPO_ROOT, expandHome(entry.strykerConfigPath, home));
+    } else {
+      strykerConfigPath = join(REPO_ROOT, 'config', `stryker.${name}.json`);
+    }
+
     const testCommand = Object.freeze(
       entry.testCommand ? [...entry.testCommand] : (entry.targetTestCommand ? [...entry.targetTestCommand] : [...DEFAULT_TEST_COMMAND]),
     );

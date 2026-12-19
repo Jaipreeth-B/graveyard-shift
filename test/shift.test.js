@@ -23,7 +23,7 @@ const readLines = async (path) => (await readFile(path, 'utf8')).split('\n').fil
 async function setup() {
   const runsDir = await mkdtemp(join(tmpdir(), 'gs-shift-'));
   // No real gh or omega in tests: the handover PR is off and the omega binary does not exist.
-  const config = loadConfig({ HOME: '/home/x', RUNS_DIR: runsDir, OPEN_PR: '0', OMEGA_BIN: join(runsDir, 'no-omega') });
+  const config = loadConfig({ HOME: '/home/x', RUNS_DIR: runsDir, OPEN_PR: '0', OMEGA_BIN: join(runsDir, 'no-omega'), TARGET_DIR: '/home/x/ns-work/validator.js' });
   return { runsDir, config, shiftDir: join(runsDir, SHIFT_ID) };
 }
 

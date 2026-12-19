@@ -82,6 +82,15 @@ The supervisor always passes an explicit `--shift-id`, so a restart continues th
 
 To survive host-level WSL VM restarts that kill both the crew and supervisor inside Linux, run the PowerShell keep-alive script from Windows.
 
+Real nights use `config/targets.json` by default (unless `TARGETS_JSON` is set) and run through 5 target repositories in order:
+1. `validator.js`: ~102 issues (`S7773`), Mocha plugin fake-bug runner
+2. `opentype.js`: ~62 issues (`S7773`), Mocha plugin fake-bug runner
+3. `exceljs`: ~99 issues (`S7773`), Mocha plugin fake-bug runner
+4. `dayjs`: ~62 issues (`S7773`), Jest runner fake-bug runner
+5. `mathjs`: ~74 issues (`S7773`), Command runner fake-bug runner
+
+When one target has no issues left, the shift automatically moves to the next target.
+
 ### Operator Checklist (Windows & WSL)
 
 1. **Host Setup (Windows)**:
@@ -117,7 +126,7 @@ To survive host-level WSL VM restarts that kill both the crew and supervisor ins
 
 Hard caps protect the night:
 - **Allowed paths**: `src/` only (never `test/`, config, lockfiles, manifests or `.github/`).
-- **Tirion call cap**: 150 calls per shift.
+- **Tirion call cap**: 230 calls per shift.
 - **Command time cap**: 15 minutes per test/mutation/scanner command (covers mathjs Stryker command runner runs up to ~3–6 min).
 - **Model fallback**: Gemini fallback (`gemini-3.5-flash`, $10 budget) when the Claude plan runs out.
 - **Clock-in fire drill**: runs before touching real code; a failed drill refuses the night.
