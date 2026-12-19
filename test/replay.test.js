@@ -1,0 +1,184 @@
+import { execFileSync } from 'node:child_process';
+import { cpSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { fileURLToPath } from 'node:url';
+
+import { isPathAllowed } from '../src/config.js';
+import {
+  createRecordedSonarClient,
+  createRecordedSurgeon,
+  createReplayConfig,
+  resumeLine,
+  summaryText,
+} from '../src/drill/replay.js';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+describe('replay module', () => {
+  it('recorded-sonar.json and recorded-fix.json are valid and aligned', () => {
+    const recordedSonarPath = join(REPO_ROOT, 'drill', 'replay', 'recorded-sonar.json');
+    const recordedFixPath = join(REPO_ROOT, 'drill', 'replay', 'recorded-fix.json');
+
+    const recordedSonar = JSON.parse(readFileSync(recordedSonarPath, 'utf8'));
+    const recordedFix = JSON.parse(readFileSync(recordedFixPath, 'utf8'));
+
+    assert.strictEqual(recordedSonar.issues.length, 10);
+    for (const issue of recordedSonar.issues) {
+      assert.ok(issue.file.startsWith('src/'));
+    }
+
+    const t1Issue = recordedSonar.issues.find((i) => i.key === 'AaKHXot1tjf-GTz1etxs');
+    assert.ok(t1Issue);
+    assert.strictEqual(t1Issue.rule, 'javascript:S7773');
+
+    assert.strictEqual(recordedFix.issueKey, t1Issue.key);
+    assert.ok(isPathAllowed(recordedFix.file, { allowedPaths: ['src/'] }));
+  });
+
+  it('recorded-fix replacements apply correctly to src/numeric.js', () => {
+    const numericPath = join(REPO_ROOT, 'drill', 'proving-ground', 'src', 'numeric.js');
+    const original = readFileSync(numericPath, 'utf8');
+    const recordedFix = JSON.parse(readFileSync(join(REPO_ROOT, 'drill', 'replay', 'recorded-fix.json'), 'utf8'));
+
+    let content = original;
+    for (const r of recordedFix.replacements) {
+      const occurrences = content.split(r.find).length - 1;
+      assert.strictEqual(occurrences, 1, `find string "${r.find}" must occur exactly once`);
+      content = content.replace(r.find, r.replace);
+    }
+
+    assert.ok(content.includes('Number.isNaN(Number(value))'));
+    assert.strictEqual(/(?<!Number\.)isNaN\(/.test(content), false);
+  });
+
+  it('createRecordedSonarClient replays SonarQube methods correctly', async () => {
+    const recordedSonar = JSON.parse(readFileSync(join(REPO_ROOT, 'drill', 'replay', 'recorded-sonar.json'), 'utf8'));
+    const issueKey = 'AaKHXot1tjf-GTz1etxs';
+    const sonarClient = createRecordedSonarClient(recordedSonar, { issueKey });
+
+    const task = await sonarClient.waitForCeTask('task-123');
+    assert.strictEqual(task.status, 'SUCCESS');
+
+    const stagingIssues = await sonarClient.searchIssues({ branch: 'staging' });
+    assert.strictEqual(stagingIssues.length, 10);
+
+    const fixIssues = await sonarClient.searchIssues({ branch: 'night-shift/fix-GTz1etxs' });
+    assert.strictEqual(fixIssues.length, 9);
+    assert.strictEqual(fixIssues.some((i) => i.key === issueKey), false);
+
+    const gate = await sonarClient.qualityGate({ projectKey: 'p1', branch: 'b1' });
+    assert.strictEqual(gate.status, 'OK');
+
+    const issue = await sonarClient.getIssue(issueKey, 'staging');
+    assert.strictEqual(issue.key, issueKey);
+    assert.ok(Array.isArray(issue.tags));
+
+    await sonarClient.addComment(issueKey, 'test comment');
+    await sonarClient.setTags(issueKey, ['tag1']);
+    await sonarClient.deleteBranch({ projectKey: 'p1', branch: 'b1' });
+
+    assert.strictEqual(sonarClient.calls.addComment.length, 1);
+    assert.strictEqual(sonarClient.calls.setTags.length, 1);
+    assert.strictEqual(sonarClient.calls.deleteBranch.length, 1);
+  });
+
+  it('createReplayConfig builds 1 target with sanitized env', () => {
+    const home = '/tmp/fake-home';
+    const workspace = '/tmp/fake-workspace';
+    const runsDir = '/tmp/fake-runs';
+
+    const config = createReplayConfig({ workspace, runsDir, repoRoot: REPO_ROOT, home });
+
+    assert.strictEqual(config.targets.length, 1);
+    assert.deepStrictEqual(config.allowedPaths, ['src/']);
+    assert.deepStrictEqual(config.allowedRules, ['javascript:S7773']);
+    assert.deepStrictEqual(config.targetTestCommand, ['node_modules/.bin/mocha']);
+    assert.ok(config.strykerConfigPath.endsWith('drill/stryker.drill.json'));
+    assert.strictEqual(config.pushStaging, false);
+    assert.strictEqual(config.openPr, false);
+    assert.strictEqual(config.confirmOnStaging, false);
+  });
+
+  it('createRecordedSurgeon applies fix on temp git repo and supports reuse', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'gs-surgeon-test-'));
+    try {
+      cpSync(join(REPO_ROOT, 'drill', 'proving-ground', 'src'), join(tempDir, 'src'), { recursive: true });
+      cpSync(join(REPO_ROOT, 'drill', 'proving-ground', 'test'), join(tempDir, 'test'), { recursive: true });
+      cpSync(join(REPO_ROOT, 'drill', 'proving-ground', 'package.json'), join(tempDir, 'package.json'));
+
+      const git = (args) => execFileSync('git', args, { cwd: tempDir, encoding: 'utf8' });
+
+      git(['init', '-q']);
+      git(['checkout', '-b', 'staging']);
+      git(['config', 'user.name', 'Surgeon Test']);
+      git(['config', 'user.email', 'surgeon@test.invalid']);
+      git(['add', '-A']);
+      git(['commit', '-q', '-m', 'initial']);
+
+      const recordedFix = JSON.parse(readFileSync(join(REPO_ROOT, 'drill', 'replay', 'recorded-fix.json'), 'utf8'));
+      const recordedSonar = JSON.parse(readFileSync(join(REPO_ROOT, 'drill', 'replay', 'recorded-sonar.json'), 'utf8'));
+      const issue = recordedSonar.issues.find((i) => i.key === recordedFix.issueKey);
+
+      const config = { targetDir: tempDir, stagingBranch: 'staging', maxChangedLines: 20, allowedPaths: ['src/'] };
+      const surgeon = createRecordedSurgeon(recordedFix, { git });
+
+      const res1 = await surgeon({ issue, config });
+      assert.strictEqual(res1.ok, true);
+      assert.strictEqual(res1.branch, recordedFix.branch);
+      assert.strictEqual(res1.linesChanged, 2);
+      assert.strictEqual(res1.tirion, null);
+
+      const fixedContent = readFileSync(join(tempDir, 'src', 'numeric.js'), 'utf8');
+      assert.ok(fixedContent.includes('Number.isNaN(Number(value))'));
+
+      const commitCount1 = Number.parseInt(git(['rev-list', '--count', 'HEAD']).trim(), 10);
+
+      const res2 = await surgeon({ issue, config });
+      assert.strictEqual(res2.ok, true);
+      assert.strictEqual(res2.reused, true);
+      assert.strictEqual(res2.commit, res1.commit);
+
+      const commitCount2 = Number.parseInt(git(['rev-list', '--count', 'HEAD']).trim(), 10);
+      assert.strictEqual(commitCount1, commitCount2);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('resumeLine and summaryText format expected outputs', () => {
+    const resumedState = {
+      steps: {
+        surgeon_fix: { ok: true, commit: 'abcdef' },
+      },
+    };
+    assert.strictEqual(
+      resumeLine(resumedState),
+      'Fix already done, not calling Tirion again, re-running the proof only',
+    );
+
+    const emptyState = {};
+    assert.strictEqual(resumeLine(emptyState), null);
+
+    const provenState = {
+      steps: {
+        prover_prove: {
+          proven: true,
+          evidence: {
+            tests: { passing: 10 },
+            mutation: { killed: 2, total: 2, score: 1.0 },
+            sonar: { gate: 'OK' },
+          },
+        },
+        prover_land: { outcome: 'proven' },
+      },
+    };
+
+    const text = summaryText(provenState, { tirionCalls: 0, spendUsd: 0, elapsedSeconds: 15.2 });
+    assert.ok(text.includes('REPLAY (recorded SonarQube results)'));
+    assert.ok(text.includes('Tirion calls: 0'));
+    assert.ok(text.includes('VERDICT: PROVEN'));
+  });
+});

@@ -14,6 +14,14 @@ A human approves staging into main. The crew never merges to main, and it never 
 
 Built for the Night Shift hackathon (Sonar + Future AGI).
 
+## Try it in one command (no tokens)
+
+```bash
+node bin/replay.js
+```
+
+Replays recorded SonarQube results, runs real tests + Stryker on the fire-drill proving ground with a recorded fix (no Tirion), plants a planned SIGKILL mid-proof, restarts and re-runs only the proof, then prints the verdict. Needs Node 22+ and npm registry access to install the proving-ground test tools (mocha, Stryker); no SonarQube, GitHub, Future AGI or Gemini credentials and no calls to them. Takes about 9 seconds.
+
 ## The crew
 
 ```
