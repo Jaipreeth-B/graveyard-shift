@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import {
-  enclosingBlock, findNewIssues, isInfraReason, isIssueGone, issueKey, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeMutationReport,
+  enclosingBlock, findNewIssues, isInfraReason, isIssueGone, issueKey, land, mutateRange, passingCount, prove, pullRequestKey, redact, spawnExec, summarizeChangedLineMutants, summarizeMutationReport,
 } from '../src/crew/prover.js';
 
 const TOKEN = 'squ_secret_token_123';
@@ -372,6 +372,39 @@ test('summarizeMutationReport parses a sample mutation.json', () => {
   assert.equal(summarizeMutationReport({}).score, null);
   const many = summarizeMutationReport(report(Array.from({ length: 8 }, () => mutant('Survived'))));
   assert.equal(many.survivors.length, 5);
+});
+
+test('summarizeMutationReport and summarizeChangedLineMutants handle command-runner-style reports (Killed, Survived, Timeout only, no NoCoverage)', () => {
+  const sample = {
+    schemaVersion: '1.0',
+    files: {
+      'src/math.js': {
+        mutants: [
+          { id: '1', status: 'Killed', location: { start: { line: 10, column: 1 } } },
+          { id: '2', status: 'Timeout', location: { start: { line: 12, column: 1 } } },
+          { id: '3', status: 'Survived', location: { start: { line: 15, column: 1 } }, mutatorName: 'BinaryOperator' },
+        ],
+      },
+    },
+  };
+  const summary = summarizeMutationReport(sample);
+  assert.deepEqual(summary, {
+    killed: 2,
+    survived: 1,
+    noCoverage: 0,
+    total: 3,
+    score: 2 / 3,
+    survivors: [{ file: 'src/math.js', line: 15, replacement: 'BinaryOperator' }],
+  });
+
+  const fix = { changedRange: [10, 14] };
+  const cl = summarizeChangedLineMutants(sample, fix);
+  assert.deepEqual(cl, {
+    killed: 2,
+    survived: 0,
+    noCoverage: 0,
+    total: 2,
+  });
 });
 
 test('mutateRange widens by 2 lines and never starts below 1', () => {

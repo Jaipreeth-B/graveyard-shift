@@ -42,6 +42,16 @@ SonarQube Cloud ──▶ Scout ──▶ Surgeon ──▶ Prover ──▶ nig
 
 Crash safety: Omega checkpoints every step plus a durable tool journal. A supervisor restarts the crew after a kill, and finished work is never repeated — Tirion is never called twice for a fix it already committed.
 
+## Targets
+
+| Target | Repo | Main Branch | Stryker Runner | Max Mutate Lines | Time per Fix |
+|---|---|---|---|---|---|
+| `validator.js` | `MohanaKrishna090033/validator.js` | `master` | Mocha plugin | 200 | ~10–30 s |
+| `opentype.js` | `MohanaKrishna090033/opentype.js` | `master` | Mocha plugin | 200 | ~10–30 s |
+| `exceljs` | `MohanaKrishna090033/exceljs` | `master` | Mocha plugin | 300 | ~15–45 s |
+| `dayjs` | `MohanaKrishna090033/dayjs` | `master` | Jest runner | 200 | ~15–45 s |
+| `mathjs` | `MohanaKrishna090033/mathjs` | `develop` | Command runner | 120 | ~3–6 min (covered by 15 min `commandTimeoutMs`) |
+
 ## Status (Dec 19, 2026)
 
 Safety night `2026-12-19T0010-shift` on our `validator.js` fork (00:10–03:16 IST) — real numbers from `runs/2026-12-19T0010-shift/`:
@@ -108,7 +118,7 @@ To survive host-level WSL VM restarts that kill both the crew and supervisor ins
 Hard caps protect the night:
 - **Allowed paths**: `src/` only (never `test/`, config, lockfiles, manifests or `.github/`).
 - **Tirion call cap**: 150 calls per shift.
-- **Command time cap**: 15 minutes per test/mutation/scanner command.
+- **Command time cap**: 15 minutes per test/mutation/scanner command (covers mathjs Stryker command runner runs up to ~3–6 min).
 - **Model fallback**: Gemini fallback (`gemini-3.5-flash`, $10 budget) when the Claude plan runs out.
 - **Clock-in fire drill**: runs before touching real code; a failed drill refuses the night.
 

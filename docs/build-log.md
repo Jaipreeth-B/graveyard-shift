@@ -22,6 +22,8 @@ Fake-bug test now finds the enclosing method in class-based code (exceljs) and a
 
 Targets: opentype.js added (62 S7773 issues, 61 on tested lines; mocha 12 with Stryker 10.2); exceljs allows 300-line methods for the fake-bug window.
 
+Targets: mathjs added (74 S7773 issues). Its fake-bug test uses Stryker's command runner (full unit suite per fake bug), slower but strict. jsPDF was rejected: its Node tests run the built bundle, not src, so passing tests would not prove a src fix.
+
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).

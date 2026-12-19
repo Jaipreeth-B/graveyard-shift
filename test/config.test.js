@@ -170,7 +170,7 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   const c = loadConfig({ TARGETS_JSON: targetsFile, HOME: '/home/x' });
   const byName = Object.fromEntries(c.targets.map((t) => [t.name, t]));
 
-  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs']);
+  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs', 'mathjs']);
 
   const opentype = byName['opentype.js'];
   assert.equal(opentype.dir, '/home/x/ns-work/opentype.js');
@@ -224,6 +224,19 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   assert.deepEqual(byName.dayjs.allowedPaths, ['src/']);
   assert.equal(isPathAllowed('src/index.js', byName.dayjs), true);
   assert.equal(isPathAllowed('lib/utils/utils.js', byName.dayjs), false);
+
+  const mathjs = byName.mathjs;
+  assert.equal(mathjs.dir, '/home/x/ns-work/mathjs');
+  assert.equal(mathjs.key, 'mohanakrishna090033_mathjs-night-shift');
+  assert.equal(mathjs.repo, 'MohanaKrishna090033/mathjs');
+  assert.equal(mathjs.stagingBranch, 'night-shift/staging');
+  assert.equal(mathjs.mainBranch, 'develop');
+  assert.equal(mathjs.strykerConfigPath.endsWith('config/stryker.mathjs.json'), true);
+  assert.deepEqual(mathjs.testCommand, ['node_modules/.bin/mocha', 'test/unit-tests', '--recursive']);
+  assert.equal(mathjs.sonarSources, 'src');
+  assert.equal(mathjs.sonarTests, 'test');
+  assert.deepEqual(mathjs.allowedPaths, ['src/']);
+  assert.equal(mathjs.maxMutateLines, 120);
 });
 
 test('TARGETS_JSON entry without sonarSources/sonarTests defaults to src/test', () => {
