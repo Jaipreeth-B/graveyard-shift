@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, isAbsolute } from 'node:path';
@@ -179,7 +180,7 @@ test('targets file wires exceljs with lib/ allowedPaths and denies tests and con
   assert.equal(exceljs.mainBranch, 'master');
   assert.equal(exceljs.strykerConfigPath.endsWith('config/stryker.exceljs.json'), true);
   assert.deepEqual(exceljs.allowedPaths, ['lib/']);
-  assert.deepEqual(exceljs.testCommand, ['node_modules/.bin/mocha', '--require', 'spec/config/setup', '--require', 'spec/config/setup-unit', 'spec/unit', '--recursive']);
+  assert.deepEqual(exceljs.testCommand, ['node_modules/.bin/mocha', '--require', 'spec/config/setup', '--require', 'spec/config/setup-unit', 'spec/unit', 'spec/integration', '--recursive']);
 
   assert.equal(isPathAllowed('lib/utils/utils.js', exceljs), true);
   assert.equal(isPathAllowed('lib/doc/worksheet.js', exceljs), true);
@@ -224,4 +225,12 @@ test('TARGETS_JSON strykerConfigPath resolves relative paths against crew repo r
 
   assert.equal(tAbs.strykerConfigPath, '/abs/path/stryker.json');
   assert.equal(tHome.strykerConfigPath, '/home/x/custom/stryker.json');
+});
+
+test('config/stryker.exceljs.json includes integration tests in mochaOptions.spec', () => {
+  const configPath = new URL('../config/stryker.exceljs.json', import.meta.url);
+  const stryker = JSON.parse(readFileSync(configPath, 'utf8'));
+  assert.deepEqual(stryker.mochaOptions.spec, ['spec/unit/**/*.js', 'spec/integration/**/*.js']);
+  assert.equal(stryker.mochaOptions.require.includes('spec/config/setup'), true);
+  assert.equal(stryker.mochaOptions.require.includes('spec/config/setup-unit'), true);
 });

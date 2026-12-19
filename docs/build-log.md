@@ -16,6 +16,8 @@ drill config now also pins sonarSources src and sonarTests test, so targets with
 
 report fact-check now classifies fixes that ended in a crew error before landing as crew-error fixes (read from the shift ledger), so crew-error runs no longer fail fact-check; Surgeon sets a local git identity in a target clone that has none instead of failing the commit with "Author identity unknown".
 
+exceljs target now runs integration tests in both the target test command and its Stryker mocha spec (unit-only covered 73/99 S7773 issue lines, unit+integration 91/99; combined suite 1078 passing in ~5 s).
+
 ## 2026-12-18
 
 Tirion added the SonarQube GitHub Actions workflow (tests + coverage + quality gate).
