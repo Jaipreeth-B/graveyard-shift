@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isPathAllowed, loadConfig, readToken } from '../src/config.js';
 
 test('loadConfig() applies defaults and freezes', () => {
@@ -157,4 +158,39 @@ test('readToken() prefers SONAR_TOKEN, then the trimmed file, else throws', asyn
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('targets file wires exceljs with lib/ allowedPaths and denies tests and config files', () => {
+  const targetsFile = join(dirname(fileURLToPath(import.meta.url)), '..', 'config', 'targets.dayjs.json');
+  const c = loadConfig({ TARGETS_JSON: targetsFile, HOME: '/home/x' });
+  const byName = Object.fromEntries(c.targets.map((t) => [t.name, t]));
+
+  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'exceljs', 'dayjs']);
+
+  const exceljs = byName.exceljs;
+  assert.equal(exceljs.key, 'mohanakrishna090033_exceljs-night-shift');
+  assert.equal(exceljs.repo, 'MohanaKrishna090033/exceljs');
+  assert.equal(exceljs.stagingBranch, 'night-shift/staging');
+  assert.equal(exceljs.mainBranch, 'master');
+  assert.equal(exceljs.strykerConfigPath.endsWith('config/stryker.exceljs.json'), true);
+  assert.deepEqual(exceljs.allowedPaths, ['lib/']);
+  assert.deepEqual(exceljs.testCommand, ['node_modules/.bin/mocha', '--require', 'spec/config/setup', '--require', 'spec/config/setup-unit', 'spec/unit', '--recursive']);
+
+  assert.equal(isPathAllowed('lib/utils/utils.js', exceljs), true);
+  assert.equal(isPathAllowed('lib/doc/worksheet.js', exceljs), true);
+  assert.equal(isPathAllowed('lib/utils/utils.spec.js', exceljs), false);
+  assert.equal(isPathAllowed('lib/utils/utils.test.js', exceljs), false);
+  assert.equal(isPathAllowed('lib/utils/utils.config.js', exceljs), false);
+  assert.equal(isPathAllowed('lib/spec/helper.js', exceljs), false);
+  assert.equal(isPathAllowed('spec/unit/utils/utils.spec.js', exceljs), false);
+  assert.equal(isPathAllowed('src/index.js', exceljs), false);
+  assert.equal(isPathAllowed('package.json', exceljs), false);
+
+  assert.deepEqual(byName['validator.js'].allowedPaths, ['src/']);
+  assert.equal(isPathAllowed('src/utils/foo.js', byName['validator.js']), true);
+  assert.equal(isPathAllowed('lib/utils/utils.js', byName['validator.js']), false);
+
+  assert.deepEqual(byName.dayjs.allowedPaths, ['src/']);
+  assert.equal(isPathAllowed('src/index.js', byName.dayjs), true);
+  assert.equal(isPathAllowed('lib/utils/utils.js', byName.dayjs), false);
 });
