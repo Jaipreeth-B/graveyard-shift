@@ -334,3 +334,123 @@ export function renderReport(facts, opts = {}) {
   out.push(factsBlock(facts), '');
   return out.join('\n');
 }
+
+/** Truncates report body at line break before 60,000 characters if needed and appends truncation marker. */
+export function truncateReportBody(body, fullReportUrl) {
+  const CAP = 60000;
+  if (body.length <= CAP) return body;
+  let cut = body.slice(0, CAP);
+  const lastLineBreak = cut.lastIndexOf('\n');
+  if (lastLineBreak > 0) {
+    cut = cut.slice(0, lastLineBreak);
+  }
+  return `${cut}\n… (truncated; full report: ${fullReportUrl})`;
+}
+
+/** Renders a per-target report body for handover PRs (under size limit, no facts JSON block). */
+export function renderTargetReport(facts, targetName, opts = {}) {
+  const o = {
+    stagingBranch: 'night-shift/staging', mainBranch: 'master', targetRepo: 'MohanaKrishna090033/validator.js', ...opts,
+  };
+  const date = (facts.startedAt ?? facts.shiftId ?? '').slice(0, 10);
+  const shiftId = facts.shiftId ?? '';
+  const fullReportUrl = `https://github.com/MohanaKrishna090033/graveyard-shift/blob/main/runs/${shiftId}/report.md`;
+
+  const targetFixes = (facts.fixes ?? []).filter((f) => f.target === targetName || (!f.target && (facts.targets?.length ?? 0) <= 1));
+  const proven = targetFixes.filter((f) => f.landed);
+  const refused = targetFixes.filter((f) => f.outcome === 'refused');
+
+  const out = [
+    `# Graveyard Shift: night of ${date} (IST)`,
+    '',
+    `Shift \`${shiftId}\`.`,
+    '',
+    SUMMARY_HEADING,
+    '',
+    summary(facts, o),
+    '',
+  ];
+
+  const targetRow = facts.targets?.find((t) => t.name === targetName || t.key === targetName) ?? {
+    name: targetName, seen: targetFixes.length, tried: targetFixes.length, proven: proven.length, refused: refused.length, crewErrors: 0,
+  };
+
+  out.push('## Per-target summary', '');
+  out.push('| Target | Issues seen | Proven | Refused | Crew errors |', '|---|---|---|---|---|');
+  out.push(`| ${cell(targetRow.name)} | ${targetRow.seen ?? targetRow.tried ?? 0} | ${targetRow.proven} | ${targetRow.refused} | ${targetRow.crewErrors} |`);
+  out.push('');
+
+  out.push(RECEIPTS_HEADING, '');
+  if (proven.length) {
+    out.push('| Issue | File:line | Commit | Tests | Fake bugs killed | SonarQube | Staging confirmed |', '|---|---|---|---|---|---|---|');
+    for (const f of proven) {
+      const m = f.mutation;
+      const s = f.sonar;
+      const sonar = s ? `issue gone ${s.issueGone ? 'yes' : 'no'}, ${s.newIssueCount ?? '?'} new, gate ${s.gate ?? '?'}` : '-';
+      let staging = 'not checked';
+      if (f.stagingConfirmed === true) staging = 'yes';
+      else if (f.stagingConfirmed === false) staging = 'no';
+      else if (f.landed) staging = 'not recorded';
+      out.push(`| ${cell(f.issue?.rule ?? '-')} | ${cell(where(f))} | ${shortSha(f.commit)} | ${f.testsPassing ?? '?'} passing | ${m ? `${m.killed}/${m.total}` : '-'} | ${cell(sonar)} | ${staging} |`);
+    }
+  } else {
+    out.push('No fixes landed tonight.');
+  }
+  out.push('');
+
+  out.push('## Refusals', '');
+  if (refused.length) {
+    for (const f of refused) {
+      out.push(`- ${f.issue?.rule ?? f.runId} at ${where(f)}: stopped at ${WHERE[f.failedAt] ?? f.failedAt ?? 'an unknown step'}; ${refusalWhy(f)}.`);
+    }
+  } else {
+    out.push('No refusals tonight.');
+  }
+  out.push('');
+
+  out.push(DRILL_HEADING, '', ...drillSection(facts.drill), '');
+
+  out.push('## Incident timeline', '');
+  if (facts.incidents && facts.incidents.length) for (const i of facts.incidents) out.push(`- ${time(i.at)} ${incidentSentence(i)}`);
+  else out.push('No incidents tonight.');
+  out.push('');
+
+  out.push('## Checks', '', teamworkLine(o.teamwork, facts), '', ...factCheckLines(o.factCheck), '');
+
+  const usd = targetFixes.reduce((acc, f) => acc + (f.tirionUsdEstimate ?? 0), 0);
+  const groups = new Map();
+  for (const f of targetFixes) {
+    const key = `${f.tirionProvider ?? ''}|${f.tirionModel ?? ''}`;
+    if (!groups.has(key)) {
+      groups.set(key, { provider: f.tirionProvider, model: f.tirionModel, calls: 0, usd: 0 });
+    }
+    const g = groups.get(key);
+    g.calls += (f.tirionCalls > 0 ? f.tirionCalls : 1);
+    g.usd += (f.tirionUsdEstimate ?? 0);
+  }
+
+  out.push('## Cost', '');
+  if (groups.size === 0 || (groups.size === 1 && Array.from(groups.values())[0].provider === null)) {
+    out.push(`$${usd.toFixed(2)} estimated by Tirion (provider not recorded).`);
+  } else {
+    for (const g of groups.values()) {
+      if (!g.provider && !g.model) {
+        out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls (provider not recorded).`);
+      } else {
+        const profile = g.provider ?? 'unknown';
+        const model = g.model ?? 'unknown';
+        const billing = billingDescription(profile);
+        out.push(`$${g.usd.toFixed(2)} estimated by Tirion for ${g.calls} calls on ${profile}/${model} (${billing}).`);
+      }
+    }
+  }
+  if (facts.fallbackSwitchedAt) {
+    out.push(`Fallback to ${facts.tirionFallbackModel ?? 'gemini-3.5-flash'} started at ${time(facts.fallbackSwitchedAt)}.`);
+  }
+  out.push('');
+
+  out.push(`Full report: ${fullReportUrl}`, '');
+
+  const body = out.join('\n');
+  return truncateReportBody(body, fullReportUrl);
+}

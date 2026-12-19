@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { collectFacts } from '../src/report/facts.js';
-import { renderReport } from '../src/report/render.js';
+import { renderReport, renderTargetReport, truncateReportBody } from '../src/report/render.js';
 import { factCheck, savedNumbers } from '../src/report/fact-check.js';
 import { openHandoverPr } from '../src/report/handover.js';
 import { mergeTraces, runTeamworkCheck } from '../src/report/teamwork.js';
@@ -184,27 +184,31 @@ test('openHandoverPr creates vs updates vs skips and always passes --repo', asyn
   const skippedOff = await openHandoverPr({ config: { ...config, openPr: false }, reportPath: '/path/report.md', shiftId: 's1' });
   assert.equal(skippedOff.action, 'skipped');
 
-  // Skip when ahead_by is 0
+  // Skip when ahead_by is 0 via injectable git
   const calls0 = [];
   const gh0 = async (bin, args) => {
     calls0.push(args);
-    if (args[0] === 'api') return { code: 0, stdout: '0\n', stderr: '' };
     return { code: 0, stdout: '', stderr: '' };
   };
-  const skipped0 = await openHandoverPr({ config, reportPath: '/path/report.md', shiftId: 's1', gh: gh0 });
+  const git0 = async (args, cwd) => {
+    assert.deepEqual(args, ['rev-list', '--count', 'master..night-shift/staging']);
+    return '0\n';
+  };
+  const skipped0 = await openHandoverPr({ config, reportPath: '/path/report.md', shiftId: 's1', gh: gh0, git: git0 });
   assert.equal(skipped0.action, 'skipped');
-  assert.match(skipped0.reason, /no commits ahead/);
+  assert.equal(skipped0.reason, 'no commits ahead');
+  assert.equal(calls0.length, 0);
 
   // Create when ahead_by > 0 and no open PR
   const callsCreate = [];
   const ghCreate = async (bin, args) => {
     callsCreate.push(args);
-    if (args[0] === 'api' && args[1].includes('/compare/')) return { code: 0, stdout: '2\n', stderr: '' };
     if (args[0] === 'api' && args[1].includes('/pulls?state=open')) return { code: 0, stdout: '[]\n', stderr: '' };
     if (args[0] === 'pr' && args[1] === 'create') return { code: 0, stdout: 'https://github.com/foo/bar/pull/1\n', stderr: '' };
     return { code: 0, stdout: '', stderr: '' };
   };
-  const created = await openHandoverPr({ config, reportPath: '/path/report.md', shiftId: '2026-12-18T0909-shift', gh: ghCreate });
+  const git2 = async () => '2\n';
+  const created = await openHandoverPr({ config, reportPath: '/path/report.md', shiftId: '2026-12-18T0909-shift', gh: ghCreate, git: git2 });
   assert.equal(created.action, 'created');
   assert.equal(created.url, 'https://github.com/foo/bar/pull/1');
   for (const args of callsCreate) {
@@ -218,19 +222,120 @@ test('openHandoverPr creates vs updates vs skips and always passes --repo', asyn
   const callsUpdate = [];
   const ghUpdate = async (bin, args) => {
     callsUpdate.push(args);
-    if (args[0] === 'api' && args[1].includes('/compare/')) return { code: 0, stdout: '2\n', stderr: '' };
     if (args[0] === 'api' && args[1].includes('/pulls?state=open')) return { code: 0, stdout: JSON.stringify([{ number: 42, html_url: 'https://github.com/foo/bar/pull/42' }]), stderr: '' };
     if (args[0] === 'api' && args[1] === '--method' && args[2] === 'PATCH') return { code: 0, stdout: '', stderr: '' };
     if (args[0] === 'api' && args[1] === '--method' && args[2] === 'POST') return { code: 0, stdout: '', stderr: '' };
     return { code: 0, stdout: '', stderr: '' };
   };
-  const updated = await openHandoverPr({ config, reportPath: '/path/report.md', shiftId: '2026-12-18T0909-shift', gh: ghUpdate });
+  const updated = await openHandoverPr({ config, reportPath: '/path/report.md', shiftId: '2026-12-18T0909-shift', gh: ghUpdate, git: git2 });
   assert.equal(updated.action, 'updated');
   assert.equal(updated.url, 'https://github.com/foo/bar/pull/42');
-  assert.deepEqual(callsUpdate[0], ['api', 'repos/MohanaKrishna090033/validator.js/compare/master...night-shift/staging', '--jq', '.ahead_by']);
-  assert.deepEqual(callsUpdate[1], ['api', 'repos/MohanaKrishna090033/validator.js/pulls?state=open&head=MohanaKrishna090033:night-shift/staging&base=master']);
-  assert.deepEqual(callsUpdate[2], ['api', '--method', 'PATCH', 'repos/MohanaKrishna090033/validator.js/pulls/42', '-F', 'body=@/path/report.md']);
-  assert.deepEqual(callsUpdate[3], ['api', '--method', 'POST', 'repos/MohanaKrishna090033/validator.js/issues/42/comments', '-f', 'body=Night 2026-12-18T0909-shift added']);
+  assert.deepEqual(callsUpdate[0], ['api', 'repos/MohanaKrishna090033/validator.js/pulls?state=open&head=MohanaKrishna090033:night-shift/staging&base=master']);
+  assert.equal(callsUpdate[1][0], 'api');
+  assert.equal(callsUpdate[1][3], 'repos/MohanaKrishna090033/validator.js/pulls/42');
+  assert.equal(callsUpdate[2][0], 'api');
+  assert.equal(callsUpdate[2][3], 'repos/MohanaKrishna090033/validator.js/issues/42/comments');
+});
+
+test('huge report gets per-target body under cap with truncation marker', () => {
+  const shiftId = '2026-12-19T1623-shift';
+  const facts = {
+    shiftId,
+    startedAt: '2026-12-19T16:23:00.000Z',
+    counts: { tried: 2000, proven: 1500, refused: 500 },
+    targets: [{ name: 'huge-target', seen: 2000, tried: 2000, proven: 1500, refused: 500, crewErrors: 0 }],
+    fixes: Array.from({ length: 1500 }, (_, i) => ({
+      n: i + 1,
+      runId: `fix-${i + 1}`,
+      target: 'huge-target',
+      issue: { rule: `javascript:S${1000 + i}`, file: `src/file_${i}.js`, line: 10 },
+      outcome: 'proven',
+      commit: '1234567890abcdef',
+      landed: true,
+      testsPassing: 50,
+      mutation: { killed: 5, total: 5 },
+      sonar: { issueGone: true, newIssueCount: 0, gate: 'OK' },
+      stagingConfirmed: true,
+    })),
+    incidents: [],
+    rules: [],
+    timeSplit: { fixingSeconds: 100, provingSeconds: 200 },
+  };
+
+  const body = renderTargetReport(facts, 'huge-target');
+  assert.ok(body.length <= 60500, `Body length ${body.length} exceeded cap`);
+  assert.match(body, /… \(truncated; full report: https:\/\/github\.com\/MohanaKrishna090033\/graveyard-shift\/blob\/main\/runs\/2026-12-19T1623-shift\/report\.md\)/);
+  assert.equal(body.includes('<!-- graveyard-shift-facts'), false, 'PR body should not contain facts JSON comment');
+});
+
+test('per-target PR opening skips dayjs with 0 ahead and uses target dir/repo', async () => {
+  const config = {
+    ghBin: '/usr/bin/gh',
+    openPr: true,
+    targets: [
+      { name: 'validator.js', repo: 'MohanaKrishna090033/validator.js', mainBranch: 'master', stagingBranch: 'night-shift/staging', dir: '/repos/validator' },
+      { name: 'dayjs', repo: 'MohanaKrishna090033/dayjs', mainBranch: 'master', stagingBranch: 'night-shift/staging', dir: '/repos/dayjs' },
+    ],
+  };
+
+  const gitCalls = [];
+  const gitMock = async (args, cwd) => {
+    gitCalls.push({ args, cwd });
+    if (cwd === '/repos/validator') return '2\n';
+    if (cwd === '/repos/dayjs') return '0\n';
+    return '0\n';
+  };
+
+  const ghCalls = [];
+  const ghMock = async (bin, args) => {
+    ghCalls.push(args);
+    if (args[0] === 'api' && args[1].includes('/pulls?state=open')) return { code: 0, stdout: '[]\n', stderr: '' };
+    if (args[0] === 'pr' && args[1] === 'create') return { code: 0, stdout: 'https://github.com/MohanaKrishna090033/validator.js/pull/99\n', stderr: '' };
+    return { code: 0, stdout: '', stderr: '' };
+  };
+
+  const facts = {
+    shiftId: '2026-12-19T1623-shift',
+    startedAt: '2026-12-19T16:23:00.000Z',
+    counts: { tried: 2, proven: 2, refused: 0 },
+    targets: [
+      { name: 'validator.js', repo: 'MohanaKrishna090033/validator.js', seen: 2, tried: 2, proven: 2, refused: 0, crewErrors: 0 },
+      { name: 'dayjs', repo: 'MohanaKrishna090033/dayjs', seen: 0, tried: 0, proven: 0, refused: 0, crewErrors: 0 },
+    ],
+    fixes: [
+      { n: 1, runId: 'fix-01', target: 'validator.js', landed: true, commit: 'abc1234' },
+      { n: 2, runId: 'fix-02', target: 'validator.js', landed: true, commit: 'def5678' },
+    ],
+    incidents: [],
+    rules: [],
+    timeSplit: { fixingSeconds: 10, provingSeconds: 20 },
+  };
+
+  const result = await openHandoverPr({
+    config,
+    reportPath: '/path/report.md',
+    shiftId: '2026-12-19T1623-shift',
+    gh: ghMock,
+    git: gitMock,
+    facts,
+  });
+
+  assert.equal(result.prs.length, 2);
+  assert.equal(result.prs[0].target, 'validator.js');
+  assert.equal(result.prs[0].action, 'created');
+  assert.equal(result.prs[0].url, 'https://github.com/MohanaKrishna090033/validator.js/pull/99');
+
+  assert.equal(result.prs[1].target, 'dayjs');
+  assert.equal(result.prs[1].action, 'skipped');
+  assert.equal(result.prs[1].reason, 'no commits ahead');
+
+  assert.deepEqual(gitCalls, [
+    { args: ['rev-list', '--count', 'master..night-shift/staging'], cwd: '/repos/validator' },
+    { args: ['rev-list', '--count', 'master..night-shift/staging'], cwd: '/repos/dayjs' },
+  ]);
+
+  const ghRepos = ghCalls.filter((args) => args[0] === 'pr').map((args) => args[args.indexOf('--repo') + 1]);
+  assert.deepEqual(ghRepos, ['MohanaKrishna090033/validator.js']);
 });
 
 test('teamwork merge dedupes events and handles missing omega binary without throwing', async () => {

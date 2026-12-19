@@ -6,6 +6,8 @@ Tirion created the project skeleton: README, licence, package.json, .gitignore, 
 
 ## 2026-12-19
 
+Handover PRs carry each target's own part of the report (GitHub's 65,536-character limit), with a link to the full report.
+
 Safety night 2 (16:23-22:58, 6h35, 5 targets): drill passed, 175 fixes, 69 proven and landed, planned kill recovered with no repeated work. Fixed afterwards: per-target fact-check and handover PRs, clearer restart wording, multi-issue fixes on one line.
 
 Real nights now use all targets by default (config/targets.json).
