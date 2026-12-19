@@ -4,6 +4,20 @@ import { loadConfig } from '../config.js';
 import { defaultGit, changedRange, COMMIT_MARKER, findCommittedFix } from '../crew/surgeon.js';
 
 /**
+ * Ensures repository dependencies are installed in node_modules when missing.
+ * @param {{ repoRoot: string, exists: Function, runNpm: Function, log?: Function }} options
+ * @returns {{ installed: boolean }}
+ */
+export function ensureRepoDeps({ repoRoot, exists, runNpm, log = () => {} }) {
+  if (exists(join(repoRoot, 'node_modules', '@future-agi', 'omega-core'))) {
+    return { installed: false };
+  }
+  log('Installing repo dependencies (npm install)...');
+  runNpm(['install', '--prefer-offline', '--no-audit', '--no-fund'], repoRoot);
+  return { installed: true };
+}
+
+/**
  * Builds the replay configuration with a sanitized environment object that contains no secret tokens.
  * @param {{ workspace: string, runsDir: string, repoRoot: string, home: string }} options
  */

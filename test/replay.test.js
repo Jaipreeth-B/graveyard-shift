@@ -11,6 +11,7 @@ import {
   createRecordedSonarClient,
   createRecordedSurgeon,
   createReplayConfig,
+  ensureRepoDeps,
   resumeLine,
   summaryText,
 } from '../src/drill/replay.js';
@@ -180,5 +181,63 @@ describe('replay module', () => {
     assert.ok(text.includes('REPLAY (recorded SonarQube results)'));
     assert.ok(text.includes('Tirion calls: 0'));
     assert.ok(text.includes('VERDICT: PROVEN'));
+  });
+
+  it('ensureRepoDeps installs repo dependencies when node_modules/@future-agi/omega-core is missing', () => {
+    const repoRoot = '/test/repo/root';
+    const expectedCheckPath = join(repoRoot, 'node_modules', '@future-agi', 'omega-core');
+    const checkedPaths = [];
+    const runNpmCalls = [];
+    const loggedMessages = [];
+
+    const result = ensureRepoDeps({
+      repoRoot,
+      exists: (p) => {
+        checkedPaths.push(p);
+        return false;
+      },
+      runNpm: (args, cwd) => {
+        runNpmCalls.push({ args, cwd });
+      },
+      log: (msg) => {
+        loggedMessages.push(msg);
+      },
+    });
+
+    assert.deepStrictEqual(checkedPaths, [expectedCheckPath]);
+    assert.strictEqual(runNpmCalls.length, 1);
+    assert.deepStrictEqual(runNpmCalls[0], {
+      args: ['install', '--prefer-offline', '--no-audit', '--no-fund'],
+      cwd: repoRoot,
+    });
+    assert.deepStrictEqual(loggedMessages, ['Installing repo dependencies (npm install)...']);
+    assert.deepStrictEqual(result, { installed: true });
+  });
+
+  it('ensureRepoDeps skips install when node_modules/@future-agi/omega-core exists', () => {
+    const repoRoot = '/test/repo/root';
+    const expectedCheckPath = join(repoRoot, 'node_modules', '@future-agi', 'omega-core');
+    const checkedPaths = [];
+    const runNpmCalls = [];
+    const loggedMessages = [];
+
+    const result = ensureRepoDeps({
+      repoRoot,
+      exists: (p) => {
+        checkedPaths.push(p);
+        return true;
+      },
+      runNpm: (args, cwd) => {
+        runNpmCalls.push({ args, cwd });
+      },
+      log: (msg) => {
+        loggedMessages.push(msg);
+      },
+    });
+
+    assert.deepStrictEqual(checkedPaths, [expectedCheckPath]);
+    assert.strictEqual(runNpmCalls.length, 0);
+    assert.strictEqual(loggedMessages.length, 0);
+    assert.deepStrictEqual(result, { installed: false });
   });
 });

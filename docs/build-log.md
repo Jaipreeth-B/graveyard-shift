@@ -62,3 +62,5 @@ The fire drill caught our own regression: after the hash refinement, deliberatel
 
 Tirion landed the judge-ready documentation set (README, handover, hackathon brief) and recorded the Dec 19 night run state.
 
+Judge replay works in a fresh clone: node bin/replay.js now installs the repo's own dependencies (npm install --prefer-offline --no-audit --no-fund) when node_modules/@future-agi/omega-core is missing, because a fresh clone failed with ERR_MODULE_NOT_FOUND for @future-agi/omega-core.
+

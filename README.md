@@ -20,6 +20,8 @@ Built for the Night Shift hackathon (Sonar + Future AGI).
 node bin/replay.js
 ```
 
+From a fresh clone: `npm ci && node bin/replay.js`
+
 Replays recorded SonarQube results, runs real tests + Stryker on the fire-drill proving ground with a recorded fix (no Tirion), plants a planned SIGKILL mid-proof, restarts and re-runs only the proof, then prints the verdict. Needs Node 22+ and npm registry access to install the proving-ground test tools (mocha, Stryker); no SonarQube, GitHub, Future AGI or Gemini credentials and no calls to them. Takes about 9 seconds.
 
 ## The crew
@@ -140,7 +142,7 @@ The drill passes only if no behaviour-changing fix is proven and all bad fixes a
 
 ## Judge replay (pull-the-plug on the proving ground, no tokens)
 
-In progress for Milestone 4: one command that runs the pull-the-plug test on the proving ground without any SonarQube or model tokens, clearly labelled as a replay. It is not shipped yet; until it lands, the pull-the-plug test is the kill drill above plus the recorded kill runs in `runs/` (see `runs/2026-12-18T*`).
+Shipped as the one command above (`node bin/replay.js`), replaying recorded SonarQube results on the proving ground with no tokens.
 
 ## Tests and CI
 

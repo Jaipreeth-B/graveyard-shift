@@ -14,6 +14,7 @@ import {
   createRecordedSonarClient,
   createRecordedSurgeon,
   createReplayConfig,
+  ensureRepoDeps,
   resumeLine,
   summaryText,
 } from '../src/drill/replay.js';
@@ -93,8 +94,15 @@ async function runWorker(optsJson) {
 async function runSupervisor(keep) {
   console.log('=== GRAVEYARD SHIFT — JUDGE REPLAY ===');
   console.log(
-    'REPLAY (recorded SonarQube results) — no Tirion calls, no tokens, no SonarQube/GitHub/Gemini network. Only network use: npm install of the proving-ground test tools (mocha + Stryker) from the npm registry.',
+    "REPLAY (recorded SonarQube results) — no Tirion calls, no tokens, no SonarQube/GitHub/Gemini network. Only network use: npm install of this repo's dependencies if missing, and of the proving-ground test tools (mocha + Stryker) from the npm registry.",
   );
+
+  ensureRepoDeps({
+    repoRoot: REPO_ROOT,
+    exists: existsSync,
+    runNpm: (args, cwd) => execFileSync('npm', args, { cwd, stdio: 'inherit' }),
+    log: console.log,
+  });
 
   const startTime = Date.now();
   const tempDir = mkdtempSync(join(tmpdir(), 'gs-replay-'));
