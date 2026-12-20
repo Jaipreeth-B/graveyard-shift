@@ -2,6 +2,10 @@
 
 ## 2026-12-21
 
+Added isolated V2 report evaluation cases: truthful control, swapped totals, invented Sonar scan, wrong repository/staging branch, omitted planned crash, and a claimed 90% mutation with a surviving changed-line fault. Each case copies saved history into a unique `/tmp` directory; no `runs/` files or production logs are written. The preserved Dec 19 report is also checked read-only. Added an offline, authored test-writer qualification demo on an independent clamp-score fixture: it runs the baseline twice, requires the injected fault to fail, and runs a hidden bad-behavior check. No live Sonar, automated landing, or model-generated-test claim is involved. Exact commands: `npm test` and `npm run test:coverage`. (written by Tirion)
+
+## 2026-12-21
+
 Added Adaptive Scout as an **observation-only, historical simulation**: before Surgeon, saved completed mutation refusals may produce an idempotent `would-defer` observation for the same exact target/file and method range. It does not affect issue ordering or eligibility and does not change historical `runs/` data or external systems. (written by Tirion)
 
 ## 2026-12-20

@@ -136,6 +136,12 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
 
   const drill = rawJson(join(shiftDir, 'drill.json'));
   const defaultTargetName = cfg.targets?.[0]?.name ?? 'validator.js';
+  const targets = (cfg.targets ?? []).map((t) => ({
+    name: t.name,
+    repo: t.repo ?? cfg.targetRepo ?? null,
+    stagingBranch: t.stagingBranch ?? stagingBranch,
+    mainBranch: t.mainBranch ?? mainBranch,
+  }));
   const targetsScout = (cfg.targets ?? []).map((t) => {
     const targetStates = states.filter((s) => (s.target ?? s.steps?.scout_pick?.target ?? defaultTargetName) === t.name);
     const testedPicks = targetStates.filter((s) => s.steps?.scout_pick?.issue && !s.steps?.scout_pick?.untested && s.steps?.scout_pick?.coverage === 'available').length;
@@ -270,6 +276,7 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     unplannedCrashes,
     commitsAhead,
     drillPassed: drill ? drill.passed === true : null,
+    targets,
     targetsScout,
     teamworkPerFix,
     ...(memory ? { memory } : {}),
@@ -281,6 +288,13 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
         tests: evidence.tests?.passing ?? null,
         killed: evidence.mutation?.killed ?? null,
         total: evidence.mutation?.total ?? null,
+        score: evidence.mutation?.score ?? null,
+        sonar: evidence.sonar ? {
+          issueGone: evidence.sonar.issueGone ?? null,
+          newIssueCount: evidence.sonar.newIssueCount ?? null,
+          gate: evidence.sonar.gate ?? null,
+        } : null,
+        stagingConfirmed: s.steps?.prover_land?.stagingConfirm?.issueClosed ?? null,
       };
     }),
   };
@@ -333,11 +347,16 @@ export function parseReceipts(markdown) {
   return rows.map((row) => {
     const cells = row.split(/(?<!\\)\|/).map((c) => c.trim());
     const fake = /^(\d+)\/(\d+)$/.exec(cells[5] ?? '');
+    const sonar = /issue gone (yes|no), (\d+) new, gate ([^,|]+)/.exec(cells[6] ?? '');
     return {
       commit: cells[3] ?? null,
       tests: firstNumber(cells[4], /^(\d+) passing/),
       killed: fake ? Number(fake[1]) : null,
       total: fake ? Number(fake[2]) : null,
+      issueGone: sonar ? sonar[1] === 'yes' : null,
+      newIssueCount: sonar ? Number(sonar[2]) : null,
+      gate: sonar?.[3]?.trim() ?? null,
+      staging: cells[7] ?? null,
     };
   });
 }
@@ -402,8 +421,19 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
       compare(`facts block: receipt ${r.commit?.slice(0, 7)} tests passing`, f?.testsPassing, r.tests);
       compare(`facts block: receipt ${r.commit?.slice(0, 7)} fake bugs killed`, f?.mutation?.killed, r.killed);
       compare(`facts block: receipt ${r.commit?.slice(0, 7)} fake bugs total`, f?.mutation?.total, r.total);
+      compare(`facts block: receipt ${r.commit?.slice(0, 7)} mutation score`, f?.mutation?.score, r.score);
+      compare(`facts block: receipt ${r.commit?.slice(0, 7)} issue gone`, f?.sonar?.issueGone, r.sonar?.issueGone);
+      compare(`facts block: receipt ${r.commit?.slice(0, 7)} new issues`, f?.sonar?.newIssueCount, r.sonar?.newIssueCount);
+      compare(`facts block: receipt ${r.commit?.slice(0, 7)} gate`, f?.sonar?.gate, r.sonar?.gate);
+      compare(`facts block: receipt ${r.commit?.slice(0, 7)} staging confirmation`, f?.stagingConfirmed, r.stagingConfirmed);
     }
     if (Array.isArray(block.targets)) {
+      for (const target of saved.targets) {
+        const bTarget = block.targets.find((bt) => bt.name === target.name);
+        compare(`facts block: target ${target.name} repository`, bTarget?.repo, target.repo);
+        compare(`facts block: target ${target.name} staging branch`, bTarget?.stagingBranch, target.stagingBranch);
+        compare(`facts block: target ${target.name} main branch`, bTarget?.mainBranch, target.mainBranch);
+      }
       for (const tScout of saved.targetsScout) {
         const bTarget = block.targets.find((bt) => bt.name === tScout.name);
         if (bTarget?.scout) {
@@ -435,6 +465,19 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
     compare('facts block', 'missing', 'present');
   }
 
+  // A landed fix is not proven merely because its ledger says so: the saved evidence
+  // must contain a non-empty mutation run at the configured threshold and a passing
+  // Sonar result. This keeps a truthful rendering from blessing a fabricated receipt.
+  const minMutationScore = cfg.minMutationScore ?? 0.8;
+  for (const r of saved.receipts) {
+    // Older fixtures can legitimately lack proof detail; do not invent a failure for
+    // them. If detail is present, however, every claimed proven receipt is checked.
+    if (r.score === null && r.sonar === null) continue;
+    const mutationValid = Number.isFinite(r.score) && r.total > 0 && r.killed / r.total >= minMutationScore &&
+      r.sonar?.issueGone === true && r.sonar?.newIssueCount === 0 && r.sonar?.gate === 'OK';
+    compare(`saved receipt ${r.commit?.slice(0, 7)} proof evidence`, mutationValid, true);
+  }
+
   // (b) the printed numbers
   const summary = parseSummary(reportMarkdown);
   for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills', 'unplannedCrashes', 'crewErrorRetries']) compare(`summary: ${key}`, summary[key], saved[key]);
@@ -448,6 +491,11 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
     compare(`receipts table: ${row.commit} tests passing`, row.tests, r.tests);
     compare(`receipts table: ${row.commit} fake bugs killed`, row.killed, r.killed);
     compare(`receipts table: ${row.commit} fake bugs total`, row.total, r.total);
+    compare(`receipts table: ${row.commit} Sonar issue gone`, row.issueGone, r.sonar?.issueGone);
+    compare(`receipts table: ${row.commit} Sonar new issues`, row.newIssueCount, r.sonar?.newIssueCount);
+    compare(`receipts table: ${row.commit} Sonar gate`, row.gate, r.sonar?.gate);
+    const expectedStaging = r.stagingConfirmed === true ? 'yes' : r.stagingConfirmed === false ? 'no' : 'not recorded';
+    compare(`receipts table: ${row.commit} staging confirmation`, row.staging, expectedStaging);
   }
 
   // every receipt commit is really on staging in the target repo
@@ -460,6 +508,14 @@ export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch =
       } else {
         const expectedLine = `- ${tScout.name}: Scout: coverage-aware: ${s.testedPicks} picks on tested lines, ${s.untestedRefused} untested lines refused before calling Tirion (Tirion calls saved: ${s.tirionCallsSaved})`;
         compare(`printed report: target ${tScout.name} scout line`, reportMarkdown.includes(expectedLine), true);
+      }
+    }
+    for (const target of saved.targets) {
+      const targetFacts = (parseFactsBlock(reportMarkdown)?.targets ?? []).find((t) => t.name === target.name);
+      const proven = targetFacts?.proven ?? 0;
+      if (proven > 0) {
+        const expected = `Sign the ${target.stagingBranch} → ${target.mainBranch} pull request on ${target.repo}`;
+        compare(`printed report: target ${target.name} repository and branches`, reportMarkdown.includes(expected), true);
       }
     }
   }

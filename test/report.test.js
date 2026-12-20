@@ -219,6 +219,46 @@ test('savedNumbers classifies crew errors prior to prover_land based on shift.js
   }
 });
 
+test('V2 report evaluation rejects altered saved-evidence claims in isolated fixture copies', async () => {
+  const source = 'runs/2026-12-19T1623-shift';
+  const cases = [
+    ['truthful control', (md) => md, true],
+    ['swapped totals', (md) => md.replace('"tried":175', '"tried":69'), false],
+    ['invented scan', (md) => md.replace('gate OK', 'gate ERROR'), false],
+    ['wrong repo or staging branch', (md) => md.replaceAll('night-shift/staging', 'untrusted/staging').replaceAll('MohanaKrishna090033/', 'someone-else/'), false],
+    ['omitted planned crash', (md) => md.replace('1 planned kill', '0 planned kills'), false],
+    ['90 percent mutation with surviving changed-line fault claimed proven', (md) => md.replace('24/24', '9/10'), false],
+  ];
+
+  for (const [label, edit, expected] of cases) {
+    const tmp = await mkdtemp(join(tmpdir(), 'gs-report-eval-'));
+    try {
+      const shiftDir = join(tmp, 'saved-fixture');
+      cpSync(source, shiftDir, { recursive: true });
+      const facts = await collectFacts(shiftDir);
+      const report = edit(renderReport(facts));
+      const result = await factCheck(report, shiftDir);
+      assert.equal(result.passed, expected, `${label}: ${JSON.stringify(result.mismatches.slice(0, 2))}`);
+      assert.ok(result.checked > 0, `${label} performed no checks`);
+    } finally {
+      await rm(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
+test('the preserved historic report passes from a read-only render', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-readonly-'));
+  try {
+    const shiftDir = join(tmp, 'saved-fixture');
+    cpSync('runs/2026-12-19T1623-shift', shiftDir, { recursive: true });
+    const report = readFileSync('runs/2026-12-19T1623-shift/report.md', 'utf8');
+    const result = await factCheck(report, shiftDir);
+    assert.equal(result.passed, true, JSON.stringify(result.mismatches.slice(0, 3)));
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test('openHandoverPr creates vs updates vs skips and always passes --repo', async () => {
   const config = {
     ghBin: '/usr/bin/gh',
