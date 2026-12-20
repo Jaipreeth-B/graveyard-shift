@@ -140,51 +140,97 @@ function savedMutationRange(state) {
   const text = mutation?.mutate ?? mutation?.range ?? mutation?.changedRange;
   if (typeof text !== 'string') return null;
   const match = /^(.*):(\d+)(?:-(\d+))?$/.exec(text.replaceAll('\\', '/'));
-  if (!match) return null;
-  return { file: match[1], start: Number(match[2]), end: Number(match[3] ?? match[2]) };
+  if (!match || !match[1]) return null;
+  const start = Number(match[2]);
+  const end = Number(match[3] ?? match[2]);
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start) return null;
+  return { file: match[1], start, end };
 }
 
-function completedMutationHistory(runsDir) {
+function safeReadJson(path) {
+  try {
+    return readJsonFile(path, null);
+  } catch {
+    return null;
+  }
+}
+
+function fixSequence(name) {
+  const match = FIX_FOLDER.exec(name);
+  return match ? Number(match[1]) : null;
+}
+
+function completedMutationHistory(runsDir, { onlyShift = null, excludeShift = null } = {}) {
   const records = [];
   if (!runsDir || !existsSync(runsDir)) return records;
-  for (const shiftEntry of readdirSync(runsDir, { withFileTypes: true })) {
-    if (!shiftEntry.isDirectory()) continue;
+  let shiftEntries;
+  try {
+    shiftEntries = readdirSync(runsDir, { withFileTypes: true });
+  } catch {
+    return records;
+  }
+  for (const shiftEntry of shiftEntries) {
+    if (!shiftEntry.isDirectory() || (onlyShift && shiftEntry.name !== onlyShift) || shiftEntry.name === excludeShift) continue;
     const shiftDir = join(runsDir, shiftEntry.name);
-    const ledger = readJsonFile(join(shiftDir, 'shift.json'), null);
-    for (const fixEntry of readdirSync(shiftDir, { withFileTypes: true })) {
-      if (!fixEntry.isDirectory() || !FIX_FOLDER.test(fixEntry.name)) continue;
+    const ledger = safeReadJson(join(shiftDir, 'shift.json'));
+    const startedAt = ledger?.startedAt;
+    if (!Array.isArray(ledger?.fixes) || !Number.isFinite(Date.parse(startedAt))) continue;
+    let fixEntries;
+    try {
+      fixEntries = readdirSync(shiftDir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const fixEntry of fixEntries) {
+      const sequence = fixSequence(fixEntry.name);
+      if (!fixEntry.isDirectory() || sequence === null) continue;
       const fixDir = join(shiftDir, fixEntry.name);
       if (!existsSync(join(fixDir, 'done.json'))) continue;
-      const state = readJsonFile(join(fixDir, 'state.json'), null);
+      const state = safeReadJson(join(fixDir, 'state.json'));
       const issue = state?.steps?.scout_pick?.issue;
-      const ledgerFix = ledger?.fixes?.find((f) => f.runId === fixEntry.name);
+      const ledgerFix = ledger.fixes.find((f) => f?.runId === fixEntry.name);
       const target = state?.target ?? state?.steps?.scout_pick?.target ?? ledgerFix?.target ?? null;
-      const range = savedMutationRange(state);
       const landing = state?.steps?.prover_land;
-      if (!issue?.file || !target) continue;
+      if (!issue || typeof issue.file !== 'string' || !issue.file || typeof target !== 'string' || !target ||
+          !landing || !['proven', 'refused'].includes(landing.outcome)) continue;
       records.push({
-        target, file: issue.file, range,
-        refusedMutation: landing?.outcome === 'refused' && landing?.failedAt === 'mutation',
-        landed: landing?.outcome === 'proven',
-        order: `${ledger?.startedAt ?? ''}/${fixEntry.name}`,
+        target, file: issue.file.replaceAll('\\', '/'), range: savedMutationRange(state),
+        refusedMutation: landing.outcome === 'refused' && landing.failedAt === 'mutation',
+        landed: landing.outcome === 'proven',
+        shiftId: shiftEntry.name, startedAt, sequence,
       });
     }
   }
-  return records.sort((a, b) => a.order.localeCompare(b.order));
+  return records.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || a.sequence - b.sequence);
+}
+
+function beforeSequence(before) {
+  if (before && typeof before === 'object') return { startedAt: before.startedAt, sequence: before.sequence };
+  const match = /^(.*)\/(?:fix-)?(\d+)$/.exec(String(before ?? ''));
+  return match ? { startedAt: match[1], sequence: Number(match[2]) } : null;
+}
+
+function isBefore(record, before) {
+  const boundary = beforeSequence(before);
+  if (!boundary) return true;
+  return Date.parse(record.startedAt) < Date.parse(boundary.startedAt) ||
+    (record.startedAt === boundary.startedAt && record.sequence < boundary.sequence);
 }
 
 /**
  * Observation-only historical simulation: three post-landing mutation refusals for the exact target/file
  * whose saved method ranges contain the incoming line produce a would-defer decision. It never changes Scout.
  */
-export function adaptiveScoutObservation({ runsDir, issue, now = new Date(), deadline = null, before = null }) {
+export function adaptiveScoutObservation({ runsDir, issue, history = null, now = new Date(), deadline = null, before = null }) {
   const target = issue?.target ?? issue?.targetName ?? null;
-  const file = issue?.file;
+  const file = typeof issue?.file === 'string' ? issue.file.replaceAll('\\', '/') : null;
   const line = Number(issue?.line);
-  const history = completedMutationHistory(runsDir).filter((r) => r.target === target && r.file === file && (!before || r.order < before));
+  const usableLine = Number.isSafeInteger(line) && line >= 1;
+  const records = history ?? completedMutationHistory(runsDir);
+  const matching = records.filter((r) => r.target === target && r.file === file && isBefore(r, before));
   let lastLanding = -1;
-  history.forEach((r, i) => { if (r.landed) lastLanding = i; });
-  const prior = history.slice(lastLanding + 1).filter((r) => r.refusedMutation && r.range?.file === file && line >= r.range.start && line <= r.range.end);
+  matching.forEach((r, i) => { if (r.landed) lastLanding = i; });
+  const prior = usableLine ? matching.slice(lastLanding + 1).filter((r) => r.refusedMutation && r.range?.file === file && line >= r.range.start && line <= r.range.end) : [];
   const remaining = deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - now.getTime()) / 1000)) : null;
   return {
     observational: true,
@@ -425,6 +471,9 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
   }
 
   const fixConfig = { ...config, runsDir: dir, useFallback: ledger.provider === 'fallback' };
+  // Historical runs are immutable for this shift. Only the current shift is reread so a completed
+  // fix can invalidate older refusals before the next Surgeon call.
+  const priorMutationHistory = completedMutationHistory(config.runsDir, { excludeShift: shiftId });
   const attempts = new Map();
 
   const record = (entry, issue) => {
@@ -507,20 +556,30 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
 
     const fixConfig = { ...activeTargetConfig, runsDir: dir, useFallback: ledger.provider === 'fallback' };
     const observe = ({ issue, rd, runId: observedRunId }) => {
-      const observation = adaptiveScoutObservation({
-        runsDir: config.runsDir,
-        issue: { ...issue, target: activeTarget.name },
-        now: now(),
-        deadline: ledger.deadline,
-        before: `${ledger.startedAt}/${runId}`,
-      });
-      rd.saveStep('adaptive_observation', observation);
-      if (observation.wouldDefer && !rd.readLog().some((entry) => entry.event === 'scout.adaptive_would_defer' && entry.fix === observedRunId)) {
-        rd.log('scout', 'scout.adaptive_would_defer',
-          `Adaptive Scout would defer ${issue.rule} ${issue.file}:${issue.line} after ${observation.priorMutationRefusals} historical mutation refusals (observation only)`,
-          { ...observation, fix: observedRunId, target: activeTarget.name });
+      try {
+        const currentHistory = completedMutationHistory(config.runsDir, { onlyShift: shiftId });
+        const observation = adaptiveScoutObservation({
+          runsDir: config.runsDir,
+          history: [...priorMutationHistory, ...currentHistory],
+          issue: { ...issue, target: activeTarget.name },
+          now: now(),
+          deadline: ledger.deadline,
+          before: { startedAt: ledger.startedAt, sequence: n },
+        });
+        try {
+          if (observation.wouldDefer && !rd.readLog().some((entry) => entry.event === 'scout.adaptive_would_defer' && entry.fix === observedRunId)) {
+            rd.log('scout', 'scout.adaptive_would_defer',
+              `Adaptive Scout would defer ${issue.rule} ${issue.file}:${issue.line} after ${observation.priorMutationRefusals} historical mutation refusals (observation only)`,
+              { ...observation, fix: observedRunId, target: activeTarget.name });
+          }
+        } catch {
+          // Observation logging is not part of the Surgeon path.
+        }
+        return observation;
+      } catch (err) {
+        // Historical corruption or an unavailable observation sink must never block Surgeon.
+        return { observational: true, historicalSimulationOnly: true, unavailable: true, reason: String(err?.message ?? err) };
       }
-      return observation;
     };
 
     let result = null;

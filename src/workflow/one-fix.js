@@ -200,8 +200,16 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     if (observe) {
       const savedObservation = state.steps.adaptive_observation;
       if (!savedObservation) {
-        const observation = await observe({ issue, runId, rd, state });
-        if (observation) rd.saveStep('adaptive_observation', observation);
+        // Adaptive Scout is observational only. Corrupt history or an unavailable observation
+        // sink must not prevent the Surgeon from receiving the issue.
+        try {
+          const observation = await observe({ issue, runId, rd, state });
+          if (observation) {
+            try { rd.saveStep('adaptive_observation', observation); } catch { /* non-blocking telemetry */ }
+          }
+        } catch {
+          // Deliberately continue to Surgeon; observation has no scheduling authority.
+        }
       }
     }
 

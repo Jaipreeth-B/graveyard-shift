@@ -124,6 +124,27 @@ test('Adaptive Scout observes three matching historical mutation refusals, inval
   }
 });
 
+test('Adaptive Scout ignores malformed and incomplete history and orders fix-100 after fix-99', async () => {
+  const runsDir = await mkdtemp(join(tmpdir(), 'gs-adaptive-invalid-'));
+  try {
+    mkdirSync(join(runsDir, 'broken', 'fix-01'), { recursive: true });
+    writeFileSync(join(runsDir, 'broken', 'shift.json'), '{not json');
+    writeFileSync(join(runsDir, 'broken', 'fix-01', 'done.json'), '{}');
+    writeFileSync(join(runsDir, 'broken', 'fix-01', 'state.json'), '{not json');
+
+    savedFix(runsDir, 'ordered-99', 'fix-99', 'target-a', 'src/x.js', 'refused', '5-18', '2026-12-12T00:00:00.000Z');
+    savedFix(runsDir, 'ordered-100', 'fix-100', 'target-a', 'src/x.js', 'proven', 'not-a-range', '2026-12-12T00:00:00.000Z');
+    mkdirSync(join(runsDir, 'incomplete', 'fix-01'), { recursive: true });
+    writeFileSync(join(runsDir, 'incomplete', 'shift.json'), JSON.stringify({ startedAt: '2026-12-13T00:00:00.000Z', fixes: [] }));
+    writeFileSync(join(runsDir, 'incomplete', 'fix-01', 'state.json'), JSON.stringify({ steps: { scout_pick: { issue: { file: 'src/x.js' } } } }));
+
+    const result = adaptiveScoutObservation({ runsDir, issue: { target: 'target-a', file: 'src/x.js', line: 10 } });
+    assert.equal(result.decision, 'no-defer'); // fix-100 landed without a range and invalidated fix-99
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('refuse-list: addRefusal writes atomically with an IST time; refusedKeys lists the keys', async () => {
   const { runsDir } = await setup();
   try {
