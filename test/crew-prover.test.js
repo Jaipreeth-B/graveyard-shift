@@ -19,7 +19,7 @@ const fix = {
   commitIdentity: { commit: 'abc1234', baseCommit: 'base1234', branch: 'night-shift/fix-ssue0001' },
 };
 
-const mutant = (status, line = 3, replacement = '"x"') => ({
+const mutant = (status, line = 2, replacement = '"x"') => ({
   id: String(Math.random()), mutatorName: 'StringLiteral', replacement, status,
   location: { start: { line, column: 1 }, end: { line, column: 5 } },
 });
@@ -31,7 +31,7 @@ async function setup() {
   return { dir, config };
 }
 
-function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, strykerStderr = '', strykerCode = 0, dirtyProof = false, movedProof = false } = {}) {
+function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, strykerStderr = '', strykerCode = 0, dirtyProof = false, dirtyAfterMutation = false, movedProof = false } = {}) {
   const calls = [];
   const exec = async (cmd, args, opts) => {
     calls.push({ cmd, args, opts });
@@ -40,7 +40,7 @@ function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, stryker
       if (args[0] === 'rev-parse' && args[1] === 'abc1234^') return { code: 0, stdout: 'base1234\n', stderr: '', seconds: 0 };
       if (args[0] === 'rev-parse' && args[1] === 'HEAD' && movedProof) return { code: 0, stdout: 'moved\n', stderr: '', seconds: 0 };
       if (args[0] === 'rev-parse') return { code: 0, stdout: 'abc1234\n', stderr: '', seconds: 0 };
-      if (args[0] === 'status') return { code: 0, stdout: dirtyProof ? ' M src/lib/isInt.js\n' : '', stderr: '', seconds: 0 };
+      if (args[0] === 'status') return { code: 0, stdout: dirtyProof || (dirtyAfterMutation && calls.some((c) => c.cmd === 'node_modules/.bin/stryker')) ? ' M src/lib/isInt.js\n' : '', stderr: '', seconds: 0 };
       if (args[0] === 'diff' && args[1] === '--name-only') return { code: 0, stdout: 'src/lib/isInt.js\n', stderr: '', seconds: 0 };
       if (args[0] === 'diff' && args[1] === '--numstat') return { code: 0, stdout: '1\t1\n', stderr: '', seconds: 0 };
       if (args[0] === 'diff') return { code: 0, stdout: '@@ -2 +2 @@\n', stderr: '', seconds: 0 };
@@ -125,6 +125,13 @@ test('proof checkout refuses a dirty or moved proof branch before running gates'
   }
 });
 
+test('tracked edits introduced during proof fail closed before a successful verdict', async () => {
+  const { verdict } = await run({ exec: { mutants: killedAll, dirtyAfterMutation: true } });
+  assert.equal(verdict.proven, false);
+  assert.equal(verdict.failedAt, 'git');
+  assert.equal(verdict.reason, 'proof checkout became dirty during proof');
+});
+
 test('zero mutants is refused: no proof we do not have', async () => {
   const { verdict } = await run({ exec: { mutants: [mutant('CompileError'), mutant('Ignored')] } });
   assert.equal(verdict.proven, false);
@@ -150,7 +157,7 @@ test('Stryker non-zero exit with stderr and no report includes stderr detail in 
 });
 
 test('score below threshold fails at mutation, with survivors', async () => {
-  const mutants = [mutant('Killed', 3), mutant('Survived', 1, '""'), mutant('NoCoverage', 5), mutant('Killed', 3)];
+  const mutants = [mutant('Killed', 2), mutant('Survived', 1, '""'), mutant('NoCoverage', 5), mutant('Killed', 3)];
   const { verdict, calls, scanCalls, config } = await run({ exec: { mutants } });
   assert.equal(verdict.failedAt, 'mutation');
   assert.match(verdict.reason, /0\.50 below 0\.8/);
@@ -453,7 +460,7 @@ test('summarizeMutationReport and summarizeChangedLineMutants handle command-run
     survivors: [{ file: 'src/math.js', line: 15, replacement: 'BinaryOperator' }],
   });
 
-  const fix = { changedRange: [10, 14] };
+  const fix = { file: 'src/math.js', changedRange: [10, 14] };
   const cl = summarizeChangedLineMutants(sample, fix);
   assert.deepEqual(cl, {
     killed: 2,
@@ -1100,6 +1107,17 @@ test('safety rule: Survived on changed line causes refusal', async () => {
   }
 });
 
+test('safety rule: survivor at 90% is still refused', async () => {
+  const { verdict } = await run({ exec: { mutants: [
+    ...Array.from({ length: 9 }, () => mutant('Killed', 3)),
+    mutant('Survived', 2, '""'),
+  ] } });
+  assert.equal(verdict.proven, false);
+  assert.equal(verdict.failedAt, 'mutation');
+  assert.equal(verdict.reason, 'a fake bug on the changed line itself survived');
+  assert.equal(verdict.evidence.mutation.score, 0.9);
+});
+
 test('safety rule: all killed on changed line + block score 0.85 is proven', async () => {
   const { dir, config } = await setup();
   try {
@@ -1125,7 +1143,7 @@ test('safety rule: all killed on changed line + block score 0.85 is proven', asy
   }
 });
 
-test('safety rule: no mutants on changed line + block score 0.90 is proven', async () => {
+test('safety rule: no direct mutants + block score 0.90 is refused', async () => {
   const { dir, config } = await setup();
   try {
     await mkdir(join(dir, 'src/lib'), { recursive: true });
@@ -1138,9 +1156,10 @@ test('safety rule: no mutants on changed line + block score 0.90 is proven', asy
     const verdict = await prove({
       fix: { ...fix, changedRange: [2, 2] }, issue, config, sonarClient: fakeSonar(), scan: fakeScan().scan, exec: ex.exec, now, token: TOKEN,
     });
-    assert.equal(verdict.proven, true);
+    assert.equal(verdict.proven, false);
+    assert.equal(verdict.failedAt, 'mutation');
+    assert.equal(verdict.reason, 'no direct mutants on the edited hunks');
     assert.equal(verdict.evidence.mutation.score, 0.9);
-    assert.deepEqual(verdict.evidence.mutation.changedLine, { total: 0, killed: 0, survived: 0, noCoverage: 0 });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

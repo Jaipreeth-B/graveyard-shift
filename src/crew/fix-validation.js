@@ -4,7 +4,7 @@ export function changedRanges(diff) {
   for (const m of String(diff ?? '').matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
     const start = Number(m[1]);
     const count = m[2] === undefined ? 1 : Number(m[2]);
-    ranges.push([start, count === 0 ? start : start + count - 1]);
+    if (count > 0) ranges.push([start, start + count - 1]);
   }
   return ranges;
 }
@@ -37,8 +37,9 @@ export async function validateCommitDiff({ git, baseCommit, commit, file, maxCha
     if (!Number.isInteger(linesChanged) || linesChanged < 1 || linesChanged > maxChangedLines) {
       return { ok: false, reason: `committed diff changed ${added}+/${deleted}- lines; allowed 1..${maxChangedLines}` };
     }
-    const ranges = changedRanges(await git(['diff', '-U0', baseCommit, commit, '--', file]));
-    if (!ranges.length) return { ok: false, reason: `no committed hunks found for ${file}` };
+    const diff = await git(['diff', '-U0', baseCommit, commit, '--', file]);
+    if (!/^@@ /m.test(String(diff))) return { ok: false, reason: `no committed hunks found for ${file}` };
+    const ranges = changedRanges(diff);
     return { ok: true, baseCommit, commit, file, changedRanges: ranges, changedRange: changedRangeFromRanges(ranges), linesChanged };
   } catch (err) {
     return { ok: false, reason: `could not validate committed diff: ${err?.message ?? err}` };

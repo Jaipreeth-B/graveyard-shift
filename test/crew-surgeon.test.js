@@ -265,7 +265,7 @@ test('defaultGit runs config.gitBin by absolute path in targetDir', async () => 
 
 test('changedRange spans the new side of all hunks', () => {
   const diff = '@@ -2 +2 @@\n-a\n+b\n@@ -10,3 +10,4 @@\n@@ -20,2 +21,0 @@\n';
-  assert.deepEqual(changedRange(diff), [2, 21]);
+  assert.deepEqual(changedRange(diff), [2, 13]);
   assert.equal(changedRange(''), null);
 });
 

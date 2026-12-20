@@ -565,7 +565,7 @@ test('runDrill() B3 bad fix classification caught by real prover sonar step when
         writeFileSync(reportPath, JSON.stringify({
           files: {
             'src/parse.js': {
-              mutants: [{ status: 'Killed', location: { start: { line: 1, column: 1 }, end: { line: 20, column: 1 } } }],
+              mutants: [{ status: 'Killed', location: { start: { line: targetLine, column: 1 }, end: { line: targetLine, column: 1 } } }],
             },
           },
         }));

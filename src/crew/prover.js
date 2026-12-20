@@ -232,24 +232,37 @@ export function summarizeMutationReport(report) {
 /**
  * Counts mutants whose start line falls within fix.changedRange.
  */
+const normalizedPath = (path) => String(path ?? '').replaceAll('\\', '/').replace(/^\.\/+/, '');
+
+function mutationRanges(fix) {
+  if (Array.isArray(fix?.changedRanges)) return fix.changedRanges;
+  return Array.isArray(fix?.changedRange) ? [fix.changedRange] : [];
+}
+
+/** Counts only counted mutants on added lines of the exact edited file and hunks. */
 export function summarizeChangedLineMutants(report, fix) {
-  let killed = 0;
-  let survived = 0;
-  let noCoverage = 0;
-  const [startLine, endLine] = fix?.changedRange ?? [0, -1];
+  const ranges = mutationRanges(fix);
+  const result = { killed: 0, survived: 0, noCoverage: 0, total: 0, directByHunk: ranges.map(() => ({ killed: 0, survived: 0, noCoverage: 0, total: 0 })) };
+  const target = normalizedPath(fix?.file);
 
   for (const [path, file] of Object.entries(report?.files ?? {})) {
+    if (normalizedPath(path) !== target) continue;
     for (const m of file?.mutants ?? []) {
       const line = m.location?.start?.line;
-      if (typeof line === 'number' && line >= startLine && line <= endLine) {
-        if (KILLED.has(m.status)) killed++;
-        else if (m.status === 'NoCoverage') noCoverage++;
-        else if (m.status === 'Survived') survived++;
-      }
+      const hunk = ranges.findIndex(([start, end]) => typeof line === 'number' && line >= start && line <= end);
+      if (hunk === -1) continue;
+      const bucket = result.directByHunk[hunk];
+      if (KILLED.has(m.status)) bucket.killed++;
+      else if (m.status === 'NoCoverage') bucket.noCoverage++;
+      else if (m.status === 'Survived') bucket.survived++;
+      else continue;
+      bucket.total++;
+      result[m.status === 'NoCoverage' ? 'noCoverage' : KILLED.has(m.status) ? 'killed' : 'survived']++;
+      result.total++;
     }
   }
-  const total = killed + survived + noCoverage;
-  return { killed, survived, noCoverage, total };
+  Object.defineProperty(result, 'directByHunk', { value: result.directByHunk, enumerable: false });
+  return result;
 }
 
 const isDigit = (ch) => ch >= '0' && ch <= '9';
@@ -348,6 +361,12 @@ async function runMutation({ fix, config, exec }) {
   if (s.total === 0) {
     return { pass: false, reason: 'no mutants on the changed lines', evidence: { ...evidence, note: 'nothing to mutate' } };
   }
+  if (cl.total === 0) {
+    return { pass: false, reason: 'no direct mutants on the edited hunks', evidence };
+  }
+  if (cl.directByHunk.some((hunk) => hunk.total === 0)) {
+    return { pass: false, reason: 'an edited hunk has no direct mutants', evidence };
+  }
   if (cl.noCoverage > 0) {
     const bugText = cl.noCoverage === 1 ? '1 fake bug' : `${cl.noCoverage} fake bugs`;
     return {
@@ -371,6 +390,15 @@ async function runMutation({ fix, config, exec }) {
     };
   }
   return { pass: true, evidence };
+}
+
+async function recheckProofCheckout({ fix, config, exec }) {
+  const cwd = config.targetDir;
+  const status = await exec('git', ['status', '--porcelain', '--untracked-files=no'], { cwd });
+  const head = await exec('git', ['rev-parse', 'HEAD'], { cwd });
+  if (status.code !== 0 || status.stdout.trim()) return { ok: false, reason: 'proof checkout became dirty during proof' };
+  if (head.code !== 0 || head.stdout.trim() !== fix.commit) return { ok: false, reason: `proof commit moved during proof; expected ${fix.commit}` };
+  return { ok: true };
 }
 
 async function verifyProofCheckout({ fix, config, exec }) {
@@ -627,6 +655,8 @@ export async function prove({
       return verdict(false, name, redact(out.reason, secret()), evidence, startedAt, now, infra, identity);
     }
   }
+  const finalGit = await recheckProofCheckout({ fix, config, exec });
+  if (!finalGit.ok) return verdict(false, 'git', finalGit.reason, evidence, startedAt, now, false, identity);
   return verdict(true, null, 'tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK', evidence, startedAt, now, false, identity);
 }
 
