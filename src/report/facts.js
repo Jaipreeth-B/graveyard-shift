@@ -293,55 +293,114 @@ async function commitMessage(git, commit, cwd) {
   }
 }
 
+function targetPolicy(target, config, ledger) {
+  const configured = config?.targets?.find((t) => t.name === target || t.key === target) ?? null;
+  const savedTargets = ledger?.policy?.targets;
+  const saved = savedTargets && typeof savedTargets === 'object'
+    ? (savedTargets[configured?.name] ?? savedTargets[target] ?? null)
+    : null;
+  // In a multi-target report an unrecognised target has no defensible path policy. In
+  // particular, never make target 1's src/ rule stand in for an ExcelJS lib/ rule. A
+  // saved target policy is enough even if the current config no longer lists that target.
+  if (!configured && !saved && (config?.targets?.length ?? 0) > 1) return null;
+  const allowedPaths = saved?.allowedPaths ?? configured?.allowedPaths ?? (config?.targets?.length === 1 ? config.allowedPaths : null);
+  if (!allowedPaths) return null;
+  return { allowedPaths, dir: configured?.dir ?? (config?.targets?.length === 1 ? config.targetDir : null) };
+}
+
+function addNote(rule, text) {
+  rule.note = rule.note ? `${rule.note}; ${text}` : text;
+}
+
 async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, config }) {
   const landed = fixes.filter((f) => f.landed);
   const marker = { rule: RULES.marker, checked: 0, broken: 0 };
   const small = { rule: RULES.small, checked: 0, broken: 0 };
   const srcOnly = { rule: RULES.srcOnly, checked: 0, broken: 0 };
   let unverified = 0;
+  let missingChanges = 0;
+  const committed = new Map();
   for (const f of landed) {
-    const targetObj = config?.targets?.find((t) => t.name === f.target || t.key === f.target) ?? config?.targets?.[0];
-    const targetDir = targetObj?.dir ?? config?.targetDir;
-    const message = await commitMessage(git, f.commit, targetDir);
+    const policy = targetPolicy(f.target, config, ledger);
+    const targetDir = policy?.dir;
+    const message = policy ? await commitMessage(git, f.commit, targetDir) : null;
     if (message === null) {
       unverified += 1;
     } else {
       marker.checked += 1;
       if (!message.includes(COMMIT_MARKER)) marker.broken += 1;
     }
-    const changes = (await commitChanges(git, f.commit, targetDir))
-      ?? (f.changedFile ? { files: [f.changedFile], lines: f.linesChanged ?? 0 } : null);
-    if (!changes) continue;
-    small.checked += 1;
-    srcOnly.checked += 1;
-    if (changes.files.length !== 1 || changes.lines > maxChangedLines) small.broken += 1;
-    if (!changes.files.every((file) => file.startsWith('src/'))) srcOnly.broken += 1;
-  }
-  if (unverified) marker.note = `${unverified} landed commit(s) not checked: git could not read them`;
-  small.note = `at most ${maxChangedLines} changed lines in one file`;
-
-  const allowedPathsRule = { rule: RULES.allowedPaths, checked: fixes.length, broken: 0 };
-  for (const f of fixes) {
-    const fileToCheck = f.changedFile ?? f.issue?.file;
-    if (fileToCheck && !isPathAllowed(fileToCheck, config ?? {})) {
-      allowedPathsRule.broken += 1;
+    // A pre-hook linesChanged value is proposed evidence, not a landed commit diff.
+    // Never use it to certify the historical size rule when git cannot read the commit.
+    const changes = policy ? await commitChanges(git, f.commit, targetDir) : null;
+    if (!changes) {
+      missingChanges += 1;
+    } else {
+      committed.set(f.runId, { f, policy, changes });
+      const limit = ledger?.policy?.limits?.maxChangedLines ?? maxChangedLines;
+      if (typeof limit === 'number') {
+        small.checked += 1;
+        if (changes.files.length !== 1 || changes.lines > limit) small.broken += 1;
+      }
+      if (policy) {
+        for (const file of changes.files) {
+          srcOnly.checked += 1;
+          if (!isPathAllowed(file, policy)) srcOnly.broken += 1;
+        }
+      }
     }
   }
+  if (unverified) addNote(marker, `${unverified} landed commit(s) not checked: git could not read them`);
+  if (missingChanges) addNote(small, `${missingChanges} landed commit(s) have no readable commit diff`);
+  const sizeLimit = ledger?.policy?.limits?.maxChangedLines ?? maxChangedLines;
+  if (typeof sizeLimit === 'number') addNote(small, `at most ${sizeLimit} changed lines in one file`);
+  else addNote(small, 'changed-line limit unknown: no saved policy');
+
+  const allowedPathsRule = { rule: RULES.allowedPaths, checked: 0, broken: 0 };
+  let unknownTargets = 0;
+  let missingPaths = 0;
+  for (const f of fixes) {
+    const policy = targetPolicy(f.target, config, ledger);
+    if (!policy) {
+      unknownTargets += 1;
+      continue;
+    }
+    const paths = new Set();
+    if (f.changedFile) paths.add(f.changedFile);
+    if (f.issue?.file) paths.add(f.issue.file);
+    const commit = committed.get(f.runId);
+    for (const file of commit?.changes.files ?? []) paths.add(file);
+    if (paths.size === 0) {
+      missingPaths += 1;
+      continue;
+    }
+    for (const file of paths) {
+      allowedPathsRule.checked += 1;
+      if (!isPathAllowed(file, policy)) allowedPathsRule.broken += 1;
+    }
+  }
+  if (unknownTargets) addNote(allowedPathsRule, `${unknownTargets} fix(es) have no matching target policy`);
+  if (missingPaths) addNote(allowedPathsRule, `${missingPaths} fix(es) have no proposed or committed path evidence`);
+  if (!allowedPathsRule.checked && !unknownTargets && !missingPaths) addNote(allowedPathsRule, 'no path evidence checked');
 
   const tirionCalls = ledger?.tirionCalls ?? fixes.reduce((acc, f) => acc + (f.tirionCalls || 0), 0);
-  const maxCalls = config?.maxTirionCalls ?? 150;
+  const maxCalls = ledger?.policy?.limits?.maxTirionCalls;
   const callCapRule = {
     rule: RULES.callCap,
-    checked: 1,
-    broken: tirionCalls > maxCalls ? 1 : 0,
+    checked: typeof maxCalls === 'number' ? 1 : 0,
+    broken: typeof maxCalls === 'number' && tirionCalls > maxCalls ? 1 : 0,
+    ...(typeof maxCalls === 'number' ? {} : { note: 'unknown: this historical shift has no saved Tirion call cap' }),
   };
 
   const fallbackUsed = ledger?.provider === 'fallback' || fixes.some((f) => f.tirionProviderRole === 'fallback' || f.tirionProvider === 'fallback');
+  const fallbackLimit = ledger?.policy?.limits?.fallbackBudgetUsd;
   const fallbackBudgetRule = {
     rule: RULES.fallbackBudget,
-    checked: fallbackUsed ? 1 : 0,
-    broken: fallbackUsed && ((ledger?.fallbackSpendUsd ?? 0) > (config?.fallbackBudgetUsd ?? 10)) ? 1 : 0,
-    ...(fallbackUsed ? {} : { note: 'fallback model was not used this shift' }),
+    checked: fallbackUsed && typeof fallbackLimit === 'number' ? 1 : 0,
+    broken: fallbackUsed && typeof fallbackLimit === 'number' && ((ledger?.fallbackSpendUsd ?? 0) > fallbackLimit) ? 1 : 0,
+    ...(fallbackUsed
+      ? (typeof fallbackLimit === 'number' ? {} : { note: 'unknown: this historical shift has no saved fallback budget' })
+      : { note: 'fallback model was not used this shift' }),
   };
 
   const kills = classifyKills(shiftLog);

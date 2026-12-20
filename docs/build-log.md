@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+V2 reporting now snapshots effective nonsecret limits and each target's allowed paths in `shift.json`, then audits committed diffs and proposed paths against that saved policy. Unknown targets and missing historical evidence remain explicit instead of borrowing target 1 or current configuration. (written by Tirion)
+
 Integration regression fix after `214019d`: replay now records only the line-11 replacement from verified source commit `2ca8598df7e666b748cf5e561b00615ad3f57a43`, keeps `linesChanged: 2`, and requires successful proof plus landing before reporting success. Replay summaries no longer invent passing, mutation, gate, or step results when stages were not run; they show the saved refusal reason instead. (written by Tirion)
 
 Incident and mitigation: a prior cleanup reverted the local refusal index and removed the untracked `2026-12-20T0008-scout-test`. A recovered, hash-verified `shift.json` confirms exactly two MathJS refusals, so their public Sonar issue identifiers are now preserved as per-target prior refusals in configuration rather than by changing any run. Retry mode bypasses both the shared refusal list and these prior keys, while ledger exclusions remain active. (written by Tirion)

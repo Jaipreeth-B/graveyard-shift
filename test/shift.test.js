@@ -153,6 +153,9 @@ test('a shift: ledger, refuse-list, exclude list, workspace reset and clock-out 
 
     const ledger = await readJson(join(shiftDir, 'shift.json'));
     assert.equal(ledger.deadline, '2026-12-18T07:30:00.000+05:30');
+    assert.equal(ledger.policy.version, 2);
+    assert.equal(ledger.policy.limits.maxTirionCalls, config.maxTirionCalls);
+    assert.deepEqual(ledger.policy.targets['validator.js']?.allowedPaths, ['src/']);
     assert.deepEqual(ledger.fixes.map(({ n, runId, issueKey, outcome }) => ({ n, runId, issueKey, outcome })), [
       { n: 1, runId: 'fix-01', issueKey: 'AZ-A', outcome: 'proven' },
       { n: 2, runId: 'fix-02', issueKey: 'AZ-B', outcome: 'refused' },

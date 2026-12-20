@@ -369,6 +369,105 @@ test('per-target PR opening skips dayjs with 0 ahead and uses target dir/repo', 
   assert.deepEqual(ghRepos, ['MohanaKrishna090033/validator.js']);
 });
 
+test('report uses ExcelJS lib/ policy for committed and proposed paths', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-v2-'));
+  try {
+    const shiftDir = join(tmp, 'shift');
+    mkdirSync(join(shiftDir, 'fix-01'), { recursive: true });
+    writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({
+      shiftId: 's1', tirionCalls: 1, fixes: [{ runId: 'fix-01', target: 'exceljs', outcome: 'proven' }],
+      policy: { version: 2, limits: { maxChangedLines: 20, maxTirionCalls: 10 }, targets: { exceljs: { allowedPaths: ['lib/'] } } },
+    }));
+    writeFileSync(join(shiftDir, 'fix-01', 'state.json'), JSON.stringify({ steps: {
+      scout_pick: { target: 'exceljs', issue: { key: 'k', file: 'lib/worksheet.js', line: 2 } },
+      surgeon_fix: { ok: true, commit: 'abc', file: 'lib/worksheet.js', linesChanged: 1 },
+      prover_land: { landed: true, outcome: 'proven' },
+    } }));
+    const config = { maxChangedLines: 20, targets: [{ name: 'exceljs', dir: '/repos/exceljs', allowedPaths: ['lib/'] }] };
+    const git = async (args) => {
+      if (args[0] === 'show' && args[1] === '--numstat') return '1\t1\tlib/worksheet.js';
+      if (args[0] === 'log') return 'Every code change written by Tirion';
+      return '';
+    };
+    const facts = await collectFacts(shiftDir, { config, git });
+    const paths = facts.rules.find((rule) => rule.rule === 'Only allowed paths touched');
+    const source = facts.rules.find((rule) => rule.rule === 'No edits to tests, config or dependencies');
+    assert.equal(paths.checked, 1);
+    assert.equal(paths.broken, 0);
+    assert.equal(source.checked, 1);
+    assert.equal(source.broken, 0);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('report does not borrow target 1 policy for an unknown target', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-v2-'));
+  try {
+    const shiftDir = join(tmp, 'shift');
+    mkdirSync(join(shiftDir, 'fix-01'), { recursive: true });
+    writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({
+      shiftId: 's1', fixes: [{ runId: 'fix-01', target: 'unknown', outcome: 'refused' }],
+      policy: { version: 2, targets: { validator: { allowedPaths: ['src/'] }, exceljs: { allowedPaths: ['lib/'] } } },
+    }));
+    writeFileSync(join(shiftDir, 'fix-01', 'state.json'), JSON.stringify({ steps: {
+      scout_pick: { target: 'unknown', issue: { key: 'k', file: 'lib/a.js', line: 1 } },
+    } }));
+    const config = { targets: [
+      { name: 'validator', dir: '/repos/validator', allowedPaths: ['src/'] },
+      { name: 'exceljs', dir: '/repos/exceljs', allowedPaths: ['lib/'] },
+    ] };
+    const facts = await collectFacts(shiftDir, { config });
+    const rule = facts.rules.find((entry) => entry.rule === 'Only allowed paths touched');
+    assert.equal(rule.checked, 0);
+    assert.equal(rule.broken, 0);
+    assert.match(rule.note, /no matching target policy/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('report uses landed commit diff, not stale pre-hook size', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-v2-'));
+  try {
+    const shiftDir = join(tmp, 'shift');
+    mkdirSync(join(shiftDir, 'fix-01'), { recursive: true });
+    writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({
+      shiftId: 's1', fixes: [{ runId: 'fix-01', target: 'validator', outcome: 'proven' }],
+      policy: { version: 2, limits: { maxChangedLines: 2, maxTirionCalls: 10 }, targets: { validator: { allowedPaths: ['src/'] } } },
+    }));
+    writeFileSync(join(shiftDir, 'fix-01', 'state.json'), JSON.stringify({ steps: {
+      scout_pick: { target: 'validator', issue: { key: 'k', file: 'src/a.js', line: 1 } },
+      surgeon_fix: { ok: true, commit: 'abc', file: 'src/a.js', linesChanged: 1 },
+      prover_land: { landed: true, outcome: 'proven' },
+    } }));
+    const config = { targets: [{ name: 'validator', dir: '/repos/validator', allowedPaths: ['src/'] }] };
+    const git = async (args) => args[0] === 'show' && args[1] === '--numstat' ? '3\t0\tsrc/a.js' : 'Every code change written by Tirion';
+    const facts = await collectFacts(shiftDir, { config, git });
+    const rule = facts.rules.find((entry) => entry.rule === 'One file, small diff');
+    assert.equal(rule.checked, 1);
+    assert.equal(rule.broken, 1);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('historical report leaves Tirion cap unknown without saved policy', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-v2-'));
+  try {
+    const shiftDir = join(tmp, 'shift');
+    mkdirSync(shiftDir, { recursive: true });
+    writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({ shiftId: 's1', tirionCalls: 999, fixes: [] }));
+    const facts = await collectFacts(shiftDir, { config: { maxTirionCalls: 1, targets: [{ name: 'validator', allowedPaths: ['src/'] }] } });
+    const rule = facts.rules.find((entry) => entry.rule === 'Tirion call cap respected');
+    assert.equal(rule.checked, 0);
+    assert.equal(rule.broken, 0);
+    assert.match(rule.note, /historical shift has no saved Tirion call cap/);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test('teamwork merge dedupes events and runs in-process check without throwing', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'gs-report-'));
   try {

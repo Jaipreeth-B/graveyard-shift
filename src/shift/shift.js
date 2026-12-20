@@ -205,11 +205,29 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
   } else {
     const start = now();
     const opts = { ...DEFAULT_OPTIONS, ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) };
+    const policyTargets = Object.fromEntries((config.targets ?? []).map((target) => [target.name, {
+      key: target.key,
+      allowedPaths: [...(target.allowedPaths ?? config.allowedPaths ?? ['src/'])],
+    }]));
     ledger = {
       shiftId,
       startedAt: istIso(start),
       deadline: istIso(new Date(start.getTime() + opts.hours * 3600 * 1000)),
       options: opts,
+      // Snapshot only values that are safe and relevant to a later report. Never put credentials,
+      // provider settings, or model names in the shift evidence.
+      policy: {
+        version: 2,
+        limits: {
+          maxChangedLines: config.maxChangedLines,
+          maxTirionCalls: config.maxTirionCalls,
+          fallbackBudgetUsd: config.fallbackBudgetUsd,
+          maxShiftUsd: config.maxShiftUsd,
+          maxMutateLines: config.maxMutateLines,
+          minMutationScore: config.minMutationScore,
+        },
+        targets: policyTargets,
+      },
       clockedIn: false,
       crewErrors: 0,
       crewErrorStreak: 0,
