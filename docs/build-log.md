@@ -10,6 +10,8 @@ Upgrade: the Chronicler (Tirion as an Omega worker) writes the morning story fro
 
 Per-fix teamwork check now runs Omega's review in-process for every fix (no time cap, no unchecked fixes hidden).
 
+Fix: Scout recall counts are persisted per fix; report and fact-check memory totals now count each per-fix event once, dedupe mirrored writes, and independently verify actual memory records. From Dec 20 Tirion builds on OpenAI via a ChatGPT subscription (gpt-5.6-luna).
+
 ## 2026-12-17
 
 Tirion created the project skeleton: README, licence, package.json, .gitignore, SonarQube Cloud configuration, a placeholder `version()` module and its test.

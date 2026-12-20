@@ -203,6 +203,21 @@ test('createOneFixWorkflow defines four tool steps in order', async () => {
   }
 });
 
+test('Scout memory counters persist in state and log once', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    const { deps } = fakeDeps({ pick: { issue, source: 'mcp', candidates: 3, recalledMemories: 4, memoryPicks: 2 } });
+    await runOneFix({ config, deps, runId: RUN_ID });
+    const state = await readJson(join(runDir, 'state.json'));
+    assert.equal(state.steps.scout_pick.recalledMemories, 4);
+    assert.equal(state.steps.scout_pick.memoryPicks, 2);
+    const log = await readLines(join(runDir, 'log.jsonl'));
+    assert.equal(log.filter((entry) => entry.event === 'scout.memory').length, 1);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('one-fix workflow runs Scout, Surgeon, Prover and land and records everything', async () => {
   const { config, runsDir, runDir } = await setup();
   try {

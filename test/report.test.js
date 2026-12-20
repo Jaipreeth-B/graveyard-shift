@@ -110,6 +110,29 @@ test('factCheck PASS on honest report and FAIL when summary or facts block is ed
   }
 });
 
+test('memory reporting uses persisted per-fix counters and dedupes mirrored writes', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-memory-'));
+  try {
+    const shiftDir = join(tmp, 'shift');
+    const fixDir = join(shiftDir, 'fix-01');
+    mkdirSync(fixDir, { recursive: true });
+    writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({ shiftId: 's1', fixes: [{ runId: 'fix-01', issueKey: 'k1', outcome: 'refused' }] }));
+    writeFileSync(join(shiftDir, 'log.jsonl'), JSON.stringify({ event: 'shift.memory_written', id: 'shift-id', kind: 'weak-tests', file: 'src/a.js', target: 'x', message: 'same write' }));
+    writeFileSync(join(fixDir, 'state.json'), JSON.stringify({ runId: 'fix-01', steps: {
+      scout_pick: { recalledMemories: 4, memoryPicks: 2, issue: { rule: 'S1', file: 'src/a.js', line: 1 } },
+      prover_land: { outcome: 'refused', failedAt: 'mutation' },
+    } }));
+    writeFileSync(join(fixDir, 'log.jsonl'), JSON.stringify({ event: 'memory.written', id: 'fix-id', kind: 'weak-tests', file: 'src/a.js', target: 'x', message: 'same write' }));
+    const facts = await collectFacts(shiftDir);
+    assert.deepEqual(facts.memory, { recalled: 4, picks: 2, written: 1, kinds: { 'weak-tests': 1, 'untested-line': 0, 'tirion-struggled': 0, proven: 0 } });
+    const md = renderReport(facts);
+    const checked = await factCheck(md, shiftDir);
+    assert.equal(checked.passed, true);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test('scoreboard flags an unlabelled SIGKILL restart as broken', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'gs-report-'));
   try {

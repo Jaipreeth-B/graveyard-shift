@@ -54,6 +54,52 @@ const seconds = (from, to) => {
 const round1 = (n) => Math.round(n * 10) / 10;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+function memoryWriteKey(line) {
+  return [line.kind, line.file, line.target, line.message].map((v) => v ?? '').join('|');
+}
+
+function memoryWritesFromLogs(shiftLog, fixLogs) {
+  const seen = new Set();
+  const kinds = { 'weak-tests': 0, 'untested-line': 0, 'tirion-struggled': 0, 'proven': 0 };
+  for (const line of [...shiftLog, ...fixLogs.flatMap(({ log }) => log)]) {
+    if (line.event !== 'shift.memory_written' && line.event !== 'memory.written') continue;
+    const key = memoryWriteKey(line);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (Object.hasOwn(kinds, line.kind)) kinds[line.kind] += 1;
+  }
+  return { total: seen.size, kinds };
+}
+
+function memoryCounters(fixes, shiftLog, fixLogs) {
+  let recalled = 0;
+  let picks = 0;
+  let usedPerFixSource = false;
+  const fixLogByRun = new Map(fixLogs.map(({ runId, log }) => [runId, log]));
+  for (const fix of fixes) {
+    if (fix.recalledMemories !== null || fix.memoryPicks !== null) {
+      recalled += fix.recalledMemories ?? 0;
+      picks += fix.memoryPicks ?? 0;
+      usedPerFixSource = true;
+      continue;
+    }
+    const event = (fixLogByRun.get(fix.runId) ?? []).find((line) => line.event === 'scout.memory' || line.recalled !== undefined);
+    if (event) {
+      recalled += event.recalled ?? 0;
+      picks += event.picks ?? 0;
+      usedPerFixSource = true;
+    }
+  }
+  if (!usedPerFixSource) {
+    const event = shiftLog.find((line) => line.event === 'scout.memory' || line.recalled !== undefined);
+    if (event) {
+      recalled += event.recalled ?? 0;
+      picks += event.picks ?? 0;
+    }
+  }
+  return { recalled, picks };
+}
+
 /**
  * Pairs each SIGKILL restart with an earlier, still unmatched drill.kill line.
  * @returns {{restarts: object[], planned: object[], unlabelled: object[]}}
@@ -163,6 +209,8 @@ function fixFacts(entry, dir, config) {
     reused: fix?.reused === true,
     resumed: log.some((l) => l.event === 'run.resumed'),
     tirionCalls: log.filter((l) => l.event === 'surgeon.started').length,
+    recalledMemories: num(steps.scout_pick?.recalledMemories),
+    memoryPicks: num(steps.scout_pick?.memoryPicks),
     verdictProven: proof?.proven === true,
     testsPassing: num(proof?.evidence?.tests?.passing),
     mutation: mutation
@@ -421,23 +469,8 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
   const restartTirionRepeated = fixes.filter((f) => shiftResumedFixes.has(f.runId) && !f.reused && f.tirionCalls > 1).length;
   const crewErrorRetries = fixes.filter((f) => f.tirionCalls > 1 && (!shiftResumedFixes.has(f.runId) || !f.reused)).length;
 
-  let memoryRecalled = 0;
-  let memoryPicks = 0;
-  for (const line of shiftLog) {
-    if (line.event === 'scout.memory' || line.recalled !== undefined) {
-      memoryRecalled += line.recalled ?? 0;
-      memoryPicks += line.picks ?? 0;
-    }
-  }
-  for (const { log: fLog } of fixLogs) {
-    for (const line of fLog) {
-      if (line.event === 'scout.memory') {
-        memoryRecalled += line.recalled ?? 0;
-        memoryPicks += line.picks ?? 0;
-      }
-    }
-  }
-
+  const { recalled: memoryRecalled, picks: memoryPicks } = memoryCounters(fixes, shiftLog, fixLogs);
+  const loggedWrites = memoryWritesFromLogs(shiftLog, fixLogs);
   const memoryKinds = { 'weak-tests': 0, 'untested-line': 0, 'tirion-struggled': 0, 'proven': 0 };
   for (const f of fixes) {
     if (!f.changedFile && !f.issue && !f.runId) continue;
@@ -463,7 +496,10 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     const isProven = f.landed || f.outcome === 'proven';
     if (isProven) memoryKinds['proven']++;
   }
-  const memoryWritten = Object.values(memoryKinds).reduce((a, b) => a + b, 0);
+  if (loggedWrites.total > 0) {
+    Object.assign(memoryKinds, loggedWrites.kinds);
+  }
+  const memoryWritten = loggedWrites.total > 0 ? loggedWrites.total : Object.values(memoryKinds).reduce((a, b) => a + b, 0);
 
   return {
     version: 1,

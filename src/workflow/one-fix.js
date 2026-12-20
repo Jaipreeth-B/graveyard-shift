@@ -134,6 +134,8 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       source: picked.source ?? null,
       candidates: picked.candidates ?? 0,
       totalChecked: picked.totalChecked ?? 0,
+      recalledMemories: picked.recalledMemories ?? 0,
+      memoryPicks: picked.memoryPicks ?? 0,
       target: config.currentTarget?.name ?? config.name ?? (config.targets?.[0]?.name ?? 'validator.js'),
       ...(picked.untested ? { untested: true } : {}),
       ...(picked.coverage ? { coverage: picked.coverage } : {}),

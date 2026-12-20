@@ -194,10 +194,32 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
 
   let memoryRecalled = 0;
   let memoryPicks = 0;
-  for (const e of events) {
-    if (e.event === 'scout.memory' || e.recalled !== undefined) {
-      memoryRecalled += e.recalled ?? 0;
-      memoryPicks += e.picks ?? 0;
+  let usedPerFixSource = false;
+  for (const state of states) {
+    const pick = state.steps?.scout_pick ?? {};
+    if (typeof pick.recalledMemories === 'number' || typeof pick.memoryPicks === 'number') {
+      memoryRecalled += pick.recalledMemories ?? 0;
+      memoryPicks += pick.memoryPicks ?? 0;
+      usedPerFixSource = true;
+      continue;
+    }
+    const folder = state._folderName ?? state.runId;
+    const logPath = join(shiftDir, folder, 'log.jsonl');
+    if (!existsSync(logPath)) continue;
+    const event = readFileSync(logPath, 'utf8').split('\n').flatMap((line) => {
+      try { return line.trim() ? [JSON.parse(line)] : []; } catch { return []; }
+    }).find((line) => line.event === 'scout.memory' || line.recalled !== undefined);
+    if (event) {
+      memoryRecalled += event.recalled ?? 0;
+      memoryPicks += event.picks ?? 0;
+      usedPerFixSource = true;
+    }
+  }
+  if (!usedPerFixSource) {
+    const event = events.find((e) => e.event === 'scout.memory' || e.recalled !== undefined);
+    if (event) {
+      memoryRecalled += event.recalled ?? 0;
+      memoryPicks += event.picks ?? 0;
     }
   }
 
@@ -237,7 +259,33 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
       if (isProven) memoryKinds['proven']++;
     }
   }
-  const memoryWritten = Object.values(memoryKinds).reduce((a, b) => a + b, 0);
+  const writeEvents = [];
+  for (const event of events) {
+    if (event.event === 'shift.memory_written') writeEvents.push(event);
+  }
+  for (const state of states) {
+    const folder = state._folderName ?? state.runId;
+    const logPath = join(shiftDir, folder, 'log.jsonl');
+    if (!existsSync(logPath)) continue;
+    for (const line of readFileSync(logPath, 'utf8').split('\n')) {
+      try {
+        const event = line.trim() ? JSON.parse(line) : null;
+        if (event?.event === 'memory.written') writeEvents.push(event);
+      } catch {
+        // torn line
+      }
+    }
+  }
+  const seenWrites = new Set();
+  const loggedKinds = { 'weak-tests': 0, 'untested-line': 0, 'tirion-struggled': 0, 'proven': 0 };
+  for (const event of writeEvents) {
+    const key = [event.kind, event.file, event.target, event.message].map((v) => v ?? '').join('|');
+    if (seenWrites.has(key)) continue;
+    seenWrites.add(key);
+    if (Object.hasOwn(loggedKinds, event.kind)) loggedKinds[event.kind] += 1;
+  }
+  if (seenWrites.size > 0) Object.assign(memoryKinds, loggedKinds);
+  const memoryWritten = seenWrites.size > 0 ? seenWrites.size : Object.values(memoryKinds).reduce((a, b) => a + b, 0);
 
   const memory = {
     recalled: memoryRecalled,
