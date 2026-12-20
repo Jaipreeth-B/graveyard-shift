@@ -110,6 +110,22 @@ test('factCheck PASS on honest report and FAIL when summary or facts block is ed
   }
 });
 
+test('historical run without memory evidence omits inferred memory counts', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-history-'));
+  try {
+    const shiftDir = join(tmp, 'shift');
+    cpSync('runs/2026-12-19T1623-shift', shiftDir, { recursive: true });
+    const facts = await collectFacts(shiftDir);
+    assert.equal(facts.memory, undefined);
+    const md = renderReport(facts);
+    assert.equal(md.includes('Crew memory:'), false);
+    const checked = await factCheck(md, shiftDir);
+    assert.equal(checked.passed, true);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test('memory reporting uses persisted per-fix counters and dedupes mirrored writes', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'gs-report-memory-'));
   try {

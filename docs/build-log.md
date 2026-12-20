@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+Historical report memory counts now omit the optional memory block when neither logged memory events nor saved Scout counters exist; logged writes remain deduped and inferred writes are never derived from outcomes. (written by Tirion)
+
 V2 reporting now snapshots effective nonsecret limits and each target's allowed paths in `shift.json`, then audits committed diffs and proposed paths against that saved policy. Unknown targets and missing historical evidence remain explicit instead of borrowing target 1 or current configuration. (written by Tirion)
 
 Integration regression fix after `214019d`: replay now records only the line-11 replacement from verified source commit `2ca8598df7e666b748cf5e561b00615ad3f57a43`, keeps `linesChanged: 2`, and requires successful proof plus landing before reporting success. Replay summaries no longer invent passing, mutation, gate, or step results when stages were not run; they show the saved refusal reason instead. (written by Tirion)

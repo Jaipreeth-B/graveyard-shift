@@ -215,50 +215,16 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
       usedPerFixSource = true;
     }
   }
+  let memoryEvidence = usedPerFixSource;
   if (!usedPerFixSource) {
     const event = events.find((e) => e.event === 'scout.memory' || e.recalled !== undefined);
     if (event) {
       memoryRecalled += event.recalled ?? 0;
       memoryPicks += event.picks ?? 0;
+      memoryEvidence = true;
     }
   }
 
-  const memoryKinds = { 'weak-tests': 0, 'untested-line': 0, 'tirion-struggled': 0, 'proven': 0 };
-  for (const s of states) {
-    const issue = s.steps?.scout_pick?.issue;
-    const proverLand = s.steps?.prover_land;
-    const proverProve = s.steps?.prover_prove;
-    const surgeonFix = s.steps?.surgeon_fix;
-    if (issue?.file) {
-      const isUntestedRefusal =
-        s.steps?.scout_pick?.untested === true ||
-        proverLand?.failedAt === 'scout' ||
-        (surgeonFix?.skipped === true && String(surgeonFix?.reason ?? '').toLowerCase().includes('untested line'));
-      if (isUntestedRefusal) memoryKinds['untested-line']++;
-
-      const isTirionStruggled =
-        (surgeonFix?.ok === false && !surgeonFix?.skipped) ||
-        (surgeonFix?.tirion && (surgeonFix.tirion.status === 'failed' || surgeonFix.tirion.status === 'error')) ||
-        (surgeonFix?.reason && (
-          surgeonFix.reason.includes('step_limit') ||
-          surgeonFix.reason.includes('recovery_exhausted') ||
-          surgeonFix.reason.includes('changed nothing') ||
-          surgeonFix.reason.includes('touched other files') ||
-          surgeonFix.reason.includes('changed') ||
-          surgeonFix.reason.includes('error') ||
-          surgeonFix.reason.includes('gave up')
-        ));
-      if (isTirionStruggled) memoryKinds['tirion-struggled']++;
-
-      const isWeakTests =
-        proverLand?.failedAt === 'mutation' ||
-        (proverProve?.proven === false && proverProve?.failedAt === 'mutation');
-      if (isWeakTests) memoryKinds['weak-tests']++;
-
-      const isProven = proverLand?.outcome === 'proven' || proverLand?.landed === true;
-      if (isProven) memoryKinds['proven']++;
-    }
-  }
   const writeEvents = [];
   for (const event of events) {
     if (event.event === 'shift.memory_written') writeEvents.push(event);
@@ -284,15 +250,14 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     seenWrites.add(key);
     if (Object.hasOwn(loggedKinds, event.kind)) loggedKinds[event.kind] += 1;
   }
-  if (seenWrites.size > 0) Object.assign(memoryKinds, loggedKinds);
-  const memoryWritten = seenWrites.size > 0 ? seenWrites.size : Object.values(memoryKinds).reduce((a, b) => a + b, 0);
-
-  const memory = {
-    recalled: memoryRecalled,
-    picks: memoryPicks,
-    written: memoryWritten,
-    kinds: memoryKinds,
-  };
+  const memory = memoryEvidence || seenWrites.size > 0
+    ? {
+        recalled: memoryRecalled,
+        picks: memoryPicks,
+        written: seenWrites.size,
+        kinds: loggedKinds,
+      }
+    : null;
 
   return {
     tried: tried.length,
@@ -307,7 +272,7 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     drillPassed: drill ? drill.passed === true : null,
     targetsScout,
     teamworkPerFix,
-    memory,
+    ...(memory ? { memory } : {}),
     receipts: proven.map((s) => {
       const evidence = s.steps.prover_prove?.evidence ?? {};
       return {

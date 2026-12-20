@@ -95,9 +95,10 @@ function memoryCounters(fixes, shiftLog, fixLogs) {
     if (event) {
       recalled += event.recalled ?? 0;
       picks += event.picks ?? 0;
+      return { recalled, picks, evidence: true };
     }
   }
-  return { recalled, picks };
+  return { recalled, picks, evidence: usedPerFixSource };
 }
 
 /**
@@ -528,37 +529,17 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
   const restartTirionRepeated = fixes.filter((f) => shiftResumedFixes.has(f.runId) && !f.reused && f.tirionCalls > 1).length;
   const crewErrorRetries = fixes.filter((f) => f.tirionCalls > 1 && (!shiftResumedFixes.has(f.runId) || !f.reused)).length;
 
-  const { recalled: memoryRecalled, picks: memoryPicks } = memoryCounters(fixes, shiftLog, fixLogs);
+  const memoryCountersResult = memoryCounters(fixes, shiftLog, fixLogs);
+  const { recalled: memoryRecalled, picks: memoryPicks } = memoryCountersResult;
   const loggedWrites = memoryWritesFromLogs(shiftLog, fixLogs);
-  const memoryKinds = { 'weak-tests': 0, 'untested-line': 0, 'tirion-struggled': 0, 'proven': 0 };
-  for (const f of fixes) {
-    if (!f.changedFile && !f.issue && !f.runId) continue;
-    const isUntestedRefusal = f.scoutUntested;
-    if (isUntestedRefusal) memoryKinds['untested-line']++;
-
-    const isTirionStruggled =
-      (f.tirionStatus === 'failed' || f.tirionStatus === 'error') ||
-      (f.reason && (
-        f.reason.includes('step_limit') ||
-        f.reason.includes('recovery_exhausted') ||
-        f.reason.includes('changed nothing') ||
-        f.reason.includes('touched other files') ||
-        f.reason.includes('changed') ||
-        f.reason.includes('error') ||
-        f.reason.includes('gave up')
-      ));
-    if (isTirionStruggled) memoryKinds['tirion-struggled']++;
-
-    const isWeakTests = f.failedAt === 'mutation';
-    if (isWeakTests) memoryKinds['weak-tests']++;
-
-    const isProven = f.landed || f.outcome === 'proven';
-    if (isProven) memoryKinds['proven']++;
-  }
-  if (loggedWrites.total > 0) {
-    Object.assign(memoryKinds, loggedWrites.kinds);
-  }
-  const memoryWritten = loggedWrites.total > 0 ? loggedWrites.total : Object.values(memoryKinds).reduce((a, b) => a + b, 0);
+  const memory = memoryCountersResult.evidence || loggedWrites.total > 0
+    ? {
+        recalled: memoryRecalled,
+        picks: memoryPicks,
+        written: loggedWrites.total,
+        kinds: loggedWrites.kinds,
+      }
+    : undefined;
 
   return {
     version: 1,
@@ -596,11 +577,6 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     fallbackSpendUsd: ledger.fallbackSpendUsd ?? 0,
     provider: ledger.provider ?? 'main',
     fallbackSwitchedAt: ledger.fallbackSwitchedAt ?? null,
-    memory: {
-      recalled: memoryRecalled,
-      picks: memoryPicks,
-      written: memoryWritten,
-      kinds: memoryKinds,
-    },
+    ...(memory ? { memory } : {}),
   };
 }

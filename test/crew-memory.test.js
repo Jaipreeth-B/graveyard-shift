@@ -175,6 +175,9 @@ test('report line for crew memory', async () => {
     await writeFile(join(shiftDir, 'log.jsonl'), [
       JSON.stringify({ event: 'scout.memory', recalled: 3, picks: 2 }),
     ].join('\n'));
+    await writeFile(join(fixDir, 'log.jsonl'), JSON.stringify({
+      event: 'memory.written', kind: 'proven', file: 'src/lib/isDate.js', target: 'validator.js', message: 'Proven fix on src/lib/isDate.js',
+    }));
 
     const fakeState = {
       runId: 'fix-01',
