@@ -238,6 +238,12 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   assert.deepEqual(byName.dayjs.allowedPaths, ['src/']);
   assert.equal(isPathAllowed('src/index.js', byName.dayjs), true);
   assert.equal(isPathAllowed('lib/utils/utils.js', byName.dayjs), false);
+  assert.deepEqual(byName.dayjs.coverageCommand, [
+    'node_modules/.bin/jest',
+    '--coverage',
+    '--coverageReporters=lcov',
+    '--testNamePattern=^(?!DST edge cases vs moment parses the fall-back overlap the same way as moment$)',
+  ]);
 
   const mathjs = byName.mathjs;
   assert.equal(mathjs.dir, '/home/x/ns-work/mathjs');

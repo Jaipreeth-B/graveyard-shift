@@ -24,6 +24,8 @@ Safety night 2 (16:23-22:58, 6h35, 5 targets): drill passed, 175 fixes, 69 prove
 
 Real nights now use all targets by default (config/targets.json).
 
+Dayjs coverage now excludes only the known DST overlap test via one Jest `--testNamePattern` argument; proof tests remain unfiltered. (written by Tirion)
+
 Safety night 4: drill passed, 52 fixes proven and landed in 3h06 (validator.js ran out of issues). SonarQube shows S7773 open issues on staging 102 → 36. Fixed afterwards: staging confirmation uses issue counts, crew errors are their own outcome, real retries, Tirion step budget 25, plain-words teamwork result.
 
 Per-target Sonar sources/tests: targets may now set sonarSources and sonarTests (default src/test; exceljs uses lib/spec); clock-in, branch, pull-request and staging scans pass them to the scanner, because every exceljs scan failed with "The folder 'src' does not exist".
