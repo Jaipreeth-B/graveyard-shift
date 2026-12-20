@@ -179,6 +179,9 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
     const entryRules = entry.allowedRules ? entry.allowedRules : defaultRules;
     const entryPaths = entry.allowedPaths ? entry.allowedPaths : defaultPaths;
     const maxMutateLines = entry.maxMutateLines !== undefined ? positiveInt(entry.maxMutateLines, 200) : undefined;
+    const priorRefusalKeys = entry.priorRefusalKeys !== undefined
+      ? Object.freeze([...entry.priorRefusalKeys])
+      : undefined;
 
     return Object.freeze({
       key,
@@ -195,6 +198,7 @@ function parseTargets(env, home, defaultRules, defaultPaths) {
       allowedPaths: Object.freeze([...entryPaths]),
       allowedRules: Object.freeze([...entryRules]),
       ...(maxMutateLines !== undefined ? { maxMutateLines } : {}),
+      ...(priorRefusalKeys !== undefined ? { priorRefusalKeys } : {}),
     });
   });
 

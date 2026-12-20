@@ -4,7 +4,9 @@
 
 Integration regression fix after `214019d`: replay now records only the line-11 replacement from verified source commit `2ca8598df7e666b748cf5e561b00615ad3f57a43`, keeps `linesChanged: 2`, and requires successful proof plus landing before reporting success. Replay summaries no longer invent passing, mutation, gate, or step results when stages were not run; they show the saved refusal reason instead. (written by Tirion)
 
-Fire-drill proving-ground controls C1 and C2 now explicitly document and test null-as-zero parsing on their existing lines. The deliberate bad fix B3 retains that null guard while still calling `parseInt(String(s), 10)`; real Stryker evidence shows C1, C2, and B3 have only surrounding-block mutants, with no direct changed-line mutants. (written by Tirion)
+Incident and mitigation: a prior cleanup reverted the local refusal index and removed the untracked `2026-12-20T0008-scout-test`. A recovered, hash-verified `shift.json` confirms exactly two MathJS refusals, so their public Sonar issue identifiers are now preserved as per-target prior refusals in configuration rather than by changing any run. Retry mode bypasses both the shared refusal list and these prior keys, while ledger exclusions remain active. (written by Tirion)
+
+Only the old C1, C2, and B3 fixtures had no direct mutants. After the change, local Mocha and real Stryker on each new fixture caught 3/3 direct mutants and 4/4 method mutants; live B3 Sonar was not rechecked. `214019d` requires direct evidence per added hunk in the intended file with an 80 percent floor. The new replay was verified with 18 tests and 2/2 in 8.8s. (written by Tirion)
 
 Upgrade: crew memory (Future AGI omega-memory) - the crew remembers weak-test files, Tirion's struggles and proven fixes across nights; Scout ranks with it and Surgeon passes notes to Tirion.
 

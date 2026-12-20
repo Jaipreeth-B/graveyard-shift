@@ -257,6 +257,9 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   assert.equal(mathjs.sonarTests, 'test');
   assert.deepEqual(mathjs.allowedPaths, ['src/']);
   assert.equal(mathjs.maxMutateLines, 120);
+  assert.deepEqual(mathjs.priorRefusalKeys, ['AaKNymFBi3wRhyAgsw_z', 'AaKNymH9i3wRhyAgsw_6']);
+  assert.deepEqual(configForTarget(c, mathjs).priorRefusalKeys, mathjs.priorRefusalKeys);
+  assert.equal(byName.dayjs.priorRefusalKeys, undefined);
 });
 
 test('TARGETS_JSON entry without sonarSources/sonarTests defaults to src/test', () => {

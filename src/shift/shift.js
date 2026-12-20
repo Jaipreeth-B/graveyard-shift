@@ -31,6 +31,7 @@ export function configForTarget(config, target) {
     allowedPaths: target.allowedPaths,
     allowedRules: target.allowedRules,
     ...(target.maxMutateLines !== undefined ? { maxMutateLines: target.maxMutateLines } : {}),
+    ...(target.priorRefusalKeys !== undefined ? { priorRefusalKeys: target.priorRefusalKeys } : {}),
     currentTarget: target,
   };
 }
@@ -417,6 +418,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     const runId = fixId(n);
     const exclude = [...new Set([
       ...(opts.retryRefused ? [] : refusedKeys(config.runsDir)),
+      ...(opts.retryRefused ? [] : (activeTarget.priorRefusalKeys ?? [])),
       ...ledger.fixes.map((f) => f.issueKey).filter(Boolean),
     ])];
     const journal = join(dir, runId, 'journal');

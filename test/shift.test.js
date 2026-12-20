@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { openRunDir } from '../src/run/run-dir.js';
 import { addRefusal, readRefuseList, refusedKeys } from '../src/shift/refuse-list.js';
-import { countLedger, fixId, isPidAlive, proofFacts, runShift, ShiftLockedError } from '../src/shift/shift.js';
+import { configForTarget, countLedger, fixId, isPidAlive, proofFacts, runShift, ShiftLockedError } from '../src/shift/shift.js';
 import { parseShiftArgs, shiftArgv } from '../src/shift/args.js';
 
 const SHIFT_ID = '2026-12-18T0100-shift';
@@ -206,6 +206,43 @@ test('refused issues stay excluded on a new shift unless retryRefused', async ()
     await runShift({ config, deps: deps({ run: retry }), shiftId: 'shift-three', options: { stagingScan: false, maxFixes: 1, retryRefused: true } });
     assert.deepEqual(retry.calls[0].exclude, []);
     assert.equal((await readJson(join(runsDir, 'shift-three', 'shift.json'))).fixes[0].issueKey, 'AZ-A');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('per-target prior refusals are isolated, retryRefused bypasses them, and ledger exclusions remain', async () => {
+  const { runsDir, config } = await setup();
+  try {
+    const targets = [
+      { name: 'target-a', key: 'target-a', dir: '/home/x/ns-work/target-a', priorRefusalKeys: ['PRIOR-A'] },
+      { name: 'target-b', key: 'target-b', dir: '/home/x/ns-work/target-b', priorRefusalKeys: ['PRIOR-B'] },
+    ];
+    const targetConfig = { ...config, targets };
+    assert.deepEqual(configForTarget(targetConfig, targets[0]).priorRefusalKeys, ['PRIOR-A']);
+    assert.deepEqual(configForTarget(targetConfig, targets[1]).priorRefusalKeys, ['PRIOR-B']);
+    const run = fakeRunOneFix([
+      { key: 'PRIOR-A', rule: 'r', file: 'src/a.js', line: 1 },
+      { key: 'LIVE', rule: 'r', file: 'src/live.js', line: 1 },
+    ], ['proven']);
+    const first = await runShift({ config: targetConfig, deps: deps({ run }), shiftId: 'prior-default', options: { stagingScan: false, maxFixes: 1 } });
+    assert.deepEqual(run.calls[0].exclude, ['PRIOR-A']);
+    assert.equal((await readJson(join(runsDir, 'prior-default', 'shift.json'))).fixes[0].issueKey, 'LIVE');
+
+    const retryDir = join(runsDir, 'prior-retry');
+    mkdirSync(retryDir, { recursive: true });
+    writeFileSync(join(retryDir, 'shift.json'), JSON.stringify({
+      shiftId: 'prior-retry', startedAt: '2026-12-18T01:00:00.000+05:30', deadline: '2026-12-18T07:30:00.000+05:30',
+      options: { hours: 6.5, maxFixes: 2, retryRefused: true, stagingScan: false, drill: 'off' }, clockedIn: true,
+      crewErrors: 0, crewErrorStreak: 0, fixes: [{ n: 1, runId: 'fix-01', issueKey: 'LEDGER', outcome: 'proven' }],
+    }));
+    const retryRun = fakeRunOneFix([
+      { key: 'PRIOR-A', rule: 'r', file: 'src/a.js', line: 1 },
+      { key: 'LEDGER', rule: 'r', file: 'src/ledger.js', line: 1 },
+    ], ['proven']);
+    await runShift({ config: targetConfig, deps: deps({ run: retryRun }), shiftId: 'prior-retry', options: { drill: 'off' } });
+    assert.deepEqual(retryRun.calls[0].exclude, ['LEDGER']);
+    assert.equal(first.status, 'finished');
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
