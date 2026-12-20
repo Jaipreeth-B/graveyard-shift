@@ -9,6 +9,7 @@ import { writeShiftReport } from '../report/report.js';
 import { addRefusal, readJsonFile, refusedKeys, writeJsonFileAtomic } from './refuse-list.js';
 import { openCrewMemory } from '../crew/memory.js';
 import { failureSummary, runDrill as realRunDrill } from '../drill/drill.js';
+import { fullProofDuration, projectProofTiming } from './proof-timing.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true, drill: 'full' });
 export const MAX_CREW_ERRORS_IN_A_ROW = 3;
@@ -193,10 +194,13 @@ function completedMutationHistory(runsDir, { onlyShift = null, excludeShift = nu
       const landing = state?.steps?.prover_land;
       if (!issue || typeof issue.file !== 'string' || !issue.file || typeof target !== 'string' || !target ||
           !landing || !['proven', 'refused'].includes(landing.outcome)) continue;
+      const verdict = state?.steps?.prover_prove;
       records.push({
         target, file: issue.file.replaceAll('\\', '/'), range: savedMutationRange(state),
         refusedMutation: landing.outcome === 'refused' && landing.failedAt === 'mutation',
         landed: landing.outcome === 'proven',
+        proofSeconds: fullProofDuration(verdict),
+        proofComplete: Boolean(verdict && verdict.evidence?.tests && verdict.evidence?.mutation && verdict.evidence?.sonar && fullProofDuration(verdict) !== null),
         shiftId: shiftEntry.name, startedAt, sequence,
       });
     }
@@ -232,6 +236,7 @@ export function adaptiveScoutObservation({ runsDir, issue, history = null, now =
   matching.forEach((r, i) => { if (r.landed) lastLanding = i; });
   const prior = usableLine ? matching.slice(lastLanding + 1).filter((r) => r.refusedMutation && r.range?.file === file && line >= r.range.start && line <= r.range.end) : [];
   const remaining = deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - now.getTime()) / 1000)) : null;
+  const timing = projectProofTiming({ records, target, remainingSeconds: remaining });
   return {
     observational: true,
     historicalSimulationOnly: true,
@@ -240,6 +245,7 @@ export function adaptiveScoutObservation({ runsDir, issue, history = null, now =
     target, file, line,
     priorMutationRefusals: prior.length,
     estimatedRemainingSeconds: remaining,
+    ...timing,
   };
 }
 
@@ -567,7 +573,13 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
           before: { startedAt: ledger.startedAt, sequence: n },
         });
         try {
-          if (observation.wouldDefer && !rd.readLog().some((entry) => entry.event === 'scout.adaptive_would_defer' && entry.fix === observedRunId)) {
+          const priorEvents = rd.readLog();
+          if (!priorEvents.some((entry) => entry.event === 'scout.adaptive_timing' && entry.fix === observedRunId)) {
+            rd.log('scout', 'scout.adaptive_timing',
+              `Adaptive Scout timing observation for ${issue.rule} ${issue.file}:${issue.line} (observation only)`,
+              { ...observation, fix: observedRunId, target: activeTarget.name });
+          }
+          if (observation.wouldDefer && !priorEvents.some((entry) => entry.event === 'scout.adaptive_would_defer' && entry.fix === observedRunId)) {
             rd.log('scout', 'scout.adaptive_would_defer',
               `Adaptive Scout would defer ${issue.rule} ${issue.file}:${issue.line} after ${observation.priorMutationRefusals} historical mutation refusals (observation only)`,
               { ...observation, fix: observedRunId, target: activeTarget.name });

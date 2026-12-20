@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { openRunDir } from '../src/run/run-dir.js';
 import { addRefusal, readRefuseList, refusedKeys } from '../src/shift/refuse-list.js';
+import { fullProofDuration, projectProofTiming } from '../src/shift/proof-timing.js';
 import { adaptiveScoutObservation, configForTarget, countLedger, fixId, isPidAlive, proofFacts, runShift, ShiftLockedError } from '../src/shift/shift.js';
 import { parseShiftArgs, shiftArgv } from '../src/shift/args.js';
 
@@ -122,6 +123,32 @@ test('Adaptive Scout observes three matching historical mutation refusals, inval
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
+});
+
+test('proof timing projection is pure, conservative, target-scoped, and deferred below five samples', () => {
+  assert.equal(fullProofDuration({ startedAt: '2026-12-18T00:00:00.000Z', finishedAt: '2026-12-18T00:00:12.500Z' }), 12.5);
+  assert.equal(fullProofDuration({ startedAt: 'not-a-date', finishedAt: '2026-12-18T00:00:12.500Z' }), null);
+  const records = [
+    ...[10, 20, 30, 40].map((proofSeconds) => ({ target: 'target-a', proofSeconds, proofComplete: true })),
+    { target: 'target-b', proofSeconds: 999, proofComplete: true },
+    { target: 'target-a', proofSeconds: 1, proofComplete: false },
+  ];
+  const deferred = projectProofTiming({ records, target: 'target-a', remainingSeconds: 360 });
+  assert.equal(deferred.timingDecision, 'deferred');
+  assert.equal(deferred.projectedSeconds, null);
+  assert.equal(deferred.enoughTimeRemains, null);
+
+  const viable = projectProofTiming({
+    records: [...records, { target: 'target-a', proofSeconds: 50, proofComplete: true }],
+    target: 'target-a',
+    remainingSeconds: 349,
+  });
+  assert.equal(viable.timingSamples, 5);
+  assert.equal(viable.p90Seconds, 50);
+  assert.equal(viable.handoverReserveSeconds, 300);
+  assert.equal(viable.projectedSeconds, 350);
+  assert.equal(viable.enoughTimeRemains, false);
+  assert.equal(projectProofTiming({ records: [...records, { target: 'target-a', proofSeconds: 50, proofComplete: true }], target: 'target-a', remainingSeconds: 350 }).enoughTimeRemains, true);
 });
 
 test('Adaptive Scout ignores malformed and incomplete history and orders fix-100 after fix-99', async () => {

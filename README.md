@@ -175,6 +175,8 @@ Shipped as the one command above (`node bin/replay.js`), replaying recorded Sona
 
 For the V2 recovery drill, use `node bin/replay.js --after-push`. It creates only a temporary local bare Git remote and a persistent fake Sonar receipt, kills the worker immediately after its first successful push, and lets the supervisor recover from the existing checkpoint/reconciliation path. The audit must show one landed SHA, one receipt, one Surgeon execution and one push. The default replay remains the mid-proof kill; `--keep` retains only that run's temporary evidence for inspection.
 
+The V2 submission was verified locally with `node bin/replay.js --after-push` and the standalone briefing command above. The test-writer qualification is deliberately a toy, test-only workflow: it uses a temporary `clampScore` fixture, checks a proposed test twice, checks a separate behavior-preserving implementation, requires an injected fault to fail with an `AssertionError` showing expected and actual values, and lets an independent hidden test reject a bad candidate. It never edits `src/`, touches `runs/`, or calls a hosted service. A hosted dashboard is optional and remains a waitlist item; the local replay, briefing, and receipts are the submission evidence.
+
 ## Tests and CI
 
 ```sh
