@@ -69,6 +69,14 @@ What is honest about that night, and what is next:
 - Staging confirmation was recorded for only **4 of 51** fixes tonight (47 show `stagingConfirmed: false`), so most receipts say "not recorded". Whether that is SonarQube scan lag or a real failure is being checked; the report will keep stating it honestly either way.
 - 16 refusals — a third of them for "tests missed N of M fake bugs" (weak tests elsewhere in the function, not a behaviour-changing fix). Classifying refusals is on the list.
 
+## V2 judge morning handover
+
+Generate the standalone, accessible Dec 19 briefing locally. It reads the preserved report facts and fix-144 state only; it starts no server and needs no credentials:
+
+```sh
+node bin/briefing.js > morning.html
+```
+
 ## Running a shift
 
 ```sh

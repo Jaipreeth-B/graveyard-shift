@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+Added the V2 judge morning handover: `bin/briefing.js` emits a standalone accessible HTML brief from the preserved Dec 19 report facts and fix-144 state, with the later evidence-gap audit kept separate. Targeted output/evidence tests and coverage were run with logs in unique `/tmp` paths. (written by Tirion)
+
 Historical report memory counts now omit the optional memory block when neither logged memory events nor saved Scout counters exist; logged writes remain deduped and inferred writes are never derived from outcomes. (written by Tirion)
 
 V2 reporting now snapshots effective nonsecret limits and each target's allowed paths in `shift.json`, then audits committed diffs and proposed paths against that saved policy. Unknown targets and missing historical evidence remain explicit instead of borrowing target 1 or current configuration. (written by Tirion)
