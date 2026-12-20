@@ -9,6 +9,7 @@ describe('toInt', () => {
     assert.strictEqual(toInt('42px'), 42);
     assert.strictEqual(toInt('010'), 10);
     assert.ok(Number.isNaN(toInt('abc')));
+    assert.strictEqual(toInt(null), 0);
   });
 });
 
@@ -17,5 +18,6 @@ describe('toFloat', () => {
     assert.strictEqual(toFloat('3.5'), 3.5);
     assert.strictEqual(toFloat('3.5kg'), 3.5);
     assert.ok(Number.isNaN(toFloat('abc')));
+    assert.strictEqual(toFloat(null), 0);
   });
 });

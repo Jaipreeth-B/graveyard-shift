@@ -36,6 +36,9 @@ describe('replay module', () => {
     assert.strictEqual(t1Issue.rule, 'javascript:S7773');
 
     assert.strictEqual(recordedFix.issueKey, t1Issue.key);
+    assert.strictEqual(recordedFix.sourceCommit, '2ca8598df7e666b748cf5e561b00615ad3f57a43');
+    assert.strictEqual(recordedFix.linesChanged, 2);
+    assert.equal(recordedFix.replacements.length, 1);
     assert.ok(isPathAllowed(recordedFix.file, { allowedPaths: ['src/'] }));
   });
 
@@ -51,8 +54,8 @@ describe('replay module', () => {
       content = content.replace(r.find, r.replace);
     }
 
-    assert.ok(content.includes('Number.isNaN(Number(value))'));
-    assert.strictEqual(/(?<!Number\.)isNaN\(/.test(content), false);
+    assert.ok(content.includes('return !Number.isNaN(Number(value));'));
+    assert.ok(content.includes('return isNaN(value);'));
   });
 
   it('createRecordedSonarClient replays SonarQube methods correctly', async () => {
@@ -129,11 +132,12 @@ describe('replay module', () => {
       const res1 = await surgeon({ issue, config });
       assert.strictEqual(res1.ok, true);
       assert.strictEqual(res1.branch, recordedFix.branch);
-      assert.strictEqual(res1.linesChanged, 4);
+      assert.strictEqual(res1.linesChanged, 2);
       assert.strictEqual(res1.tirion, null);
 
       const fixedContent = readFileSync(join(tempDir, 'src', 'numeric.js'), 'utf8');
-      assert.ok(fixedContent.includes('Number.isNaN(Number(value))'));
+      assert.ok(fixedContent.includes('return !Number.isNaN(Number(value));'));
+      assert.ok(fixedContent.includes('return isNaN(value);'));
 
       const commitCount1 = Number.parseInt(git(['rev-list', '--count', 'HEAD']).trim(), 10);
 
@@ -179,6 +183,18 @@ describe('replay module', () => {
 
     const text = summaryText(provenState, { tirionCalls: 0, spendUsd: 0, elapsedSeconds: 15.2 });
     assert.ok(text.includes('REPLAY (recorded SonarQube results)'));
+    assert.ok(text.includes('Steps: see saved replay state and log'));
+
+    const refused = summaryText({ steps: { prover_prove: { skipped: true, reason: 'no fix to prove' }, prover_land: { skipped: true, outcome: 'nothing to land', reason: 'no fix to prove' } } });
+    assert.ok(refused.includes('Tests: not run'));
+    assert.ok(refused.includes('Mutation: not run'));
+    assert.ok(refused.includes('SonarQube gate: not run'));
+    assert.ok(refused.includes('Refusal reason: no fix to prove'));
+    assert.ok(refused.includes('VERDICT: NOT PROVEN'));
+
+    const unlanded = summaryText({ steps: { prover_prove: { proven: true } } });
+    assert.ok(unlanded.includes('Outcome: NOT PROVEN'));
+    assert.ok(unlanded.includes('Refusal reason: proof stages did not run'));
     assert.ok(text.includes('Tirion calls: 0'));
     assert.ok(text.includes('VERDICT: PROVEN'));
   });

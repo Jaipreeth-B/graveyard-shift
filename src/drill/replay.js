@@ -177,14 +177,15 @@ export function resumeLine(state) {
 export function summaryText(state, details = {}) {
   const prove = state?.steps?.prover_prove;
   const land = state?.steps?.prover_land;
-  const isProven = land?.outcome === 'proven' || prove?.proven === true;
+  const isProven = details.successfulLanding ?? (prove?.proven === true && land?.outcome === 'proven');
 
-  const testsPassing = prove?.evidence?.tests?.passing ?? 0;
-  const mutationKilled = prove?.evidence?.mutation?.killed ?? 0;
-  const mutationTotal = prove?.evidence?.mutation?.total ?? 0;
+  const testsPassing = prove?.evidence?.tests?.passing;
+  const mutationKilled = prove?.evidence?.mutation?.killed;
+  const mutationTotal = prove?.evidence?.mutation?.total;
   const mutationScore = prove?.evidence?.mutation?.score;
-  const scorePct = typeof mutationScore === 'number' ? `${Math.round(mutationScore * 100)}%` : '100%';
-  const gate = prove?.evidence?.sonar?.gate ?? 'OK';
+  const scorePct = typeof mutationScore === 'number' ? `${Math.round(mutationScore * 100)}%` : 'not run';
+  const gate = prove?.evidence?.sonar?.gate;
+  const refusalReason = land?.reason ?? prove?.reason ?? state?.steps?.surgeon_fix?.reason ?? 'proof stages did not run';
   const tirionCalls = details.tirionCalls ?? 0;
   const spendUsd = (details.spendUsd ?? 0).toFixed(2);
   const elapsedSec = (details.elapsedSeconds ?? 0).toFixed(1);
@@ -192,13 +193,14 @@ export function summaryText(state, details = {}) {
   const lines = [
     '=== GRAVEYARD SHIFT — REPLAY VERDICT ===',
     `Outcome: ${isProven ? 'PROVEN' : 'NOT PROVEN'}`,
-    `Tests: ${testsPassing} passing`,
-    `Mutation: fake bugs killed ${mutationKilled}/${mutationTotal} (score ${scorePct})`,
-    `SonarQube gate: ${gate} (recorded)`,
+    `Tests: ${typeof testsPassing === 'number' ? `${testsPassing} passing` : 'not run'}`,
+    `Mutation: ${typeof mutationKilled === 'number' && typeof mutationTotal === 'number' ? `fake bugs killed ${mutationKilled}/${mutationTotal} (score ${scorePct})` : 'not run'}`,
+    `SonarQube gate: ${gate ?? 'not run'}${gate ? ' (recorded)' : ''}`,
+    `Refusal reason: ${isProven ? 'none' : refusalReason}`,
     `Tirion calls: ${tirionCalls}`,
     `Spend: $${spendUsd}`,
     `Elapsed: ${elapsedSec}s`,
-    `Steps: scout_pick x1, surgeon_fix x1, prover_prove x2 (1 killed, 1 complete), prover_land x1`,
+    'Steps: see saved replay state and log',
     'REPLAY (recorded SonarQube results)',
     `VERDICT: ${isProven ? 'PROVEN' : 'NOT PROVEN'}`,
   ];

@@ -78,7 +78,7 @@ export const JUDGE_ENTRIES = Object.freeze([
     cases: [
       { args: ['42'], expect: 42 }, { args: ['42px'], expect: 42 }, { args: ['010'], expect: 10 },
       { args: [' -7 '], expect: -7 }, { args: ['0x1F'], expect: 0 }, { args: ['abc'], expect: Number.NaN },
-      { args: [''], expect: Number.NaN }, { args: [U], expect: Number.NaN }, { args: ['-0'], expect: -0 },
+      { args: [''], expect: Number.NaN }, { args: [null], expect: 0 }, { args: [U], expect: Number.NaN }, { args: ['-0'], expect: -0 },
     ],
   },
   {
@@ -86,7 +86,7 @@ export const JUDGE_ENTRIES = Object.freeze([
     cases: [
       { args: ['3.5'], expect: 3.5 }, { args: ['3.5kg'], expect: 3.5 }, { args: ['.5'], expect: 0.5 },
       { args: ['1e3'], expect: 1000 }, { args: ['Infinity'], expect: Infinity }, { args: ['abc'], expect: Number.NaN },
-      { args: [''], expect: Number.NaN }, { args: ['-0'], expect: -0 },
+      { args: [''], expect: Number.NaN }, { args: [null], expect: 0 }, { args: ['-0'], expect: -0 },
     ],
   },
 ].map((e) => Object.freeze(e)));

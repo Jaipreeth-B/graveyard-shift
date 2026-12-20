@@ -237,12 +237,18 @@ async function runSupervisor(keep) {
     }
 
     const elapsedSeconds = (Date.now() - startTime) / 1000;
-    const summary = summaryText(state, { tirionCalls: 0, spendUsd: 0, elapsedSeconds });
+    const hasDone = existsSync(donePath);
+    const isProven = state?.steps?.prover_prove?.proven === true && state?.steps?.prover_land?.outcome === 'proven';
+    const successfulLanding = isProven && hasDone;
+    const summary = summaryText(state, {
+      tirionCalls: 0,
+      spendUsd: 0,
+      elapsedSeconds,
+      successfulLanding,
+    });
     console.log('\n' + summary);
 
-    const isProven = state?.steps?.prover_land?.outcome === 'proven' || state?.steps?.prover_prove?.proven === true;
-    const hasDone = existsSync(donePath);
-    const ok = isProven && hasDone && killed && code === 0;
+    const ok = successfulLanding && killed && code === 0;
 
     return ok ? 0 : 1;
   } finally {
