@@ -135,6 +135,68 @@ export function proofFacts(state) {
   return facts;
 }
 
+function savedMutationRange(state) {
+  const mutation = state?.steps?.prover_prove?.evidence?.mutation;
+  const text = mutation?.mutate ?? mutation?.range ?? mutation?.changedRange;
+  if (typeof text !== 'string') return null;
+  const match = /^(.*):(\d+)(?:-(\d+))?$/.exec(text.replaceAll('\\', '/'));
+  if (!match) return null;
+  return { file: match[1], start: Number(match[2]), end: Number(match[3] ?? match[2]) };
+}
+
+function completedMutationHistory(runsDir) {
+  const records = [];
+  if (!runsDir || !existsSync(runsDir)) return records;
+  for (const shiftEntry of readdirSync(runsDir, { withFileTypes: true })) {
+    if (!shiftEntry.isDirectory()) continue;
+    const shiftDir = join(runsDir, shiftEntry.name);
+    const ledger = readJsonFile(join(shiftDir, 'shift.json'), null);
+    for (const fixEntry of readdirSync(shiftDir, { withFileTypes: true })) {
+      if (!fixEntry.isDirectory() || !FIX_FOLDER.test(fixEntry.name)) continue;
+      const fixDir = join(shiftDir, fixEntry.name);
+      if (!existsSync(join(fixDir, 'done.json'))) continue;
+      const state = readJsonFile(join(fixDir, 'state.json'), null);
+      const issue = state?.steps?.scout_pick?.issue;
+      const ledgerFix = ledger?.fixes?.find((f) => f.runId === fixEntry.name);
+      const target = state?.target ?? state?.steps?.scout_pick?.target ?? ledgerFix?.target ?? null;
+      const range = savedMutationRange(state);
+      const landing = state?.steps?.prover_land;
+      if (!issue?.file || !target) continue;
+      records.push({
+        target, file: issue.file, range,
+        refusedMutation: landing?.outcome === 'refused' && landing?.failedAt === 'mutation',
+        landed: landing?.outcome === 'proven',
+        order: `${ledger?.startedAt ?? ''}/${fixEntry.name}`,
+      });
+    }
+  }
+  return records.sort((a, b) => a.order.localeCompare(b.order));
+}
+
+/**
+ * Observation-only historical simulation: three post-landing mutation refusals for the exact target/file
+ * whose saved method ranges contain the incoming line produce a would-defer decision. It never changes Scout.
+ */
+export function adaptiveScoutObservation({ runsDir, issue, now = new Date(), deadline = null, before = null }) {
+  const target = issue?.target ?? issue?.targetName ?? null;
+  const file = issue?.file;
+  const line = Number(issue?.line);
+  const history = completedMutationHistory(runsDir).filter((r) => r.target === target && r.file === file && (!before || r.order < before));
+  let lastLanding = -1;
+  history.forEach((r, i) => { if (r.landed) lastLanding = i; });
+  const prior = history.slice(lastLanding + 1).filter((r) => r.refusedMutation && r.range?.file === file && line >= r.range.start && line <= r.range.end);
+  const remaining = deadline ? Math.max(0, Math.ceil((Date.parse(deadline) - now.getTime()) / 1000)) : null;
+  return {
+    observational: true,
+    historicalSimulationOnly: true,
+    decision: prior.length >= 3 ? 'would-defer' : 'no-defer',
+    wouldDefer: prior.length >= 3,
+    target, file, line,
+    priorMutationRefusals: prior.length,
+    estimatedRemainingSeconds: remaining,
+  };
+}
+
 /**
  * Runs (or resumes) one night shift: many crash-safe fixes in <runsDir>/<shiftId>/fix-NN, a ledger (shift.json),
  * a shared refuse-list, a pid lock and a deadline fixed at the first start.
@@ -444,11 +506,27 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     process.env.OMEGA_TOOL_JOURNAL_DIR = journal;
 
     const fixConfig = { ...activeTargetConfig, runsDir: dir, useFallback: ledger.provider === 'fallback' };
+    const observe = ({ issue, rd, runId: observedRunId }) => {
+      const observation = adaptiveScoutObservation({
+        runsDir: config.runsDir,
+        issue: { ...issue, target: activeTarget.name },
+        now: now(),
+        deadline: ledger.deadline,
+        before: `${ledger.startedAt}/${runId}`,
+      });
+      rd.saveStep('adaptive_observation', observation);
+      if (observation.wouldDefer && !rd.readLog().some((entry) => entry.event === 'scout.adaptive_would_defer' && entry.fix === observedRunId)) {
+        rd.log('scout', 'scout.adaptive_would_defer',
+          `Adaptive Scout would defer ${issue.rule} ${issue.file}:${issue.line} after ${observation.priorMutationRefusals} historical mutation refusals (observation only)`,
+          { ...observation, fix: observedRunId, target: activeTarget.name });
+      }
+      return observation;
+    };
 
     let result = null;
     let error = null;
     try {
-      result = await runOneFix({ config: fixConfig, deps: { ...deps, exclude }, runId });
+      result = await runOneFix({ config: fixConfig, deps: { ...deps, exclude, observe }, runId });
       if (result?.status === 'failed') error = result.error ?? `workflow ${result.workflowStatus ?? 'failed'}`;
     } catch (err) {
       error = err?.message ?? String(err);

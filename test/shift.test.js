@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { openRunDir } from '../src/run/run-dir.js';
 import { addRefusal, readRefuseList, refusedKeys } from '../src/shift/refuse-list.js';
-import { configForTarget, countLedger, fixId, isPidAlive, proofFacts, runShift, ShiftLockedError } from '../src/shift/shift.js';
+import { adaptiveScoutObservation, configForTarget, countLedger, fixId, isPidAlive, proofFacts, runShift, ShiftLockedError } from '../src/shift/shift.js';
 import { parseShiftArgs, shiftArgv } from '../src/shift/args.js';
 
 const SHIFT_ID = '2026-12-18T0100-shift';
@@ -95,6 +95,34 @@ function fakeRunOneFix(pool, plan) {
 function deps({ run, git = fakeGit().git, now = clock(), ...rest }) {
   return { runOneFix: run?.fn, git, now, isPidAlive: () => false, runDrill: async () => ({ passed: true, items: [], badFixes: [], counts: {} }), ...rest };
 }
+
+function savedFix(root, shift, fix, target, file, outcome, range, startedAt) {
+  const dir = join(root, shift, fix);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(root, shift, 'shift.json'), JSON.stringify({ startedAt, fixes: [{ runId: fix, target }] }));
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ steps: {
+    scout_pick: { target, issue: { key: `${shift}-${fix}`, file, line: 10 } },
+    prover_prove: { evidence: { mutation: { mutate: `${file}:${range}` } } },
+    prover_land: { outcome, failedAt: outcome === 'refused' ? 'mutation' : null },
+  } }));
+  writeFileSync(join(dir, 'done.json'), '{}');
+}
+
+test('Adaptive Scout observes three matching historical mutation refusals, invalidates before a landing, and stays isolated', async () => {
+  const runsDir = await mkdtemp(join(tmpdir(), 'gs-adaptive-'));
+  try {
+    for (let i = 1; i <= 3; i++) savedFix(runsDir, `old-${i}`, 'fix-01', 'target-a', 'src/x.js', 'refused', '5-18', `2026-12-1${i}T00:00:00.000Z`);
+    const issue = { target: 'target-a', file: 'src/x.js', line: 10 };
+    assert.equal(adaptiveScoutObservation({ runsDir, issue }).decision, 'would-defer');
+    assert.equal(adaptiveScoutObservation({ runsDir, issue: { ...issue, target: 'target-b' } }).decision, 'no-defer');
+    assert.equal(adaptiveScoutObservation({ runsDir, issue: { ...issue, line: 30 } }).decision, 'no-defer');
+    savedFix(runsDir, 'landing', 'fix-01', 'target-a', 'src/x.js', 'proven', '5-18', '2026-12-14T00:00:00.000Z');
+    assert.equal(adaptiveScoutObservation({ runsDir, issue }).decision, 'no-defer');
+    assert.equal(adaptiveScoutObservation({ runsDir, issue, deadline: '2026-12-18T01:00:10.000Z', now: new Date('2026-12-18T01:00:00.000Z') }).estimatedRemainingSeconds, 10);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
 
 test('refuse-list: addRefusal writes atomically with an IST time; refusedKeys lists the keys', async () => {
   const { runsDir } = await setup();

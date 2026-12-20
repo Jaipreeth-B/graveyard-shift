@@ -401,8 +401,10 @@ test('a crashed step leaves a checkpoint and the next run resumes without repeat
   try {
     let fail = true;
     const first = fakeDeps();
+    let observations = 0;
     const crashing = {
       ...first.deps,
+      observe: () => { observations += 1; return { observational: true, wouldDefer: true }; },
       async prove(args) {
         first.calls.push('prove');
         if (fail) throw new Error(`boom ${TOKEN}`);
@@ -423,6 +425,8 @@ test('a crashed step leaves a checkpoint and the next run resumes without repeat
     assert.equal(first.calls.filter((c) => c === 'surgeon').length, 1);
     assert.equal(first.calls.filter((c) => c === 'scout').length, 1);
     assert.equal(first.calls.filter((c) => c === 'land').length, 1);
+    assert.equal(observations, 1, 'resume must not double-count the observation');
+    assert.equal((await readJson(join(runDir, 'state.json'))).steps.adaptive_observation.wouldDefer, true);
     assert.ok(existsSync(join(runDir, 'done.json')));
     const log2 = await readLines(join(runDir, 'log.jsonl'));
     const rerun = log2.filter((l) => l.event === 'prover.rerun');

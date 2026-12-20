@@ -1,5 +1,9 @@
 # Build log (written as we go)
 
+## 2026-12-21
+
+Added Adaptive Scout as an **observation-only, historical simulation**: before Surgeon, saved completed mutation refusals may produce an idempotent `would-defer` observation for the same exact target/file and method range. It does not affect issue ordering or eligibility and does not change historical `runs/` data or external systems. (written by Tirion)
+
 ## 2026-12-20
 
 Added the V2 after-push recovery drill to tokenless `bin/replay.js`: `--after-push` uses a temporary local bare remote plus a persistent fake Sonar receipt, kills the real worker immediately after the successful push and before landing is recorded, then recovers through checkpoint/reconciliation. The audit requires exactly one distinct landed SHA, one receipt, one Surgeon execution and one push; recorded scans are labeled, default replay behavior is unchanged, and no historical runs or real targets are touched. Tests cover receipt persistence/deduplication and fresh replay configuration. (written by Tirion)

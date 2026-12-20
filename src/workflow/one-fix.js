@@ -95,7 +95,8 @@ export function stageResults(verdict) {
  * Each tool keeps its result in runs/<runId>/state.json and returns it on a repeat call.
  * @param {{config: ReturnType<import('../config.js').loadConfig>, deps?: {scout?: Function,
  *   surgeon?: Function, prove?: Function, land?: Function, sonarClient?: object, mcpReader?: object,
- *   token?: string, exclude?: string[], now?: () => Date, onLog?: (entry: object) => void}, rerunProof?: boolean}} options
+ *   token?: string, exclude?: string[], now?: () => Date, onLog?: (entry: object) => void,
+ *   observe?: (args: {issue: object, runId: string, rd: object, state: object}) => Promise<object>|object}, rerunProof?: boolean}} options
  *   deps.exclude: issue keys Scout must not pick (refused or already tried this shift).
  *   rerunProof: this is a resumed run that had a fix but no proof yet, so prover_prove logs "prover.rerun".
  */
@@ -113,6 +114,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     exclude = [],
     now = () => new Date(),
     onLog,
+    observe,
   } = deps;
   const runDir = (runId) =>
     openRunDir({ runsDir: config.runsDir, runId, now, secrets: token ? [token] : [], onLog });
@@ -191,6 +193,16 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       rd.saveStep('surgeon_fix', skipped);
       rd.log('surgeon', 'surgeon.skipped', 'Surgeon skipped: no issue picked');
       return skipped;
+    }
+
+    // Observation is deliberately outside the workflow's eligibility and ordering decisions.
+    // Saving it as a step makes a resumed run log neither a second decision nor a second count.
+    if (observe) {
+      const savedObservation = state.steps.adaptive_observation;
+      if (!savedObservation) {
+        const observation = await observe({ issue, runId, rd, state });
+        if (observation) rd.saveStep('adaptive_observation', observation);
+      }
     }
 
     const contextLease = createContextLease({

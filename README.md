@@ -40,6 +40,8 @@ SonarQube Cloud ──▶ Scout ──▶ Surgeon ──▶ Prover ──▶ nig
 - Every outcome is written back to the issue as a **receipt** (comment + tag `graveyard-shift-fixed` or `graveyard-shift-refused`).
 - At clock-out the **morning report** is re-derived from saved state, fact-checked by a separate pass, and becomes the body of a handover PR `night-shift/staging → master` on our fork.
 
+**Adaptive Scout is observational only:** after Scout picks an issue, it may record a `would-defer` signal from three earlier mutation refusals in the same target/file and method range. It does not alter ordering or eligibility, and its use of saved runs is a historical simulation only; it never touches `runs/` or external systems.
+
 Crash safety: Omega checkpoints every step plus a durable tool journal. A supervisor restarts the crew after a kill, and finished work is never repeated — Tirion is never called twice for a fix it already committed.
 
 ## Targets
