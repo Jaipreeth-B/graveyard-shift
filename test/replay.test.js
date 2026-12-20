@@ -89,6 +89,23 @@ describe('replay module', () => {
     assert.strictEqual(sonarClient.calls.deleteBranch.length, 1);
   });
 
+  it('persistent recorded Sonar receipts survive a worker failure and dedupe recovery', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'gs-receipt-test-'));
+    try {
+      const recorded = { issues: [{ key: 'issue-1', tags: [] }] };
+      const receiptPath = join(tempDir, 'receipt.json');
+      const first = createRecordedSonarClient(recorded, { issueKey: 'issue-1', receiptPath });
+      await first.addComment('issue-1', 'one receipt');
+      await first.setTags('issue-1', ['graveyard-shift-fixed']);
+      const recovered = createRecordedSonarClient(recorded, { issueKey: 'issue-1', receiptPath });
+      await recovered.addComment('issue-1', 'one receipt');
+      assert.deepStrictEqual((await recovered.getIssue('issue-1')).tags, ['graveyard-shift-fixed']);
+      assert.strictEqual(JSON.parse(readFileSync(receiptPath, 'utf8')).receipts.length, 1);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('createReplayConfig builds 1 target with sanitized env', () => {
     const home = '/tmp/fake-home';
     const workspace = '/tmp/fake-workspace';
@@ -104,6 +121,9 @@ describe('replay module', () => {
     assert.strictEqual(config.pushStaging, false);
     assert.strictEqual(config.openPr, false);
     assert.strictEqual(config.confirmOnStaging, false);
+
+    const pushConfig = createReplayConfig({ workspace, runsDir, repoRoot: REPO_ROOT, home, pushStaging: true });
+    assert.strictEqual(pushConfig.pushStaging, true);
   });
 
   it('createRecordedSurgeon applies fix on temp git repo and supports reuse', async () => {
@@ -271,6 +291,10 @@ describe('replay module', () => {
       /^ensureRepoDeps\(/m.test(binReplaySrc),
       'bin/replay.js must call ensureRepoDeps at top level',
     );
+
+    assert.ok(binReplaySrc.includes('--after-push'));
+    assert.ok(binReplaySrc.includes('temporary local bare remote'));
+    assert.ok(binReplaySrc.includes('immediately after push'));
 
     assert.ok(
       binReplaySrc.includes("import { ensureRepoDeps } from '../src/drill/replay-deps.js';") ||

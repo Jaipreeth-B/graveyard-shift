@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,14 +59,18 @@ async function runWorker(optsJson) {
   } = await loadModules();
 
   const opts = JSON.parse(optsJson);
-  const { runsDir, workspace, repoRoot, home, shiftId } = opts;
+  const { runsDir, workspace, repoRoot, home, shiftId, afterPush = false, receiptPath, pushAuditPath, killMarkerPath } = opts;
 
   const recordedSonar = JSON.parse(readFileSync(join(repoRoot, 'drill', 'replay', 'recorded-sonar.json'), 'utf8'));
   const recordedFix = JSON.parse(readFileSync(join(repoRoot, 'drill', 'replay', 'recorded-fix.json'), 'utf8'));
 
-  const replayConfig = createReplayConfig({ workspace, runsDir, repoRoot, home });
-  const git = defaultGit(replayConfig);
-  const sonarClient = createRecordedSonarClient(recordedSonar, { issueKey: recordedFix.issueKey });
+  const replayConfig = createReplayConfig({ workspace, runsDir, repoRoot, home, pushStaging: afterPush });
+  const realGit = defaultGit(replayConfig);
+  const git = (args) => {
+    if (args[0] === 'push' && pushAuditPath) appendFileSync(pushAuditPath, `${JSON.stringify({ args, at: new Date().toISOString() })}\n`);
+    return realGit(args);
+  };
+  const sonarClient = createRecordedSonarClient(recordedSonar, { issueKey: recordedFix.issueKey, receiptPath });
   const surgeon = createRecordedSurgeon(recordedFix, { git });
 
   const targetIssue = recordedSonar.issues.find((i) => i.key === recordedFix.issueKey);
@@ -105,8 +109,17 @@ async function runWorker(optsJson) {
     return realSpawnExec(cmd, args, execOpts);
   };
 
-  const scan = async () => ({ ok: true, ceTaskId: 'replay-ce-task', seconds: 0 });
+  const scan = async (scanOpts = {}) => ({
+    ok: true, ceTaskId: `replay-ce-task-${scanOpts.branch ?? scanOpts.pullRequest?.key ?? 'staging'}`,
+    seconds: 0, recorded: true, label: scanOpts.branch === 'staging' ? 'recorded staging scan' : 'recorded SonarQube scan',
+  });
   const proveFn = (pOpts) => realProve({ scan, exec, ...pOpts });
+  const afterPushHook = afterPush ? async ({ commit }) => {
+    if (existsSync(killMarkerPath)) return;
+    writeFileSync(killMarkerPath, `${JSON.stringify({ commit, event: 'after-push-kill' })}\n`);
+    console.log(`PLANNED DRILL: SIGKILL immediately after push of ${commit}, before landing receipt`);
+    process.kill(process.pid, 'SIGKILL');
+  } : undefined;
 
   const res = await runShift({
     config: replayConfig,
@@ -118,6 +131,8 @@ async function runWorker(optsJson) {
       prove: proveFn,
       token: 'replay-recorded-results',
       exec,
+      git,
+      ...(afterPushHook ? { afterPush: afterPushHook } : {}),
       report: false,
     },
     shiftId,
@@ -127,7 +142,7 @@ async function runWorker(optsJson) {
   return res;
 }
 
-async function runSupervisor(keep) {
+async function runSupervisor(keep, afterPush = false) {
   console.log('=== GRAVEYARD SHIFT — JUDGE REPLAY ===');
   console.log(
     "REPLAY (recorded SonarQube results) — no Tirion calls, no tokens, no SonarQube/GitHub/Gemini network. Only network use: npm install of this repo's dependencies if missing, and of the proving-ground test tools (mocha + Stryker) from the npm registry.",
@@ -156,11 +171,25 @@ async function runSupervisor(keep) {
     execFileSync('git', ['add', '-A'], { cwd: workspace });
     execFileSync('git', ['commit', '-q', '-m', 'proving ground template'], { cwd: workspace });
 
+    const receiptPath = join(tempDir, 'recorded-sonar-receipt.json');
+    const pushAuditPath = join(tempDir, 'push-audit.jsonl');
+    const killMarkerPath = join(tempDir, 'after-push-kill.json');
+    if (afterPush) {
+      const bareRemote = join(tempDir, 'remote.git');
+      execFileSync('git', ['init', '--bare', '-q', bareRemote], { cwd: tempDir });
+      execFileSync('git', ['remote', 'add', 'origin', bareRemote], { cwd: workspace });
+      execFileSync('git', ['push', '-q', '-u', 'origin', 'staging'], { cwd: workspace });
+      console.log('AFTER-PUSH DRILL: temporary local bare remote enabled');
+    }
+
     console.log('Installing proving-ground test tools (mocha, Stryker)...');
     execFileSync('npm', ['install', '--prefer-offline', '--no-audit', '--no-fund'], { cwd: workspace, stdio: 'inherit' });
 
     const shiftId = 'replay';
-    const workerOpts = { tempDir, runsDir, workspace, repoRoot: REPO_ROOT, home: tempDir, shiftId };
+    const workerOpts = {
+      tempDir, runsDir, workspace, repoRoot: REPO_ROOT, home: tempDir, shiftId, afterPush,
+      receiptPath, pushAuditPath, killMarkerPath,
+    };
     const binPath = fileURLToPath(import.meta.url);
 
     const supervisor = superviseShift({
@@ -197,7 +226,7 @@ async function runSupervisor(keep) {
             // Ignore parse errors on partial lines
           }
         }
-        if (hasSurgeonFixed && hasProverStarted) {
+        if (!afterPush && hasSurgeonFixed && hasProverStarted) {
           killed = true;
           clearInterval(pollTimer);
           let targetPid = supervisor.child?.pid;
@@ -240,6 +269,19 @@ async function runSupervisor(keep) {
     const hasDone = existsSync(donePath);
     const isProven = state?.steps?.prover_prove?.proven === true && state?.steps?.prover_land?.outcome === 'proven';
     const successfulLanding = isProven && hasDone;
+    const audit = afterPush && existsSync(pushAuditPath)
+      ? readFileSync(pushAuditPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
+      : [];
+    const receipt = afterPush && existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) : { receipts: [] };
+    const remoteSha = afterPush ? execFileSync('git', ['rev-parse', 'origin/staging'], { cwd: workspace, encoding: 'utf8' }).trim() : null;
+    const landedShas = afterPush ? [...new Set([state?.steps?.prover_land?.stagingCommit, remoteSha].filter(Boolean))] : [];
+    const surgeonExecutions = afterPush
+      ? readFileSync(fix01LogPath, 'utf8').split('\n').filter((line) => line.includes('"event":"surgeon.fixed"')).length
+      : 0;
+    if (afterPush) {
+      console.log(`AFTER-PUSH AUDIT: landed SHAs=${landedShas.length}, receipts=${receipt.receipts?.length ?? 0}, Surgeon executions=${surgeonExecutions}, pushes=${audit.length}`);
+    }
+    const afterPushOk = !afterPush || (existsSync(killMarkerPath) && landedShas.length === 1 && (receipt.receipts?.length ?? 0) === 1 && surgeonExecutions === 1 && audit.length === 1);
     const summary = summaryText(state, {
       tirionCalls: 0,
       spendUsd: 0,
@@ -248,7 +290,7 @@ async function runSupervisor(keep) {
     });
     console.log('\n' + summary);
 
-    const ok = successfulLanding && killed && code === 0;
+    const ok = successfulLanding && (afterPush ? afterPushOk : killed) && code === 0;
 
     return ok ? 0 : 1;
   } finally {
@@ -267,7 +309,7 @@ async function main() {
     return 0;
   }
   const keep = argv.includes('--keep');
-  return runSupervisor(keep);
+  return runSupervisor(keep, argv.includes('--after-push'));
 }
 
 main().then(

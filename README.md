@@ -169,7 +169,9 @@ The drill passes only if no behaviour-changing fix is proven and all bad fixes a
 
 ## Judge replay (pull-the-plug on the proving ground, no tokens)
 
-Shipped as the one command above (`node bin/replay.js`), replaying recorded SonarQube results on the proving ground with no tokens.
+Shipped as the one command above (`node bin/replay.js`), replaying recorded SonarQube results on the proving ground with no tokens. Recorded scans are labeled and never contact SonarQube.
+
+For the V2 recovery drill, use `node bin/replay.js --after-push`. It creates only a temporary local bare Git remote and a persistent fake Sonar receipt, kills the worker immediately after its first successful push, and lets the supervisor recover from the existing checkpoint/reconciliation path. The audit must show one landed SHA, one receipt, one Surgeon execution and one push. The default replay remains the mid-proof kill; `--keep` retains only that run's temporary evidence for inspection.
 
 ## Tests and CI
 

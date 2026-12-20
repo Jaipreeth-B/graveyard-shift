@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../config.js';
 import { defaultGit, COMMIT_MARKER, findCommittedFix } from '../crew/surgeon.js';
@@ -10,11 +10,11 @@ export { ensureRepoDeps } from './replay-deps.js';
  * Builds the replay configuration with a sanitized environment object that contains no secret tokens.
  * @param {{ workspace: string, runsDir: string, repoRoot: string, home: string }} options
  */
-export function createReplayConfig({ workspace, runsDir, repoRoot, home }) {
+export function createReplayConfig({ workspace, runsDir, repoRoot, home, pushStaging = false }) {
   const sanitizedEnv = {
     HOME: home,
     RUNS_DIR: runsDir,
-    PUSH_STAGING: '0',
+    PUSH_STAGING: pushStaging ? '1' : '0',
     OPEN_PR: '0',
     CONFIRM_ON_STAGING: '0',
     ALLOWED_PATHS: 'src/',
@@ -45,10 +45,17 @@ export function createReplayConfig({ workspace, runsDir, repoRoot, home }) {
  * @param {{ issues: Array<object> }} recorded
  * @param {{ issueKey: string }} options
  */
-export function createRecordedSonarClient(recorded, { issueKey }) {
+export function createRecordedSonarClient(recorded, { issueKey, receiptPath = null } = {}) {
   const calls = { addComment: [], setTags: [], deleteBranch: [] };
   const issues = recorded?.issues ?? [];
   let stagingCount = 0;
+  const readReceipt = () => {
+    if (!receiptPath || !existsSync(receiptPath)) return { receipts: [], tags: {} };
+    try { return JSON.parse(readFileSync(receiptPath, 'utf8')); } catch { return { receipts: [], tags: {} }; }
+  };
+  const saveReceipt = (value) => {
+    if (receiptPath) writeFileSync(receiptPath, `${JSON.stringify(value, null, 2)}\n`);
+  };
 
   return {
     calls,
@@ -70,14 +77,25 @@ export function createRecordedSonarClient(recorded, { issueKey }) {
     },
     async getIssue(key) {
       const found = issues.find((i) => i.key === key);
-      return found ? { ...found } : null;
+      if (!found) return null;
+      const saved = readReceipt();
+      return { ...found, tags: saved.tags?.[key] ?? found.tags ?? [] };
     },
     async addComment(key, text) {
       calls.addComment.push({ key, text });
+      const saved = readReceipt();
+      saved.receipts ??= [];
+      if (!saved.receipts.some((r) => r.key === key && r.text === text)) {
+        saved.receipts.push({ key, text });
+        saveReceipt(saved);
+      }
       return { ok: true };
     },
     async setTags(key, tags) {
       calls.setTags.push({ key, tags });
+      const saved = readReceipt();
+      saved.tags = { ...(saved.tags ?? {}), [key]: [...tags] };
+      saveReceipt(saved);
       return { ok: true };
     },
     async deleteBranch({ projectKey, branch }) {
@@ -201,6 +219,7 @@ export function summaryText(state, details = {}) {
     `Spend: $${spendUsd}`,
     `Elapsed: ${elapsedSec}s`,
     'Steps: see saved replay state and log',
+    'Scans: recorded SonarQube results (offline)',
     'REPLAY (recorded SonarQube results)',
     `VERDICT: ${isProven ? 'PROVEN' : 'NOT PROVEN'}`,
   ];

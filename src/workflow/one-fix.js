@@ -105,9 +105,11 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     surgeon = realSurgeon,
     prove = realProve,
     land = realLand,
+    git,
     sonarClient,
     mcpReader,
     token,
+    afterPush,
     exclude = [],
     now = () => new Date(),
     onLog,
@@ -345,7 +347,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       rd.log('prover', 'land.skipped', `Nothing to land: ${skipped.reason}`);
       return skipped;
     }
-    const landing = await land({ verdict, fix, issue, config, sonarClient, ...(token ? { token } : {}) });
+    const landing = await land({ verdict, fix, issue, config, sonarClient, git, afterPush, ...(token ? { token } : {}) });
     const outcome = landing.landed ? 'proven' : 'refused';
     const failedAt = landing.landed ? null : (verdict.failedAt ?? 'merge');
     const reason = landing.landed || !verdict.proven ? verdict.reason : 'fast-forward merge into staging failed';

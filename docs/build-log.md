@@ -2,6 +2,8 @@
 
 ## 2026-12-20
 
+Added the V2 after-push recovery drill to tokenless `bin/replay.js`: `--after-push` uses a temporary local bare remote plus a persistent fake Sonar receipt, kills the real worker immediately after the successful push and before landing is recorded, then recovers through checkpoint/reconciliation. The audit requires exactly one distinct landed SHA, one receipt, one Surgeon execution and one push; recorded scans are labeled, default replay behavior is unchanged, and no historical runs or real targets are touched. Tests cover receipt persistence/deduplication and fresh replay configuration. (written by Tirion)
+
 Added the V2 judge morning handover: `bin/briefing.js` emits a standalone accessible HTML brief from the preserved Dec 19 report facts and fix-144 state, with the later evidence-gap audit kept separate. Targeted output/evidence tests and coverage were run with logs in unique `/tmp` paths. (written by Tirion)
 
 Historical report memory counts now omit the optional memory block when neither logged memory events nor saved Scout counters exist; logged writes remain deduped and inferred writes are never derived from outcomes. (written by Tirion)

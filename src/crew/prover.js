@@ -758,7 +758,7 @@ async function confirmOnStaging({ issue, config, sonarClient, scan, token, preLa
  *   stagingConfirm: {scanned: boolean, issueClosed: boolean|null, seconds: number, reason?: string}}>}
  */
 export async function land({
-  verdict: v, fix, issue, config, sonarClient, git, exec = spawnExec, scan = runScan, token,
+  verdict: v, fix, issue, config, sonarClient, git, exec = spawnExec, scan = runScan, token, afterPush,
 }) {
   const cwd = config.targetDir;
   const run =
@@ -812,7 +812,11 @@ export async function land({
     }
     if (landed && config.pushStaging) {
       skipped.push = await isAncestor(run, fix.commit, `origin/${staging}`);
-      if (!skipped.push) await run(['push', 'origin', staging]);
+      if (!skipped.push) {
+        await run(['push', 'origin', staging]);
+        // This hook is deliberately before staging/receipt bookkeeping: the replay drill kills here.
+        await afterPush?.({ commit: fix.commit, branch: staging });
+      }
     }
     stagingCommit = String(await run(['rev-parse', 'HEAD'])).trim();
 
