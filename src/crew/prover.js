@@ -3,6 +3,7 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readToken } from '../config.js';
 import { runScan } from '../sonar/scan.js';
+import { sameChangedMetadata, validateCommitDiff, validateProvenFix } from './fix-validation.js';
 
 const MAX_SAMPLES = 5;
 const MUTATION_REPORT = join('reports', 'mutation.json');
@@ -277,10 +278,6 @@ function lastLines(text, n = 20) {
 
 async function runTests({ fix, config, exec }) {
   const cwd = config.targetDir;
-  const co = await exec('git', ['checkout', fix.branch], { cwd });
-  if (co.code !== 0) {
-    return { pass: false, reason: `could not check out ${fix.branch}: ${lastLines(co.stderr, 3)}`, evidence: null };
-  }
   const [cmd, ...args] = config.targetTestCommand;
   const r = await exec(cmd, args, { cwd, timeoutMs: config.commandTimeoutMs });
   const passing = passingCount(`${r.stdout}\n${r.stderr}`);
@@ -374,6 +371,29 @@ async function runMutation({ fix, config, exec }) {
     };
   }
   return { pass: true, evidence };
+}
+
+async function verifyProofCheckout({ fix, config, exec }) {
+  if (!fix?.baseCommit) return { ok: false, reason: 'fix has no captured staging baseline' };
+  const cwd = config.targetDir;
+  const checkout = await exec('git', ['checkout', fix.branch], { cwd });
+  if (checkout.code !== 0) return { ok: false, reason: `could not check out ${fix.branch}: ${lastLines(checkout.stderr, 3)}` };
+  const status = await exec('git', ['status', '--porcelain', '--untracked-files=all'], { cwd });
+  if (status.code !== 0 || status.stdout.trim()) return { ok: false, reason: 'proof checkout is not clean' };
+  const head = await exec('git', ['rev-parse', 'HEAD'], { cwd });
+  const ref = await exec('git', ['rev-parse', `refs/heads/${fix.branch}`], { cwd });
+  const expected = fix.commit;
+  if (head.code !== 0 || ref.code !== 0 || head.stdout.trim() !== expected || ref.stdout.trim() !== expected) {
+    return { ok: false, reason: `proof commit is stale or moved; expected ${expected}` };
+  }
+  const git = async (args) => {
+    const r = await exec('git', args, { cwd });
+    if (r.code !== 0) throw new Error(r.stderr || `git ${args[0]} failed`);
+    return r.stdout;
+  };
+  const checked = await validateCommitDiff({ git, baseCommit: fix.baseCommit, commit: expected, file: fix.file, maxChangedLines: config.maxChangedLines });
+  if (!checked.ok) return checked;
+  return sameChangedMetadata(fix, checked) ? checked : { ok: false, reason: 'persisted committed diff metadata is stale' };
 }
 
 export function isInfraReason(reason) {
@@ -576,7 +596,11 @@ export async function prove({
   token,
 }) {
   const startedAt = now().toISOString();
-  const evidence = { tests: null, mutation: null, sonar: null };
+  const evidence = { git: null, tests: null, mutation: null, sonar: null };
+  const identity = { commit: fix?.commit ?? null, baseCommit: fix?.baseCommit ?? null, branch: fix?.branch ?? null };
+  const verified = await verifyProofCheckout({ fix, config, exec });
+  if (!verified.ok) return verdict(false, 'git', verified.reason, evidence, startedAt, now, false, identity);
+  evidence.git = { baseCommit: verified.baseCommit, commit: verified.commit, changedRanges: verified.changedRanges, changedRange: verified.changedRange, linesChanged: verified.linesChanged };
   let secretToken = token;
   const secret = () => secretToken;
   const steps = [
@@ -600,14 +624,14 @@ export async function prove({
     evidence[name] = out.evidence;
     if (!out.pass) {
       const infra = isInfraReason(out.reason);
-      return verdict(false, name, redact(out.reason, secret()), evidence, startedAt, now, infra);
+      return verdict(false, name, redact(out.reason, secret()), evidence, startedAt, now, infra, identity);
     }
   }
-  return verdict(true, null, 'tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK', evidence, startedAt, now);
+  return verdict(true, null, 'tests pass, fake bugs killed, SonarQube issue gone with no new issues and gate OK', evidence, startedAt, now, false, identity);
 }
 
-function verdict(proven, failedAt, reason, evidence, startedAt, now, infra = false) {
-  return { proven, failedAt, reason, evidence, startedAt, finishedAt: now().toISOString(), ...(infra ? { infra: true } : {}) };
+function verdict(proven, failedAt, reason, evidence, startedAt, now, infra = false, commitIdentity = null) {
+  return { proven, failedAt, reason, evidence, startedAt, finishedAt: now().toISOString(), ...(commitIdentity ? { commitIdentity } : {}), ...(infra ? { infra: true } : {}) };
 }
 
 function receipt(fix, verdict, confirmedOnStaging = false) {
@@ -731,13 +755,25 @@ export async function land({
       };
     }
     if (v.proven) {
-      if (await isAncestor(run, fix.commit, staging)) {
+      const checked = await validateProvenFix({
+        git: run,
+        fix,
+        verdict: v,
+        staging,
+        maxChangedLines: config.maxChangedLines,
+        isAncestor,
+      });
+      const verified = checked.ok && sameChangedMetadata(fix, checked);
+      if (!verified) refusal = checked.reason ?? 'merge — persisted committed diff metadata is stale';
+      if (verified && await isAncestor(run, fix.commit, staging)) {
         skipped.merge = true;
         landed = true;
-      } else {
+      } else if (verified && String(await run(['rev-parse', staging])).trim() !== fix.baseCommit) {
+        refusal = `merge — staging moved from captured baseline ${fix.baseCommit}`;
+      } else if (verified) {
         skipped.merge = false;
         try {
-          await run(['merge', '--ff-only', fix.branch]);
+          await run(['merge', '--ff-only', fix.commit]);
           landed = true;
         } catch (err) {
           refusal = `merge — fast-forward merge failed: ${err?.message ?? err}`;

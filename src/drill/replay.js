@@ -1,7 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../config.js';
-import { defaultGit, changedRange, COMMIT_MARKER, findCommittedFix } from '../crew/surgeon.js';
+import { defaultGit, COMMIT_MARKER, findCommittedFix } from '../crew/surgeon.js';
+import { validateCommitDiff } from '../crew/fix-validation.js';
 
 export { ensureRepoDeps } from './replay-deps.js';
 
@@ -113,7 +114,7 @@ export function createRecordedSurgeon(recordedFix, deps = {}) {
     const branch = recordedFix.branch;
     const targetPath = join(config.targetDir, recordedFix.file);
 
-    const committed = findCommittedFix(run, issue, config, branch);
+    const committed = await findCommittedFix(run, issue, config, branch);
     if (committed) {
       return {
         ...committed,
@@ -122,6 +123,7 @@ export function createRecordedSurgeon(recordedFix, deps = {}) {
     }
 
     resetLeftovers(run, config, branch);
+    const baseCommit = run(['rev-parse', config.stagingBranch]).trim();
     run(['checkout', '-B', branch, config.stagingBranch]);
 
     let content = readFileSync(targetPath, 'utf8');
@@ -139,15 +141,14 @@ export function createRecordedSurgeon(recordedFix, deps = {}) {
     run(['commit', '-q', '-m', commitMsg]);
     const commit = run(['rev-parse', 'HEAD']).trim();
 
-    const range = changedRange(run(['diff', '-U0', config.stagingBranch, commit, '--', recordedFix.file]));
+    const checked = await validateCommitDiff({ git: run, baseCommit, commit, file: recordedFix.file, maxChangedLines: config.maxChangedLines });
+    if (!checked.ok) throw new Error(checked.reason);
 
     return {
       ok: true,
       branch,
-      commit,
-      file: recordedFix.file,
-      changedRange: range ?? [11, 21],
-      linesChanged: recordedFix.linesChanged,
+      ...checked,
+      linesChanged: checked.linesChanged,
       explanation: 'Recorded fix replayed',
       tirion: null,
       recorded: true,

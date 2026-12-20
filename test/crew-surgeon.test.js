@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
@@ -94,6 +94,37 @@ test('surgeon refuses a change touching two files and removes the branch', async
   }
 });
 
+test('surgeon validates the final committed diff after hooks, including moved, oversize and extra-file edits', async () => {
+  for (const kind of ['moved', 'oversize', 'extra']) {
+    const { dir, git, config } = await makeRepo();
+    try {
+      const hook = join(dir, '.git/hooks/pre-commit');
+      const body = kind === 'moved'
+        ? '#!/bin/sh\nprintf "hook-1\\nhook-2\\nhook-3\\nhook-4\\nhook-5\\nhook-6\\n" >> src/a.js\ngit add src/a.js\n'
+        : kind === 'oversize'
+        ? '#!/bin/sh\nprintf "x\\n%.0s" $(seq 1 30) > src/a.js\ngit add src/a.js\n'
+        : '#!/bin/sh\nprintf "hook\\n" >> src/b.js\ngit add src/b.js\n';
+      await writeFile(hook, body);
+      await chmod(hook, 0o755);
+      const out = await surgeon({ issue, config, git, runner: fakeRunner(fixA(dir)), sandbox });
+      if (kind === 'moved') {
+        assert.equal(out.ok, true, out.reason);
+        assert.equal(out.baseCommit, git(['rev-parse', 'night-shift/staging']).trim());
+        assert.deepEqual(out.changedRanges, out.changedRanges.map((r) => [r[0], r[1]]));
+        assert.equal(out.linesChanged, 8);
+        assert.equal(git(['rev-parse', `${out.commit}^`]).trim(), out.baseCommit);
+      } else {
+        assert.equal(out.ok, false);
+        assert.match(out.reason, kind === 'oversize' ? /committed diff changed.*allowed 1\.\.20/ : /committed diff must contain only src\/a\.js/);
+        assert.equal(git(['status', '--porcelain']), '');
+        assert.equal(git(['branch', '--list', 'night-shift/fix-*']).trim(), '');
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test('surgeon refuses no change, too many lines and a failed run', async () => {
   const { dir, git, config } = await makeRepo();
   try {
@@ -135,8 +166,8 @@ test('surgeon reuses a fix a killed run already committed, without calling Tirio
     const runner = fakeRunner(async () => assert.fail('must not call Tirion'));
     const out = await surgeon({ issue, config, git, runner, sandbox });
     assert.deepEqual(out, {
-      ok: true, reused: true, branch: first.branch, commit: first.commit, file: 'src/a.js',
-      changedRange: [3, 3], linesChanged: 2, tirion: null,
+      ok: true, reused: true, branch: first.branch, commit: first.commit, baseCommit: git(['rev-parse', 'night-shift/staging']).trim(), file: 'src/a.js',
+      changedRanges: [[3, 3]], changedRange: [3, 3], linesChanged: 2, tirion: null,
     });
     assert.equal(runner.inputs.length, 0);
   } finally {

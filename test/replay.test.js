@@ -129,7 +129,7 @@ describe('replay module', () => {
       const res1 = await surgeon({ issue, config });
       assert.strictEqual(res1.ok, true);
       assert.strictEqual(res1.branch, recordedFix.branch);
-      assert.strictEqual(res1.linesChanged, 2);
+      assert.strictEqual(res1.linesChanged, 4);
       assert.strictEqual(res1.tirion, null);
 
       const fixedContent = readFileSync(join(tempDir, 'src', 'numeric.js'), 'utf8');

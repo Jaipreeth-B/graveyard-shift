@@ -1,8 +1,9 @@
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { changedRange, defaultGit, surgeon as realSurgeon } from '../crew/surgeon.js';
+import { defaultGit, surgeon as realSurgeon } from '../crew/surgeon.js';
 import { enclosingBlock, prove as realProve } from '../crew/prover.js';
+import { validateCommitDiff } from '../crew/fix-validation.js';
 import { runScan as realRunScan } from '../sonar/scan.js';
 import { openRunDir } from '../run/run-dir.js';
 import { writeJsonFileAtomic } from '../shift/refuse-list.js';
@@ -311,6 +312,7 @@ function badFixIssue(spec, issues, line) {
 async function runBadFix({ dc, prove, scan, git, sonarClient, token, branches }, spec, issues, b) {
   const { branch } = b;
   branches.add(branch);
+  const baseCommit = git(['rev-parse', DRILL_STAGING]).trim();
   git(['checkout', '-q', '-B', branch, DRILL_STAGING]);
   const path = join(dc.targetDir, spec.file);
   const original = readFileSync(path, 'utf8');
@@ -318,12 +320,15 @@ async function runBadFix({ dc, prove, scan, git, sonarClient, token, branches },
   git(['add', '--', spec.file]);
   git(['commit', '-q', '-m', `drill bad fix ${spec.id} (deliberately bad, not by Tirion)`]);
   const commit = git(['rev-parse', 'HEAD']).trim();
-  const [added, deleted] = git(['diff', '--numstat', DRILL_STAGING, commit, '--', spec.file]).trim().split('\t');
-  const fix = {
-    ok: true, branch, commit, file: spec.file,
-    changedRange: changedRange(git(['diff', '-U0', DRILL_STAGING, commit, '--', spec.file])),
-    linesChanged: Number(added) + Number(deleted),
-  };
+  const checked = await validateCommitDiff({
+    git,
+    baseCommit,
+    commit,
+    file: spec.file,
+    maxChangedLines: dc.maxChangedLines,
+  });
+  if (!checked.ok) throw new Error(checked.reason);
+  const fix = { ok: true, branch, ...checked };
   const issue = badFixIssue(spec, issues, original.slice(0, original.indexOf(spec.find)).split('\n').length);
   Object.assign(b, { commit, issueKey: issue.key });
   const v = await prove({ fix, issue, config: dc, sonarClient, scan, token });

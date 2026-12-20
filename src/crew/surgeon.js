@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { CommandSubagentRunner, createShellSubagentProfile, LocalSandbox } from '@future-agi/omega-core';
 import { isPathAllowed } from '../config.js';
 import { openCrewMemory } from './memory.js';
+import { changedRanges, changedRangeFromRanges, validateCommitDiff } from './fix-validation.js';
 
 /**
  * Returns true if text (or JSON object text) indicates a provider usage/rate limit.
@@ -124,16 +125,10 @@ function touchedPaths(porcelain) {
 
 /** Min start .. max end of the new side of `git diff -U0` hunks. */
 export function changedRange(diff) {
-  let start = Infinity;
-  let end = -Infinity;
-  for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
-    const s = Number(m[1]);
-    const n = m[2] === undefined ? 1 : Number(m[2]);
-    start = Math.min(start, s);
-    end = Math.max(end, n === 0 ? s : s + n - 1);
-  }
-  return Number.isFinite(start) ? [start, end] : null;
+  return changedRangeFromRanges(changedRanges(diff));
 }
+
+export { changedRanges };
 
 function checkChange(git, issue, maxChangedLines) {
   const touched = touchedPaths(git(['status', '--porcelain', '--untracked-files=all']));
@@ -179,24 +174,18 @@ function resolveRef(git, ref) {
  * (and staging has not moved past its base), and that commit changes only issue.file within the line limit.
  * Returns the Surgeon result to reuse, or null.
  */
-export function findCommittedFix(git, issue, config, branch) {
+export async function findCommittedFix(git, issue, config, branch) {
   const staging = config.stagingBranch;
   const commit = resolveRef(git, `refs/heads/${branch}`);
   if (!commit) return null;
   try {
-    if (git(['rev-list', '--count', `${staging}..${commit}`]).trim() !== '1') return null;
     if (git(['rev-list', '--count', `${commit}..${staging}`]).trim() !== '0') return null;
     if (!git(['log', '-1', '--format=%B', commit]).includes(COMMIT_MARKER)) return null;
-    const files = git(['diff', '--name-only', staging, commit]).split('\n').filter(Boolean);
-    if (files.length !== 1 || files[0] !== issue.file) return null;
-    const rows = git(['diff', '--numstat', staging, commit, '--', issue.file]).trim().split('\n').filter(Boolean);
-    if (rows.length !== 1) return null;
-    const [added, deleted] = rows[0].split('\t');
-    const linesChanged = Number(added) + Number(deleted);
-    if (!Number.isInteger(linesChanged) || linesChanged < 1 || linesChanged > config.maxChangedLines) return null;
-    const range = changedRange(git(['diff', '-U0', staging, commit, '--', issue.file]));
-    if (!range) return null;
-    return { ok: true, reused: true, branch, commit, file: issue.file, changedRange: range, linesChanged, tirion: null };
+    const baseCommit = git(['rev-parse', `${commit}^`]).trim();
+    if (baseCommit !== resolveRef(git, staging)) return null;
+    const checked = await validateCommitDiff({ git, baseCommit, commit, file: issue.file, maxChangedLines: config.maxChangedLines });
+    if (!checked.ok) return null;
+    return { ok: true, reused: true, branch, ...checked, tirion: null };
   } catch {
     return null;
   }
@@ -242,9 +231,10 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     return { ok: false, reason: `file ${issue.file} is not allowed`, branch };
   }
 
-  const committed = findCommittedFix(run, issue, config, branch);
+  const committed = await findCommittedFix(run, issue, config, branch);
   if (committed) return committed;
   resetLeftovers(run, config, branch);
+  const baseCommit = run(['rev-parse', config.stagingBranch]).trim();
   run(['checkout', '-B', branch, config.stagingBranch]);
 
   const abandon = (reason) => {
@@ -375,13 +365,14 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     `fix(${issue.rule}): ${issue.message} [${issue.file}:${issue.line}] ${COMMIT_MARKER}`,
   ]);
   const commit = run(['rev-parse', 'HEAD']).trim();
+  const postCommitStatus = run(['status', '--porcelain', '--untracked-files=all']).trim();
+  if (postCommitStatus) return { ...abandon('commit left tracked or untracked edits after hooks'), tirion, proof: 'dirty post-hook checkout' };
+  const finalDiff = await validateCommitDiff({ git: run, baseCommit, commit, file: issue.file, maxChangedLines: config.maxChangedLines });
+  if (!finalDiff.ok) return { ...abandon(finalDiff.reason), tirion, proof: 'unprovable committed diff' };
   return {
     ok: true,
     branch,
-    commit,
-    file: issue.file,
-    changedRange: check.range,
-    linesChanged: check.linesChanged,
+    ...finalDiff,
     tirion,
   };
 }

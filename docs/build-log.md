@@ -10,6 +10,8 @@ Upgrade: the Chronicler (Tirion as an Omega worker) writes the morning story fro
 
 Per-fix teamwork check now runs Omega's review in-process for every fix (no time cap, no unchecked fixes hidden).
 
+V2 step 1: Surgeon captures the staging baseline and validates the final committed -U0 diff after hooks; Prover records and rechecks the exact commit identity, clean checkout, changed ranges and baseline before proof and landing. Stale, moved, oversized or multi-file commits are refused; exact-SHA ff-only landing and replay/crash recovery remain intact. (written by Tirion)
+
 Fix: Scout recall counts are persisted per fix; report and fact-check memory totals now count each per-fix event once, dedupe mirrored writes, and independently verify actual memory records. From Dec 20 Tirion builds on OpenAI via a ChatGPT subscription (gpt-5.6-luna).
 
 ## 2026-12-17

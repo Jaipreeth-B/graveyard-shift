@@ -14,8 +14,9 @@ const issue = {
   message: 'Prefer `Number.parseInt` over `parseInt`.', hash: 'h-target', tags: ['convention'],
 };
 const fix = {
-  ok: true, branch: 'night-shift/fix-ssue0001', commit: 'abc1234', file: 'src/lib/isInt.js',
-  changedRange: [2, 4], linesChanged: 2,
+  ok: true, branch: 'night-shift/fix-ssue0001', commit: 'abc1234', baseCommit: 'base1234', file: 'src/lib/isInt.js',
+  changedRanges: [[2, 2]], changedRange: [2, 2], linesChanged: 2,
+  commitIdentity: { commit: 'abc1234', baseCommit: 'base1234', branch: 'night-shift/fix-ssue0001' },
 };
 
 const mutant = (status, line = 3, replacement = '"x"') => ({
@@ -30,11 +31,21 @@ async function setup() {
   return { dir, config };
 }
 
-function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, strykerStderr = '', strykerCode = 0 } = {}) {
+function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, strykerStderr = '', strykerCode = 0, dirtyProof = false, movedProof = false } = {}) {
   const calls = [];
   const exec = async (cmd, args, opts) => {
     calls.push({ cmd, args, opts });
-    if (cmd === 'git') return { code: 0, stdout: '', stderr: '', seconds: 0 };
+    if (cmd === 'git') {
+      const joined = args.join(' ');
+      if (args[0] === 'rev-parse' && args[1] === 'abc1234^') return { code: 0, stdout: 'base1234\n', stderr: '', seconds: 0 };
+      if (args[0] === 'rev-parse' && args[1] === 'HEAD' && movedProof) return { code: 0, stdout: 'moved\n', stderr: '', seconds: 0 };
+      if (args[0] === 'rev-parse') return { code: 0, stdout: 'abc1234\n', stderr: '', seconds: 0 };
+      if (args[0] === 'status') return { code: 0, stdout: dirtyProof ? ' M src/lib/isInt.js\n' : '', stderr: '', seconds: 0 };
+      if (args[0] === 'diff' && args[1] === '--name-only') return { code: 0, stdout: 'src/lib/isInt.js\n', stderr: '', seconds: 0 };
+      if (args[0] === 'diff' && args[1] === '--numstat') return { code: 0, stdout: '1\t1\n', stderr: '', seconds: 0 };
+      if (args[0] === 'diff') return { code: 0, stdout: '@@ -2 +2 @@\n', stderr: '', seconds: 0 };
+      return { code: 0, stdout: '', stderr: '', seconds: 0 };
+    }
     if (cmd === 'node_modules/.bin/stryker') {
       if (writeReport) {
         await mkdir(join(dir, 'reports'), { recursive: true });
@@ -104,6 +115,16 @@ test('failing tests stop at failedAt "tests"', async () => {
   assert.ok(calls.every((c) => c.cmd !== 'node_modules/.bin/stryker'));
 });
 
+test('proof checkout refuses a dirty or moved proof branch before running gates', async () => {
+  for (const exec of [{ dirtyProof: true }, { movedProof: true }]) {
+    const { verdict } = await run({ exec });
+    assert.equal(verdict.proven, false);
+    assert.equal(verdict.failedAt, 'git');
+    assert.match(verdict.reason, /proof checkout is not clean|proof commit is stale or moved/);
+    assert.equal(verdict.evidence.tests, null);
+  }
+});
+
 test('zero mutants is refused: no proof we do not have', async () => {
   const { verdict } = await run({ exec: { mutants: [mutant('CompileError'), mutant('Ignored')] } });
   assert.equal(verdict.proven, false);
@@ -137,8 +158,8 @@ test('score below threshold fails at mutation, with survivors', async () => {
   assert.deepEqual([m.killed, m.survived, m.noCoverage, m.total, m.score], [2, 1, 1, 4, 0.5]);
   assert.deepEqual(m.survivors, [{ file: 'src/lib/isInt.js', line: 1, replacement: '""' }]);
   const stryker = calls.find((c) => c.cmd === 'node_modules/.bin/stryker');
-  assert.deepEqual(stryker.args, ['run', config.strykerConfigPath, '--mutate', 'src/lib/isInt.js:1-6']);
-  assert.equal(m.mutate, 'src/lib/isInt.js:1-6');
+  assert.deepEqual(stryker.args, ['run', config.strykerConfigPath, '--mutate', 'src/lib/isInt.js:1-4']);
+  assert.equal(m.mutate, 'src/lib/isInt.js:1-4');
   assert.equal(m.scope, 'changed-lines');
   assert.equal(stryker.opts.cwd, config.targetDir);
   assert.equal(scanCalls.length, 0);
@@ -490,6 +511,12 @@ function fakeGit({ failOn, contains = [] } = {}) {
       if (!contains.includes(args[3])) throw new Error('git merge-base failed (exit 1)');
       return '';
     }
+    if (args[0] === 'rev-parse' && args[1] === 'refs/heads/night-shift/fix-ssue0001') return 'abc1234\n';
+    if (args[0] === 'rev-parse' && args[1] === 'abc1234^') return 'base1234\n';
+    if (args[0] === 'rev-parse' && args[1] === 'night-shift/staging') return contains.includes('night-shift/staging') ? 'abc1234\n' : 'base1234\n';
+    if (args[0] === 'diff' && args[1] === '--name-only') return 'src/lib/isInt.js\n';
+    if (args[0] === 'diff' && args[1] === '--numstat') return '1\t1\n';
+    if (args[0] === 'diff') return '@@ -2 +2 @@\n';
     return args[0] === 'rev-parse' ? 'def5678\n' : '';
   };
   return { git, calls };
@@ -497,6 +524,7 @@ function fakeGit({ failOn, contains = [] } = {}) {
 
 const provenVerdict = {
   proven: true, failedAt: null, reason: 'ok',
+  commitIdentity: { commit: fix.commit, baseCommit: fix.baseCommit, branch: fix.branch },
   evidence: {
     tests: { passing: 412 },
     mutation: { killed: 9, total: 10, score: 0.9 },
@@ -525,8 +553,14 @@ test('land merges ff-only, pushes, and writes the receipt and tag when proven', 
   assert.ok(order.indexOf('searchIssues') < order.indexOf('addComment'));
   assert.deepEqual(g.calls, [
     `checkout ${config.stagingBranch}`,
+    `rev-parse ${fix.commit}^`,
+    `diff --name-only ${fix.baseCommit} ${fix.commit}`,
+    `diff --numstat ${fix.baseCommit} ${fix.commit} -- ${fix.file}`,
+    `diff -U0 ${fix.baseCommit} ${fix.commit} -- ${fix.file}`,
+    `rev-parse refs/heads/${fix.branch}`,
     `merge-base --is-ancestor ${fix.commit} ${config.stagingBranch}`,
-    `merge --ff-only ${fix.branch}`,
+    `rev-parse ${config.stagingBranch}`,
+    `merge --ff-only ${fix.commit}`,
     `merge-base --is-ancestor ${fix.commit} origin/${config.stagingBranch}`,
     `push origin ${config.stagingBranch}`,
     'rev-parse HEAD',
@@ -543,6 +577,39 @@ test('land merges ff-only, pushes, and writes the receipt and tag when proven', 
   assert.ok(!comment[2].includes(TOKEN));
   assert.deepEqual(sonarClient.calls.find((c) => c[0] === 'setTags'), ['setTags', issue.key, ['convention', 'graveyard-shift-fixed']]);
   assert.deepEqual(sonarClient.calls.at(-1), ['deleteBranch', { projectKey: config.targetProjectKey, branch: fix.branch }]);
+});
+
+test('land refuses a proven verdict with a wrong commit identity before merge or push', async () => {
+  const config = loadConfig({ HOME: '/home/x' });
+  const g = fakeGit();
+  const verdict = { ...provenVerdict, commitIdentity: { ...provenVerdict.commitIdentity, commit: 'different' } };
+  const out = await land({ verdict, fix, issue, config, sonarClient: fakeSonar(), git: g.git });
+  assert.equal(out.landed, false);
+  assert.match(out.stagingConfirm.reason, /not landed/);
+  assert.ok(!g.calls.some((c) => c.startsWith('merge ') || c.startsWith('push ')));
+});
+
+test('land refuses a stale fix branch even when the verdict identity matches', async () => {
+  const config = loadConfig({ HOME: '/home/x' });
+  const g = fakeGit();
+  const original = g.git;
+  const stale = (args) => args[0] === 'rev-parse' && args[1] === `refs/heads/${fix.branch}` ? 'moved\n' : original(args);
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient: fakeSonar(), git: stale });
+  assert.equal(out.landed, false);
+  assert.ok(!g.calls.some((c) => c.startsWith('merge ') || c.startsWith('push ')));
+});
+
+test('land recovers an already-landed commit after its fix branch was removed', async () => {
+  const config = loadConfig({ HOME: '/home/x' });
+  const g = fakeGit({ contains: [config.stagingBranch] });
+  const original = g.git;
+  const missingBranch = (args) => args[0] === 'rev-parse' && args[1] === `refs/heads/${fix.branch}`
+    ? (() => { throw new Error('fatal: ambiguous argument: ref not found'); })()
+    : original(args);
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient: fakeSonar({ stagingIssues: [] }), git: missingBranch, scan: fakeScan().scan });
+  assert.equal(out.landed, true);
+  assert.equal(out.skipped.merge, true);
+  assert.ok(!g.calls.some((c) => c.startsWith('merge ')));
 });
 
 test('land does not push when pushStaging is off', async () => {
