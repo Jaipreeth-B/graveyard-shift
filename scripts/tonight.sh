@@ -21,10 +21,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_DIR"
 
-export TIRION_BUILD_PROVIDER_PROFILE="${TIRION_BUILD_PROVIDER_PROFILE:-openai-codex}"
-export TIRION_MODEL="${TIRION_MODEL:-gpt-5.6-luna}"
-export TIRION_FALLBACK_PROFILE="${TIRION_FALLBACK_PROFILE:-openai-codex}"
-export TIRION_FALLBACK_MODEL="${TIRION_FALLBACK_MODEL:-gpt-5.6-luna}"
+export TIRION_BUILD_PROVIDER_PROFILE="openai-codex"
+export TIRION_MODEL="gpt-5.6-luna"
+export TIRION_FALLBACK_PROFILE="openai-codex"
+export TIRION_FALLBACK_MODEL="gpt-5.6-luna"
 
 if [[ -z "$SHIFT_ID" ]]; then
   SHIFT_ID="$(node -e "import('./src/run/run-dir.js').then(({makeRunId}) => process.stdout.write(makeRunId(new Date(), 'shift')))" )"
