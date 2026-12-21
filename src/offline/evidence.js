@@ -377,7 +377,11 @@ export function verifyReceiptOnDisk({ receiptPath, trustedRoots = [] } = {}) {
   const expectedCommit = receipt.provenance?.commit ?? receipt.provenance?.sourceRevision;
   if (expectedCommit && repoRoot && existsSync(resolve(repoRoot, '.git'))) {
     try {
-      const actual = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+      const actual = execFileSync('/usr/bin/git', ['--no-optional-locks', 'rev-parse', 'HEAD'], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_GLOBAL: '/dev/null' },
+      }).trim();
       if (actual !== expectedCommit) result.errors.push('git identity/commit mismatch');
     } catch (error) { result.unknown.push(`git identity unavailable: ${error.message}`); }
   } else if (expectedCommit) result.unknown.push('git identity evidence not supplied');

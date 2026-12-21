@@ -10,7 +10,7 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export function canonicalIdentity(value) {
   if (Array.isArray(value)) return `[${value.map(canonicalIdentity).join(',')}]`;
   if (value && typeof value === 'object') {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalIdentity(value[key])}`).join(',')}}`;
+    return `{${Object.keys(value).sort((a, b) => a.localeCompare(b)).map((key) => `${JSON.stringify(key)}:${canonicalIdentity(value[key])}`).join(',')}}`;
   }
   return JSON.stringify(value ?? null);
 }
