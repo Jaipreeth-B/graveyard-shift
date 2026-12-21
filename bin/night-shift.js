@@ -2,6 +2,8 @@
 // Supervisor: runs bin/shift.js and restarts it (same shift id) whenever it stops before the shift clocks out.
 // Usage: node bin/night-shift.js [--shift-id ID] [--hours 6.5] [--max-fixes N] [--retry-refused] [--no-staging-scan]
 import { fileURLToPath } from 'node:url';
+import { writeFileSync } from 'node:fs';
+import { generateDashboard } from './dashboard.js';
 import { loadConfig } from '../src/config.js';
 import { parseShiftArgs, shiftArgv } from '../src/shift/args.js';
 import { superviseShift } from '../src/shift/supervisor.js';
@@ -25,7 +27,15 @@ const supervisor = superviseShift({
 });
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => supervisor.stop(signal));
 supervisor.done.then(
-  (code) => process.exit(code),
+  (code) => {
+    try {
+      const html = generateDashboard({ shiftId: parsed.shiftId });
+      writeFileSync(`${config.runsDir}/${parsed.shiftId}/dashboard.html`, html);
+    } catch (error) {
+      console.error(`dashboard generation skipped: ${error?.message ?? error}`);
+    }
+    process.exit(code);
+  },
   (err) => {
     console.error(`night-shift failed: ${err?.message ?? err}`);
     process.exit(1);
