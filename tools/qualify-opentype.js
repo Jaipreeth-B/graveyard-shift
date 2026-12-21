@@ -124,6 +124,36 @@ function runResult(cwd, command, commandArgs) {
   return { command: [command, ...commandArgs].join(' '), exitCode: result.code, passing: passing(`${result.stdout}\n${result.stderr}`), stdout: result.stdout, stderr: result.stderr };
 }
 
+function functionRanges(source) {
+  const ranges = [];
+  for (const match of source.matchAll(/function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/g)) {
+    let depth = 0;
+    let end = match.index;
+    for (let i = match.index + match[0].length - 1; i < source.length; i++) {
+      if (source[i] === '{') depth++;
+      else if (source[i] === '}' && --depth === 0) { end = i; break; }
+    }
+    ranges.push({ name: match[1], start: source.slice(0, match.index).split('\n').length, end: source.slice(0, end + 1).split('\n').length });
+  }
+  return ranges;
+}
+
+function enclosingFunctionRange(file, line) {
+  if (!line || !existsSync(file)) return null;
+  const ranges = functionRanges(readFileSync(file, 'utf8'));
+  return ranges.filter((range) => range.start <= line && line <= range.end).sort((a, b) => (b.end - b.start) - (a.end - a.start))[0] ?? null;
+}
+
+function runMutation(dir, range) {
+  const report = join(dir, 'reports', 'mutation.json');
+  mkdirSync(join(dir, 'reports'), { recursive: true });
+  const [start, end] = range;
+  const command = run(dir, 'node_modules/.bin/stryker', ['run', 'config/offline-stryker.json', '--mutate', `src/tables/cpal.mjs:${start}-${end}`, '--concurrency', '1']);
+  return existsSync(report)
+    ? mutationSummary(readFileSync(report, 'utf8'), command)
+    : { status: 'unknown', exitCode: command.code, commandFailure: { exitCode: command.code, stderr: (command.stderr || command.stdout).slice(-1000) }, diagnostic: (command.stderr || command.stdout).slice(-1000) };
+}
+
 function survivorExperiment(source, sha) {
   if (sha !== SURVIVOR_SHA) return null;
   const copies = {};
@@ -173,13 +203,29 @@ function qualifyOne(source, sha, line, mutate, ranges = []) {
     const tests = runResult(dir, 'node', TEST_ARGS);
     const result = { sha, line, ranges, provenance: 'actual commit SHA', status: tests.exitCode === 0 ? 'measured' : 'test-failed', tests, nativeTests: native, addedBehaviorTests: added, mutation: null, unknowns: [] };
     if (mutate && tests.exitCode === 0) {
-      const report = join(dir, 'reports', 'mutation.json');
-      mkdirSync(join(dir, 'reports'), { recursive: true });
-      const [start, end] = ranges[0] ?? [line, line];
-      const mutation = run(dir, 'node_modules/.bin/stryker', ['run', 'config/offline-stryker.json', '--mutate', `src/tables/cpal.mjs:${start}-${end}`, '--concurrency', '1']);
-      result.mutation = existsSync(report) ? mutationSummary(readFileSync(report, 'utf8'), mutation) : { status: 'unknown', exitCode: mutation.code, commandFailure: { exitCode: mutation.code, stderr: (mutation.stderr || mutation.stdout).slice(-1000) }, diagnostic: (mutation.stderr || mutation.stdout).slice(-1000) };
-      if (result.mutation.status === 'unknown') result.unknowns.push('Stryker did not produce a readable report');
-      else if (result.mutation.total === 0) result.unknowns.push('no applicable Stryker mutant at the recorded candidate line');
+      const directRange = ranges[0] ?? [line, line];
+      result.mutation = runMutation(dir, directRange);
+      result.mutationEvidence = { filter: 'Stryker location containment; a mutant must be wholly within the requested line range', direct: { range: directRange, result: result.mutation }, wider: null, acceptance: 'direct-only' };
+      if (result.mutation.status === 'unknown') result.unknowns.push('Stryker did not produce a readable direct report');
+      else if (result.mutation.total === 0) {
+        result.zeroDirectMutants = true;
+        result.unknowns.push('no applicable Stryker mutant at the recorded candidate line (Stryker location containment); wider result is diagnostic only');
+        const functionRange = enclosingFunctionRange(join(dir, SURVIVOR_SOURCE), line);
+        if (functionRange) {
+          const widerRange = [functionRange.start, functionRange.end];
+          const wider = runMutation(dir, widerRange);
+          result.mutationEvidence.wider = {
+            strategy: 'enclosing-function',
+            function: functionRange.name,
+            range: widerRange,
+            result: wider,
+            acceptance: 'diagnostic-only; wider mutants cannot satisfy direct evidence'
+          };
+        } else {
+          result.mutationEvidence.wider = { strategy: 'enclosing-function', result: null, acceptance: 'diagnostic-only; enclosing CPAL function not found' };
+          result.unknowns.push('could not locate the enclosing CPAL function for wider mutation fallback');
+        }
+      }
     } else if (mutate) result.unknowns.push('mutation not run because behavioral tests failed');
     return result;
   } finally {
@@ -241,9 +287,9 @@ function main() {
     policy: { historicalVerdictsChanged: false, zeroMutantsAreNotPass: true, timeoutIsSeparateFromKill: true },
     provenance: { source: 'local git checkout', candidateParents: 'git rev-parse SHA^', changedRanges: 'git diff --unified=0 parent candidate' },
     historicalLimitations: ['reconstructed local evidence is not the historical Sonar/Stryker gate', 'missing raw reports remain unknown'],
-    rawPointers: results.map((result) => ({ sha: result.sha, parent: result.parent, ranges: result.ranges, rawMutants: result.mutation?.rawMutants ?? [], survivorExperiment: result.survivorExperiment ?? null })),
+    rawPointers: results.map((result) => ({ sha: result.sha, parent: result.parent, ranges: result.ranges, directMutation: result.mutation ?? null, widerMutation: result.mutationEvidence?.wider ?? null, rawMutants: result.mutation?.rawMutants ?? [], widerRawMutants: result.mutationEvidence?.wider?.result?.rawMutants ?? [], survivorExperiment: result.survivorExperiment ?? null })),
     reconstructed: true,
-    reconstructionNote: 'isolated local replay of actual commit SHAs with independently asserted CPAL behavior, native-versus-added test counts, and deterministic replay of the exact recorded ArithmeticOperator survivor; not the historical runner receipt; historical verdicts remain unchanged',
+    reconstructionNote: 'isolated local replay of actual commit SHAs with independently asserted CPAL behavior, native-versus-added test counts, deterministic replay of the exact recorded ArithmeticOperator survivor, and a measured enclosing-function fallback for zero direct mutants; direct and wider mutation evidence remain separate and wider mutants never satisfy the direct-evidence policy; not the historical runner receipt; historical verdicts remain unchanged',
   });
   const output = JSON.stringify(receipt, null, 2);
   if (options.out) writeFileSync(resolve(options.out), `${output}\n`); else console.log(output);
