@@ -13,3 +13,4 @@ This folder holds the logs of real overnight runs, written by the shift runner. 
 - `2026-12-19T0010-shift`: safety night 4: full drill passed, 52 fixes proven and landed, 16 refused, 3h06 of work until no issues were left on validator.js.
 - `refuse-list.json`: the issue refused in that shift (fix-01's weak mutation score), so later shifts skip it.
 - `2026-12-19T2338-scout-test`: **INVALID** — operator error: a concurrent Tirion run disrupted the scout test; excluded from evidence. The run directory is absent.
+- `2026-12-20T-offline-cpal/`: reconstructed, local-only OpenType CPAL qualification evidence; not an overnight run, historical verdict, gate, or target modification.
