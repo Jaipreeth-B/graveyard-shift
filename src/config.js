@@ -230,7 +230,10 @@ function positiveInt(value, fallback) {
  * @returns {string}
  */
 export function readToken(config, env = process.env) {
-  if (env.SONAR_TOKEN) {
+  if (env.SONAR_TOKEN !== undefined) {
+    if (!String(env.SONAR_TOKEN).trim()) {
+      throw new Error('No SonarQube token: SONAR_TOKEN is empty');
+    }
     return env.SONAR_TOKEN;
   }
   let contents;

@@ -10,8 +10,6 @@ import { loadConfig } from '../src/config.js';
 const execFile = promisify(execFileCallback);
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const QUEUE_PATH = join(REPO_ROOT, 'dashboard/reports/v7-queue.json');
-const LOCAL_PROFILE = 'codex-work';
-const DEFAULT_PROFILE = 'openai-codex';
 const REQUIRED_MODEL = 'gpt-5.6-luna';
 
 function item(kind, message, blocker = kind === 'missing' || kind === 'blocked') {
@@ -62,6 +60,23 @@ function readQueue(queuePath, readFile = readFileSync) {
   }
 }
 
+function validQueue(queue) {
+  return Array.isArray(queue) && queue.every((entry) => entry && typeof entry === 'object' && typeof entry.repo === 'string' && entry.repo.trim());
+}
+
+function repositoryIdentity(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  let candidate = value.trim();
+  try {
+    if (candidate.includes('://')) candidate = new URL(candidate).pathname;
+    else if (/^[^/]+@[^:]+:/.test(candidate)) candidate = candidate.slice(candidate.indexOf(':') + 1);
+  } catch {
+    return null;
+  }
+  candidate = candidate.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
+  return /^[^/]+\/+[^/]+(?:\/+[^/]+)*$/.test(candidate) ? candidate.toLowerCase() : null;
+}
+
 async function checkTarget(target, config, options, queueByRepo) {
   const { exists = existsSync, runCommand, repoRoot, env, timeoutMs } = options;
   const label = targetLabel(target);
@@ -86,16 +101,20 @@ async function checkTarget(target, config, options, queueByRepo) {
   if (!exists(join(targetDir, '.git'))) return results;
 
   const gitOptions = { cwd: targetDir, env: { ...env, GIT_OPTIONAL_LOCKS: '0' }, timeout: timeoutMs, encoding: 'utf8', windowsHide: true };
-  const [status, branch, sha] = await Promise.all([
+  const [status, branch, sha, origin] = await Promise.all([
     command(runCommand, config.gitBin, ['status', '--porcelain', '--untracked-files=all'], gitOptions),
     command(runCommand, config.gitBin, ['branch', '--show-current'], gitOptions),
     command(runCommand, config.gitBin, ['rev-parse', 'HEAD'], gitOptions),
+    command(runCommand, config.gitBin, ['remote', 'get-url', 'origin'], gitOptions),
   ]);
   if (!status.ok || !branch.ok || !sha.ok) {
     results.push(item('blocked', `${label}: git read-only check failed or timed out`));
     return results;
   }
   if (status.stdout) results.push(item('blocked', `${label}: worktree is dirty`));
+  if (origin.ok && origin.stdout && repositoryIdentity(origin.stdout) && repositoryIdentity(target.repo) && repositoryIdentity(origin.stdout) !== repositoryIdentity(target.repo)) {
+    results.push(item('blocked', `${label}: local origin does not match the configured repository identity`));
+  }
   const saved = queueByRepo.get(target.repo);
   if (target.stagingBranch && branch.stdout !== target.stagingBranch) {
     results.push(item('blocked', `${label}: local branch ${branch.stdout || '(detached)'} differs from configured staging branch ${target.stagingBranch}`));
@@ -118,10 +137,13 @@ export async function runPreflight(options = {}) {
   const queuePath = options.queuePath || QUEUE_PATH;
   const results = [];
   const queue = readQueue(queuePath, readFile);
-  const queueByRepo = new Map(Array.isArray(queue) ? queue.map((entry) => [entry.repo, entry]) : []);
+  const queueIsValid = validQueue(queue);
+  const queueByRepo = new Map(queueIsValid ? queue.map((entry) => [entry.repo, entry]) : []);
 
   if (queue.error) results.push(item('missing', `saved queue snapshot cannot be read (${queuePath})`));
-  const snapshot = Array.isArray(queue) ? {
+  else if (!queueIsValid) results.push(item('blocked', `saved queue snapshot is invalid (${queuePath})`));
+  else if (queue.length === 0) results.push(item('blocked', `saved queue snapshot is empty (${queuePath})`));
+  const snapshot = queueIsValid ? {
     targets: queue.length,
     open: queue.reduce((sum, entry) => sum + Number(entry.open || 0), 0),
     eligible: queue.reduce((sum, entry) => sum + Number(entry.eligible || 0), 0),
@@ -135,10 +157,12 @@ export async function runPreflight(options = {}) {
     if (!(await executable(runCommand, required, repoRoot, timeoutMs))) results.push(item('missing', `required executable missing (${required})`));
   }
 
-  const tokenPresent = Boolean(env.SONAR_TOKEN?.trim()) || (() => {
-    try { return Boolean(readFile(config.tokenFile, 'utf8').trim()); } catch { return false; }
-  })();
-  if (!tokenPresent) results.push(item('missing', 'Sonar token is missing (presence checked; value not displayed)'));
+  const tokenPresent = env.SONAR_TOKEN !== undefined
+    ? Boolean(String(env.SONAR_TOKEN).trim())
+    : (() => {
+      try { return Boolean(readFile(config.tokenFile, 'utf8').trim()); } catch { return false; }
+    })();
+  if (!tokenPresent) results.push(item('missing', 'Sonar token is missing or blank (presence checked; value not displayed)'));
 
   if (!config.tirionProviderProfile || !config.tirionModel || !config.tirionFallbackProfile || !config.tirionFallbackModel) {
     results.push(item('blocked', 'Tirion primary and fallback profile/model configuration is incomplete'));
@@ -146,14 +170,14 @@ export async function runPreflight(options = {}) {
   if (config.tirionModel !== REQUIRED_MODEL) {
     results.push(item('blocked', `Tirion primary model ${config.tirionModel || '(missing)'} is not the required local readiness model ${REQUIRED_MODEL}`));
   }
-  if (config.tirionProviderProfile !== LOCAL_PROFILE) {
-    const detail = config.tirionProviderProfile === DEFAULT_PROFILE
-      ? `Tirion primary profile is the default ${DEFAULT_PROFILE}, not the local ${LOCAL_PROFILE} profile`
-      : `Tirion primary profile ${config.tirionProviderProfile || '(missing)'} is not the local ${LOCAL_PROFILE} profile`;
-    results.push(item('blocked', detail));
+  const profiles = [config.tirionProviderProfile, config.tirionFallbackProfile];
+  if (profiles.some((profile) => typeof profile !== 'string' || !profile.trim())) {
+    results.push(item('blocked', 'Tirion provider profiles must be explicitly configured and non-blank'));
   }
   const live = [
-    item('unknown', 'live Sonar, GitHub, and Tirion permissions are not queried by this read-only preflight; live remote and queue state must be rechecked before a real run', false),
+    item('unknown', 'Git write authorization: UNKNOWN (not checked; this preflight is read-only)', false),
+    item('unknown', 'Sonar authorization: UNKNOWN (not checked; token presence is not authorization)', false),
+    item('unknown', 'Tirion and GitHub live permissions, remote state, and queue freshness are UNKNOWN unless separately checked; local PASS does not prove operational readiness', false),
     item('unknown', `Tirion primary=${config.tirionProviderProfile}/${config.tirionModel}; fallback=${config.tirionFallbackProfile}/${config.tirionFallbackModel}; same-provider fallback is not independent; authentication is not verified`, false),
   ];
   results.push(...live);

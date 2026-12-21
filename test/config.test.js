@@ -171,6 +171,8 @@ test('readToken() prefers SONAR_TOKEN, then the trimmed file, else throws', asyn
     const tokenFile = join(dir, 'tok');
     assert.equal(readToken({ tokenFile }, { SONAR_TOKEN: 'env-tok' }), 'env-tok');
     assert.throws(() => readToken({ tokenFile }, {}), /No SonarQube token/);
+    await writeFile(tokenFile, '  file-tok\n');
+    assert.throws(() => readToken({ tokenFile }, { SONAR_TOKEN: '   ' }), /SONAR_TOKEN is empty/);
     await writeFile(tokenFile, '   \n');
     assert.throws(() => readToken({ tokenFile }, {}), /empty/);
     await writeFile(tokenFile, '  file-tok\n');

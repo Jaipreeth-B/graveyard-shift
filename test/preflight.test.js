@@ -20,12 +20,13 @@ async function fixture() {
   return { root, target, queuePath };
 }
 
-function commands({ dirty = '', branch = 'night-shift/staging', sha = 'abc' } = {}) {
+function commands({ dirty = '', branch = 'night-shift/staging', sha = 'abc', origin = '' } = {}) {
   return async (file, args) => {
     if (args[0] === 'command') return { stdout: '/usr/bin/' + args[1] };
     if (args[0] === 'status') return { stdout: dirty };
     if (args[0] === 'branch') return { stdout: branch };
     if (args[0] === 'rev-parse') return { stdout: sha };
+    if (args[0] === 'remote') return { stdout: origin };
     return { stdout: '' };
   };
 }
@@ -72,7 +73,7 @@ test('preflight warns about a stale queue snapshot without blocking an otherwise
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
-test('preflight reports wrong model and configured branch even without a queue snapshot', async () => {
+test('preflight accepts explicitly configured profiles and still enforces the primary model and branch', async () => {
   const f = await fixture();
   try {
     const report = await runPreflight({
@@ -83,12 +84,57 @@ test('preflight reports wrong model and configured branch even without a queue s
     const messages = report.results.map((result) => result.message).join('\\n');
     assert.equal(report.ok, false);
     assert.match(messages, /required local readiness model gpt-5\.6-luna/);
-    assert.match(messages, /default openai-codex, not the local codex-work/);
+    assert.doesNotMatch(messages, /not the local/);
     assert.match(messages, /configured staging branch/);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
-test('preflight reports dirty and stale saved queue as blockers without exposing tokens', async () => {
+test('preflight blocks a local origin that does not match the configured repository', async () => {
+  const f = await fixture();
+  try {
+    const report = await runPreflight({
+      repoRoot: f.root, queuePath: f.queuePath, env: { HOME: f.root, SONAR_TOKEN: 'present' },
+      config: { gitBin: 'git', tirionBin: 'tirion', ghBin: 'gh', tokenFile: join(f.root, 'none'), tirionProviderProfile: 'codex-work', tirionModel: 'gpt-5.6-luna', tirionFallbackProfile: 'openai-codex', tirionFallbackModel: 'gpt-5.6-luna', targets: [{ name: 'mathjs', repo: 'owner/mathjs', dir: f.target, strykerConfigPath: join(f.root, 'stryker.json'), testCommand: ['node_modules/.bin/mocha'] }] },
+      runCommand: commands({ origin: 'https://github.com/other/repo.git' }),
+    });
+    assert.equal(report.ok, false);
+    assert.match(report.results.map((result) => result.message).join('\\n'), /origin does not match the configured repository identity/);
+    assert.doesNotMatch(JSON.stringify(report), /other\/repo/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test('preflight blocks invalid and empty queue snapshots', async () => {
+  const f = await fixture();
+  try {
+    for (const queue of ['{}', '[]', '[null]']) {
+      await writeFile(f.queuePath, queue);
+      const report = await runPreflight({
+        repoRoot: f.root, queuePath: f.queuePath, env: { HOME: f.root, SONAR_TOKEN: 'present' },
+        config: { gitBin: 'git', tirionBin: 'tirion', ghBin: 'gh', tokenFile: join(f.root, 'none'), tirionProviderProfile: 'openai-codex', tirionModel: 'gpt-5.6-luna', tirionFallbackProfile: 'codex-work', tirionFallbackModel: 'gpt-5.6-luna', targets: [] },
+        runCommand: commands(),
+      });
+      assert.equal(report.ok, false);
+      assert.equal(report.results.some((result) => result.blocker && /queue snapshot/.test(result.message)), true);
+    }
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test('whitespace SONAR_TOKEN shadows a valid token file and blocks preflight', async () => {
+  const f = await fixture();
+  try {
+    const tokenFile = join(f.root, 'token');
+    await writeFile(tokenFile, 'valid-token');
+    const report = await runPreflight({
+      repoRoot: f.root, queuePath: f.queuePath, env: { HOME: f.root, SONAR_TOKEN: '   ' },
+      config: { gitBin: 'git', tirionBin: 'tirion', ghBin: 'gh', tokenFile, tirionProviderProfile: 'codex-work', tirionModel: 'gpt-5.6-luna', tirionFallbackProfile: 'openai-codex', tirionFallbackModel: 'gpt-5.6-luna', targets: [] },
+      runCommand: commands(),
+    });
+    assert.equal(report.ok, false);
+    assert.match(report.results.map((result) => result.message).join('\\n'), /token is missing or blank/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test('preflight reports dirty worktrees as blockers and stale queue warnings without exposing tokens', async () => {
   const f = await fixture();
   try {
     const report = await runPreflight({
