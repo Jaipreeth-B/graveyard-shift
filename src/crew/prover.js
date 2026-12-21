@@ -329,12 +329,13 @@ async function runMutation({ fix, config, exec }) {
   let report;
   let attempts = 0;
   let firstError = null;
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  const maxAttempts = config.shiftAttempt ? 1 : 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     attempts = attempt;
     // Never accept a report left by an earlier attempt or by a stale checkout.
     await rm(reportPath, { force: true });
     const args = ['run', config.strykerConfigPath, '--mutate', mutate];
-    if (attempt === 2) args.push('--concurrency', '1');
+    if (config.shiftAttempt === 2 || attempt === 2) args.push('--concurrency', '1');
     r = await exec('node_modules/.bin/stryker', args, { cwd, timeoutMs: config.commandTimeoutMs });
 
     if (r.code === 124) {
@@ -344,13 +345,26 @@ async function runMutation({ fix, config, exec }) {
         evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, attempts: attempt, tail: lastLines(r.stdout + r.stderr) },
       };
     }
+    if (r.code !== 0) {
+      const detail = boundedDiagnostics(r.stdout, r.stderr);
+      if (attempt === 1 && maxAttempts === 2) {
+        firstError = detail || `Stryker exited nonzero (exit ${r.code})`;
+        continue;
+      }
+      const diagnostics = firstError && firstError !== detail ? `; first attempt: ${firstError}` : '';
+      return {
+        pass: false,
+        reason: `Stryker produced no readable report${maxAttempts === 2 ? ' twice' : ''} after nonzero exit (exit ${r.code})${detail ? `: ${detail}` : ''}${diagnostics}`,
+        evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, attempts, firstError, diagnostics: detail, tail: lastLines(r.stdout + r.stderr) },
+      };
+    }
     try {
       report = JSON.parse(await readFile(reportPath, 'utf8'));
       if (!report || typeof report !== 'object' || !report.files || typeof report.files !== 'object') throw new Error('report has no files object');
       break;
     } catch (err) {
       const detail = boundedDiagnostics(r.stdout, r.stderr);
-      if (attempt === 1) {
+      if (attempt === 1 && maxAttempts === 2) {
         firstError = detail || String(err?.message ?? err);
         continue;
       }
@@ -358,8 +372,8 @@ async function runMutation({ fix, config, exec }) {
       const diagnostics = firstError && firstError !== second ? `; first attempt: ${firstError}` : '';
       return {
         pass: false,
-        reason: `Stryker produced no readable report twice (exit ${r.code})${second ? `: ${second}` : ''}${diagnostics}`,
-        evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, attempts: 2, firstError, diagnostics: second, tail: lastLines(r.stdout + r.stderr) },
+        reason: `Stryker produced no readable report${maxAttempts === 2 ? ' twice' : ''} (exit ${r.code})${second ? `: ${second}` : ''}${diagnostics}`,
+        evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, attempts, firstError, diagnostics: second, tail: lastLines(r.stdout + r.stderr) },
       };
     }
   }
@@ -369,6 +383,8 @@ async function runMutation({ fix, config, exec }) {
     mutate,
     scope,
     killed: s.killed,
+    testKills: Object.values(report?.files ?? {}).reduce((count, file) => count + (file?.mutants ?? []).filter((m) => m.status === 'Killed').length, 0),
+    timeouts: Object.values(report?.files ?? {}).reduce((count, file) => count + (file?.mutants ?? []).filter((m) => m.status === 'Timeout').length, 0),
     survived: s.survived,
     noCoverage: s.noCoverage,
     total: s.total,

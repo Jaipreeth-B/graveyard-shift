@@ -372,6 +372,44 @@ test('surgeon retries recovery_exhausted once with focused issue instructions', 
   }
 });
 
+test('shift retry does not replay recovery output and focuses only attempt two', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    let calls = 0;
+    const runner = {
+      inputs: [],
+      async run(input) {
+        this.inputs.push(input);
+        calls++;
+        await fixA(dir)();
+        return { status: 'completed', exitCode: 0, stdout: JSON.stringify({ outcome: { status: calls === 1 ? 'incomplete' : 'success', reason: calls === 1 ? 'recovery_exhausted' : undefined } }) };
+      },
+    };
+    const first = await surgeon({ issue, config: { ...config, shiftAttempt: 1 }, git, runner, sandbox });
+    assert.equal(first.ok, false);
+    assert.equal(first.infra, true);
+    assert.equal(calls, 1);
+    const second = await surgeon({ issue, config: { ...config, shiftAttempt: 2 }, git, runner, sandbox });
+    assert.equal(second.ok, true, second.reason);
+    assert.equal(calls, 2);
+    assert.match(runner.inputs[1].task, /focused second shift attempt/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('completed response text mentioning recovery_exhausted is not retried', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const runner = fakeRunner(async () => {}, JSON.stringify({ outcome: { status: 'success', reason: 'recovery_exhausted was discussed, but completed' } }));
+    const out = await surgeon({ issue, config, git, runner, sandbox });
+    assert.equal(out.ok, false);
+    assert.equal(runner.inputs.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('surgeon retries once on fallback after provider limit, records provider/model', async () => {
   const { dir, git, config } = await makeRepo();
   try {

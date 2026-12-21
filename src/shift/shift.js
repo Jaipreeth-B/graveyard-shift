@@ -560,12 +560,18 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     mkdirSync(journal, { recursive: true });
     process.env.OMEGA_TOOL_JOURNAL_DIR = journal;
 
-    const fixConfig = { ...activeTargetConfig, runsDir: dir, useFallback: ledger.provider === 'fallback' };
+    const fixConfig = {
+      ...activeTargetConfig,
+      runsDir: dir,
+      useFallback: ledger.provider === 'fallback',
+      shiftAttempt: (attempts.get(runId) ?? 0) + 1,
+    };
     const adaptiveOrder = opts.adaptiveScout ? (candidates) => {
       if (!Array.isArray(candidates) || candidates.length < 2) return candidates;
+      const currentMutationHistory = completedMutationHistory(config.runsDir, { onlyShift: shiftId });
       const decisions = candidates.map((candidate) => adaptiveScoutObservation({
         runsDir: config.runsDir,
-        history: [...priorMutationHistory, ...completedMutationHistory(config.runsDir, { onlyShift: shiftId })],
+        history: [...priorMutationHistory, ...currentMutationHistory],
         issue: { ...candidate, target: activeTarget.name },
         now: now(),
         deadline: ledger.deadline,

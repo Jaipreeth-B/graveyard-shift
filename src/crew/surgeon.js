@@ -294,7 +294,13 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     }
   };
 
-  ({ res: result, parsed: out, err: tirionRunError } = await executeRun(currentProfile, currentModel));
+  ({ res: result, parsed: out, err: tirionRunError } = await executeRun(
+    currentProfile,
+    currentModel,
+    config.shiftAttempt === 2
+      ? `Repair only ${issue.rule} at ${issue.file}:${issue.line}. This is the focused second shift attempt: inspect that exact expression, make the smallest valid change, and stop; do not repeat broad exploration or touch any other file.`
+      : '',
+  ));
 
   const hasLimit = () => {
     const texts = [
@@ -309,15 +315,13 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   };
 
   let isLimit = hasLimit();
-  const recoveryExhausted = () => /recovery_exhausted/i.test([
-    tirionRunError?.message ?? '', result?.stderr ?? '', result?.stdout ?? '',
-    out?.error ?? '', out?.outcome?.reason ?? '', out?.outcome?.status ?? '',
-  ].join(' '));
-  let isFailed = Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
+  const outcomeStatus = () => out?.outcome?.status;
+  const outcomeReason = () => out?.outcome?.reason ?? out?.error ?? '';
+  const recoveryExhausted = () =>
+    ['incomplete', 'failed'].includes(outcomeStatus()) && /recovery_exhausted/i.test(outcomeReason());
 
-  if (recoveryExhausted()) {
-    // Recovery is bounded to one focused retry. Reset partial edits first, and never retry a
-    // successful response or a response whose failure is not the known recovery exhaustion.
+  // The shift supervisor owns retries. Standalone Surgeon calls retain their one focused retry.
+  if (!config.shiftAttempt && recoveryExhausted()) {
     resetLeftovers(run, config, branch);
     run(['checkout', '-B', branch, config.stagingBranch]);
     ({ res: result, parsed: out, err: tirionRunError } = await executeRun(
@@ -328,8 +332,8 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     isLimit = hasLimit();
   }
 
-  const runFailed = () => Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
-  isFailed = runFailed();
+  const runFailed = () => Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'incomplete' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
+  const isFailed = runFailed();
   if (isFailed && isLimit && currentProvider === 'main') {
     currentProvider = 'fallback';
     currentProfile = config.tirionFallbackProfile;
@@ -350,7 +354,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
 
   const check = checkChange(run, issue, config.maxChangedLines);
 
-  const isInfraStatus = out?.outcome?.status === 'error' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error';
+  const isInfraStatus = out?.outcome?.status === 'error' || out?.outcome?.status === 'incomplete' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error';
   const infraErrPattern = /provider|workspace record|auth|network|crash/i;
   const errText = [out?.error, out?.outcome?.reason, result?.stderr].filter(Boolean).join(' ');
 

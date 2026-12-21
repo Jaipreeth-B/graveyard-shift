@@ -53,7 +53,7 @@ function fakeRunOneFix(pool, plan) {
   const calls = [];
   const queue = [...plan];
   const fn = async ({ config, deps, runId }) => {
-    calls.push({ runId, exclude: [...deps.exclude], journal: process.env.OMEGA_TOOL_JOURNAL_DIR });
+    calls.push({ runId, shiftAttempt: config.shiftAttempt, exclude: [...deps.exclude], journal: process.env.OMEGA_TOOL_JOURNAL_DIR });
     const rd = openRunDir({ runsDir: config.runsDir, runId, now: deps.now });
     if (rd.isDone()) return { status: 'already-finished', runId, state: rd.readState() };
     let issue = rd.readState().steps.scout_pick?.issue;
@@ -353,6 +353,7 @@ test('a crew error retries the same fix folder once (it resumes) and succeeds', 
     const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw', 'proven']);
     const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
     assert.deepEqual(run.calls.map((c) => c.runId), ['fix-01', 'fix-01', 'fix-02']);
+    assert.deepEqual(run.calls.map((c) => c.shiftAttempt), [1, 2, 1]);
     assert.deepEqual(result.counts, { tried: 1, proven: 1, refused: 0, crewErrorFixes: 0, crewErrors: 1, fixes: 1 });
     const lines = await readLines(join(shiftDir, 'log.jsonl'));
     assert.match(lines.find((l) => l.event === 'shift.crew_error').message, /Crew error on fix-01: Omega exploded; retrying fix-01 once/);

@@ -164,6 +164,22 @@ test('Stryker retries an unreadable report once with single concurrency and fres
   assert.equal(verdict.evidence.mutation.attempts, 2);
 });
 
+test('shift prover uses one Stryker attempt and serializes the focused retry', async () => {
+  const { verdict, calls } = await run({ config: { shiftAttempt: 2 }, exec: { writeReport: false, strykerCode: 1, strykerStderr: 'ConfigError: bad option' } });
+  assert.equal(verdict.failedAt, 'mutation');
+  assert.equal(verdict.evidence.mutation.attempts, 1);
+  const runs = calls.filter((c) => c.cmd === 'node_modules/.bin/stryker');
+  assert.equal(runs.length, 1);
+  assert.deepEqual(runs[0].args.slice(-2), ['--concurrency', '1']);
+});
+
+test('runMutation records true kills separately from mutation timeouts', async () => {
+  const { verdict } = await run({ exec: { mutants: [mutant('Killed'), mutant('Timeout'), mutant('Killed')] } });
+  assert.equal(verdict.evidence.mutation.killed, 3);
+  assert.equal(verdict.evidence.mutation.testKills, 2);
+  assert.equal(verdict.evidence.mutation.timeouts, 1);
+});
+
 test('Stryker non-zero exit with stderr and no report includes stderr detail in verdict reason', async () => {
   const { verdict } = await run({
     exec: { writeReport: false, strykerCode: 1, strykerStderr: 'ConfigError: bad option' },

@@ -61,6 +61,12 @@ test('adaptive Scout reorders deferred overlaps after eligible issues and falls 
     adaptiveOrder: () => [],
   });
   assert.equal(fallback.issue.key, 'DEFER');
+
+  const duplicate = await scout({
+    config, mcpReader: fakeReader(issues), sonarClient: noApi,
+    adaptiveOrder: (items) => [items[0], items[0]],
+  });
+  assert.equal(duplicate.issue.key, 'DEFER');
 });
 
 test('scout honours exclude and allowedRules', async () => {

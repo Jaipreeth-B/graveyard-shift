@@ -159,9 +159,8 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
     if (typeof adaptiveOrder !== 'function') return items;
     try {
       const ordered = adaptiveOrder(items);
-      return Array.isArray(ordered) && ordered.length === items.length && ordered.every((item) => items.includes(item))
-        ? ordered
-        : items;
+      const unique = Array.isArray(ordered) && ordered.length === items.length && new Set(ordered).size === items.length;
+      return unique && ordered.every((item) => items.includes(item)) ? ordered : items;
     } catch {
       // Adaptive scheduling is opt-in and advisory; an unavailable observation never blocks Scout.
       return items;
