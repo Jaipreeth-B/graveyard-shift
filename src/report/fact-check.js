@@ -45,11 +45,30 @@ function readShiftEvents(shiftDir) {
   });
 }
 
+/** Saved target identity is historical metadata, never a source for report counts. */
+function savedTargetIdentities(shiftDir, shiftJson) {
+  const identities = {};
+  const report = rawJson(join(shiftDir, 'report-facts.json'));
+  for (const target of report?.facts?.targets ?? report?.targets ?? []) {
+    if (target?.name) identities[target.name] = { repo: target.repo, mainBranch: target.mainBranch, stagingBranch: target.stagingBranch };
+  }
+  const policyTargets = shiftJson?.policy?.targets;
+  if (policyTargets && typeof policyTargets === 'object' && !Array.isArray(policyTargets)) {
+    for (const [name, target] of Object.entries(policyTargets)) {
+      if (target && typeof target === 'object') identities[name] = { ...identities[name], repo: target.repo, mainBranch: target.mainBranch, stagingBranch: target.stagingBranch };
+    }
+  }
+  return identities;
+}
+
 /** The numbers the fact-check knows from saved state alone. */
-export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master', config } = {}) {
-  const cfg = config ?? loadConfig();
+export function savedNumbers(shiftDir, options = {}) {
+  const { git, stagingBranch = 'night-shift/staging', mainBranch = 'master', config } = options;
+  const hasExplicitConfig = Object.hasOwn(options, 'config');
+  const configured = config ?? loadConfig();
   const shiftJson = rawJson(join(shiftDir, 'shift.json')) ?? {};
   const ledgerFixes = Array.isArray(shiftJson.fixes) ? shiftJson.fixes : [];
+  const savedIdentities = hasExplicitConfig ? {} : savedTargetIdentities(shiftDir, shiftJson);
   const ledgerByRunId = new Map();
   for (const fix of ledgerFixes) {
     if (fix && typeof fix === 'object' && fix.runId) {
@@ -74,6 +93,26 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
   });
   const refused = tried.filter((s) => !proven.includes(s) && !crewErrorFixes.includes(s));
   const events = readShiftEvents(shiftDir);
+  const policyTargets = shiftJson.policy?.targets;
+  const savedTargetNames = policyTargets && typeof policyTargets === 'object'
+    ? (Array.isArray(policyTargets) ? policyTargets : Object.keys(policyTargets))
+    : [];
+  const representedTargetNames = savedTargetNames.length > 0
+    ? savedTargetNames
+    : [
+        ...ledgerFixes.map((fix) => fix?.target),
+        ...states.map((state) => state.target ?? state.steps?.scout_pick?.target),
+        ...events.map((event) => event.target ?? event.targetName),
+        ...Object.keys(savedIdentities),
+      ].filter((name) => typeof name === 'string' && name.length > 0);
+  const targetNames = new Set(representedTargetNames);
+  if (targetNames.size === 0 && states.length > 0 && configured.targets?.[0]?.name) {
+    targetNames.add(configured.targets[0].name);
+  }
+  const cfg = !hasExplicitConfig && targetNames.size > 0
+    ? { ...configured, targets: (configured.targets ?? []).filter((target) => targetNames.has(target.name) || targetNames.has(target.key)) }
+    : configured;
+
   let killsWaiting = 0;
   let sawSupervisorRestart = false;
   let restarts = 0;
@@ -110,8 +149,9 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     let totalCommits = 0;
     let sawCommits = false;
     for (const t of (cfg.targets ?? [])) {
+      const saved = savedIdentities[t.name] ?? savedIdentities[t.key] ?? {};
       try {
-        const raw = String(git(['rev-list', '--count', `${t.mainBranch ?? mainBranch}..${t.stagingBranch ?? stagingBranch}`], t.dir)).trim();
+        const raw = String(git(['rev-list', '--count', `${saved.mainBranch ?? t.mainBranch ?? mainBranch}..${saved.stagingBranch ?? t.stagingBranch ?? stagingBranch}`], t.dir)).trim();
         const n = Number.parseInt(raw, 10);
         if (!Number.isNaN(n)) {
           totalCommits += n;
@@ -136,12 +176,15 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
 
   const drill = rawJson(join(shiftDir, 'drill.json'));
   const defaultTargetName = cfg.targets?.[0]?.name ?? 'validator.js';
-  const targets = (cfg.targets ?? []).map((t) => ({
-    name: t.name,
-    repo: t.repo ?? cfg.targetRepo ?? null,
-    stagingBranch: t.stagingBranch ?? stagingBranch,
-    mainBranch: t.mainBranch ?? mainBranch,
-  }));
+  const targets = (cfg.targets ?? []).map((t) => {
+    const saved = savedIdentities[t.name] ?? savedIdentities[t.key] ?? {};
+    return {
+      name: t.name,
+      repo: saved.repo ?? t.repo ?? cfg.targetRepo ?? null,
+      stagingBranch: saved.stagingBranch ?? t.stagingBranch ?? stagingBranch,
+      mainBranch: saved.mainBranch ?? t.mainBranch ?? mainBranch,
+    };
+  });
   const targetsScout = (cfg.targets ?? []).map((t) => {
     const targetStates = states.filter((s) => (s.target ?? s.steps?.scout_pick?.target ?? defaultTargetName) === t.name);
     const testedPicks = targetStates.filter((s) => s.steps?.scout_pick?.issue && !s.steps?.scout_pick?.untested && s.steps?.scout_pick?.coverage === 'available').length;
@@ -392,9 +435,16 @@ async function onStaging(git, commit, stagingBranch, targetDir) {
  *   git runs in the target repo and throws when a command fails (merge-base --is-ancestor exits 1 when not contained).
  * @returns {Promise<{passed: boolean, checked: number, mismatches: {fact: string, report: unknown, saved: unknown}[]}>}
  */
-export async function factCheck(reportMarkdown, shiftDir, { git, stagingBranch = 'night-shift/staging', mainBranch = 'master', config } = {}) {
+export async function factCheck(reportMarkdown, shiftDir, options = {}) {
+  const { git, stagingBranch = 'night-shift/staging', mainBranch = 'master', config } = options;
+  const hasExplicitConfig = Object.hasOwn(options, 'config');
   const cfg = config ?? loadConfig();
-  const saved = savedNumbers(shiftDir, { git, stagingBranch, mainBranch, config: cfg });
+  const saved = savedNumbers(shiftDir, {
+    git,
+    stagingBranch,
+    mainBranch,
+    ...(hasExplicitConfig ? { config } : {}),
+  });
   const mismatches = [];
   let checked = 0;
   const compare = (fact, report, truth) => {

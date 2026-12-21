@@ -294,6 +294,21 @@ async function commitMessage(git, commit, cwd) {
   }
 }
 
+function savedTargetIdentities(shiftDir, ledger) {
+  const identities = {};
+  const report = readJson(join(shiftDir, 'report-facts.json'), {});
+  for (const target of report?.facts?.targets ?? report?.targets ?? []) {
+    if (target?.name) identities[target.name] = { repo: target.repo, mainBranch: target.mainBranch, stagingBranch: target.stagingBranch };
+  }
+  const policyTargets = ledger?.policy?.targets;
+  if (policyTargets && typeof policyTargets === 'object' && !Array.isArray(policyTargets)) {
+    for (const [name, target] of Object.entries(policyTargets)) {
+      if (target && typeof target === 'object') identities[name] = { ...identities[name], repo: target.repo, mainBranch: target.mainBranch, stagingBranch: target.stagingBranch };
+    }
+  }
+  return identities;
+}
+
 function targetPolicy(target, config, ledger) {
   const configured = config?.targets?.find((t) => t.name === target || t.key === target) ?? null;
   const savedTargets = ledger?.policy?.targets;
@@ -437,7 +452,9 @@ async function ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, c
  *   git runs in the target repo and throws on failure; without it, rule checks fall back to state.json.
  * @returns {Promise<object>} a plain JSON facts object
  */
-export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = {}) {
+export async function collectFacts(shiftDir, options = {}) {
+  const { git, maxChangedLines = 20, config, stagingBranch = 'night-shift/staging', mainBranch = 'master' } = options;
+  const hasExplicitConfig = Object.hasOwn(options, 'config');
   const cfg = config ?? loadConfig();
   const ledger = readJson(join(shiftDir, 'shift.json'), {});
   const done = readJson(join(shiftDir, 'done.json'));
@@ -463,20 +480,31 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
   const sum = (list, pick) => round1(list.reduce((acc, f) => acc + (pick(f) ?? 0), 0));
 
   const configuredTargets = cfg.targets ?? [];
-  const targetNames = [...new Set([
-    ...configuredTargets.map((t) => t.name),
-    ...fixes.map((f) => f.target).filter(Boolean),
-  ])];
+  const savedTargets = ledger.policy?.targets;
+  const savedIdentities = hasExplicitConfig ? {} : savedTargetIdentities(shiftDir, ledger);
+  const targetNames = [...new Set(hasExplicitConfig
+    ? [
+        ...configuredTargets.map((target) => target.name ?? target.key).filter(Boolean),
+        ...fixes.map((f) => f.target).filter(Boolean),
+      ]
+    : savedTargets && typeof savedTargets === 'object'
+      ? Object.keys(savedTargets)
+      : [
+          ...Object.keys(savedIdentities),
+          ...fixes.map((f) => f.target).filter(Boolean),
+          ...shiftLog.map((event) => event.target).filter(Boolean),
+        ])];
 
   let totalCommitsAhead = 0;
   let sawCommitsAhead = false;
 
   const targetsSummary = await Promise.all(targetNames.map(async (name) => {
     const targetObj = configuredTargets.find((t) => t.name === name || t.key === name);
+    const savedIdentity = savedIdentities[name] ?? {};
     const targetDir = targetObj?.dir ?? cfg.targetDir;
-    const tStaging = targetObj?.stagingBranch ?? stagingBranch ?? 'night-shift/staging';
-    const tMain = targetObj?.mainBranch ?? mainBranch ?? 'master';
-    const tRepo = targetObj?.repo ?? cfg.targetRepo;
+    const tStaging = savedIdentity.stagingBranch ?? targetObj?.stagingBranch ?? stagingBranch ?? 'night-shift/staging';
+    const tMain = savedIdentity.mainBranch ?? targetObj?.mainBranch ?? mainBranch ?? 'master';
+    const tRepo = savedIdentity.repo ?? targetObj?.repo ?? cfg.targetRepo;
 
     let tCommitsAhead = null;
     if (git) {
