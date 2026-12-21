@@ -40,7 +40,7 @@ export function buildMemoryNotes(recalledMemories, file) {
  * @param {{rule: string, file: string, line: number, message: string, key?: string}} issue
  * @param {string[]|string} [notes] Optional notes from past nights (max 5 lines)
  */
-export function buildTirionPrompt(issue, notes = []) {
+export function buildTirionPrompt(issue, notes = [], repairInstruction = '') {
   const noteLines = Array.isArray(notes)
     ? notes.slice(0, 5)
     : typeof notes === 'string' && notes
@@ -62,6 +62,11 @@ export function buildTirionPrompt(issue, notes = []) {
     for (const note of noteLines) {
       parts.push(`- ${note}`);
     }
+  }
+  if (repairInstruction) {
+    parts.push('');
+    parts.push('Focused recovery instruction:');
+    parts.push(`- ${repairInstruction}`);
   }
 
   parts.push('');
@@ -274,10 +279,10 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   let out;
   let tirionRunError = null;
 
-  const executeRun = async (prof, mod) => {
+  const executeRun = async (prof, mod, repairInstruction = '') => {
     try {
       const res = await agentRunner.run({
-        task: buildTirionPrompt(issue, notes),
+        task: buildTirionPrompt(issue, notes, repairInstruction),
         profile: tirionProfile(config, config.targetDir, { profile: prof, model: mod }),
         sandbox: box,
         trace,
@@ -304,8 +309,27 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   };
 
   let isLimit = hasLimit();
-  const isFailed = Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
+  const recoveryExhausted = () => /recovery_exhausted/i.test([
+    tirionRunError?.message ?? '', result?.stderr ?? '', result?.stdout ?? '',
+    out?.error ?? '', out?.outcome?.reason ?? '', out?.outcome?.status ?? '',
+  ].join(' '));
+  let isFailed = Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
 
+  if (recoveryExhausted()) {
+    // Recovery is bounded to one focused retry. Reset partial edits first, and never retry a
+    // successful response or a response whose failure is not the known recovery exhaustion.
+    resetLeftovers(run, config, branch);
+    run(['checkout', '-B', branch, config.stagingBranch]);
+    ({ res: result, parsed: out, err: tirionRunError } = await executeRun(
+      currentProfile,
+      currentModel,
+      `Repair only ${issue.rule} at ${issue.file}:${issue.line}. Inspect that exact expression, make the smallest valid change, and stop; do not repeat broad exploration or touch any other file.`,
+    ));
+    isLimit = hasLimit();
+  }
+
+  const runFailed = () => Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
+  isFailed = runFailed();
   if (isFailed && isLimit && currentProvider === 'main') {
     currentProvider = 'fallback';
     currentProfile = config.tirionFallbackProfile;

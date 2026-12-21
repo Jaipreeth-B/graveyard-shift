@@ -31,7 +31,7 @@ async function setup() {
   return { dir, config };
 }
 
-function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, strykerStderr = '', strykerCode = 0, dirtyProof = false, dirtyAfterMutation = false, movedProof = false } = {}) {
+function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, strykerStderr = '', strykerCode = 0, dirtyProof = false, dirtyAfterMutation = false, movedProof = false, strykerRuns = null } = {}) {
   const calls = [];
   const exec = async (cmd, args, opts) => {
     calls.push({ cmd, args, opts });
@@ -47,11 +47,12 @@ function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, stryker
       return { code: 0, stdout: '', stderr: '', seconds: 0 };
     }
     if (cmd === 'node_modules/.bin/stryker') {
-      if (writeReport) {
+      const run = strykerRuns?.[calls.filter((c) => c.cmd === 'node_modules/.bin/stryker').length - 1] ?? {};
+      if (run.writeReport ?? writeReport) {
         await mkdir(join(dir, 'reports'), { recursive: true });
-        await writeFile(join(dir, 'reports/mutation.json'), JSON.stringify(report(mutants)));
+        await writeFile(join(dir, 'reports/mutation.json'), run.reportText ?? JSON.stringify(report(run.mutants ?? mutants)));
       }
-      return { code: strykerCode, stdout: 'done', stderr: strykerStderr, seconds: 12.5 };
+      return { code: run.code ?? strykerCode, stdout: run.stdout ?? 'done', stderr: run.stderr ?? strykerStderr, seconds: run.seconds ?? 12.5 };
     }
     return { code: testCode, stdout: testCode ? '1 failing' : '  412 passing (3s)\n', stderr: '', seconds: 3.1 };
   };
@@ -145,6 +146,22 @@ test('missing mutation report fails at mutation', async () => {
   const { verdict } = await run({ exec: { writeReport: false } });
   assert.equal(verdict.failedAt, 'mutation');
   assert.match(verdict.reason, /no readable report/);
+});
+
+test('Stryker retries an unreadable report once with single concurrency and fresh evidence', async () => {
+  const { verdict, calls } = await run({
+    exec: { strykerRuns: [
+      { writeReport: false, code: 1, stderr: 'first failure\nuseful diagnostic' },
+      { writeReport: false, code: 1, stderr: 'second failure' },
+    ] },
+  });
+  assert.equal(verdict.failedAt, 'mutation');
+  assert.match(verdict.reason, /no readable report twice/);
+  assert.match(verdict.reason, /first attempt: first failure/);
+  const runs = calls.filter((c) => c.cmd === 'node_modules/.bin/stryker');
+  assert.equal(runs.length, 2);
+  assert.deepEqual(runs[1].args.slice(-2), ['--concurrency', '1']);
+  assert.equal(verdict.evidence.mutation.attempts, 2);
 });
 
 test('Stryker non-zero exit with stderr and no report includes stderr detail in verdict reason', async () => {

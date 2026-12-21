@@ -289,6 +289,14 @@ function lastLines(text, n = 20) {
   return String(text ?? '').trimEnd().split(/\r?\n/).slice(-n).join('\n');
 }
 
+function boundedDiagnostics(stdout, stderr, maxChars = 1600) {
+  const source = String(stderr ?? '').trim() || String(stdout ?? '').trim();
+  if (!source) return '';
+  const lines = source.split(/\r?\n/).filter((line) => line.trim()).slice(0, 8);
+  const excerpt = lines.join('\n');
+  return excerpt.length > maxChars ? `${excerpt.slice(0, maxChars)}…` : excerpt;
+}
+
 async function runTests({ fix, config, exec }) {
   const cwd = config.targetDir;
   const [cmd, ...args] = config.targetTestCommand;
@@ -317,27 +325,43 @@ async function runMutation({ fix, config, exec }) {
   const [start, end] = block ?? mutateRange(fix.changedRange);
   const mutate = `${fix.file}:${start}-${end}`;
   const reportPath = join(cwd, MUTATION_REPORT);
-  await rm(reportPath, { force: true });
-  const r = await exec('node_modules/.bin/stryker', ['run', config.strykerConfigPath, '--mutate', mutate], { cwd, timeoutMs: config.commandTimeoutMs });
-
-  if (r.code === 124) {
-    return {
-      pass: false,
-      reason: r.stderr.trim() || 'Stryker timed out',
-      evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, tail: lastLines(r.stdout + r.stderr) },
-    };
-  }
-
+  let r;
   let report;
-  try {
-    report = JSON.parse(await readFile(reportPath, 'utf8'));
-  } catch {
-    const detail = lastLines(r.stderr, 8).trim() || lastLines(r.stdout, 8).trim();
-    return {
-      pass: false,
-      reason: `Stryker produced no readable report (exit ${r.code})${detail ? `: ${detail}` : ''}`,
-      evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, tail: lastLines(r.stdout + r.stderr) },
-    };
+  let attempts = 0;
+  let firstError = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    attempts = attempt;
+    // Never accept a report left by an earlier attempt or by a stale checkout.
+    await rm(reportPath, { force: true });
+    const args = ['run', config.strykerConfigPath, '--mutate', mutate];
+    if (attempt === 2) args.push('--concurrency', '1');
+    r = await exec('node_modules/.bin/stryker', args, { cwd, timeoutMs: config.commandTimeoutMs });
+
+    if (r.code === 124) {
+      return {
+        pass: false,
+        reason: r.stderr.trim() || 'Stryker timed out',
+        evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, attempts: attempt, tail: lastLines(r.stdout + r.stderr) },
+      };
+    }
+    try {
+      report = JSON.parse(await readFile(reportPath, 'utf8'));
+      if (!report || typeof report !== 'object' || !report.files || typeof report.files !== 'object') throw new Error('report has no files object');
+      break;
+    } catch (err) {
+      const detail = boundedDiagnostics(r.stdout, r.stderr);
+      if (attempt === 1) {
+        firstError = detail || String(err?.message ?? err);
+        continue;
+      }
+      const second = detail || String(err?.message ?? err);
+      const diagnostics = firstError && firstError !== second ? `; first attempt: ${firstError}` : '';
+      return {
+        pass: false,
+        reason: `Stryker produced no readable report twice (exit ${r.code})${second ? `: ${second}` : ''}${diagnostics}`,
+        evidence: { mutate, scope, exitCode: r.code, seconds: r.seconds, attempts: 2, firstError, diagnostics: second, tail: lastLines(r.stdout + r.stderr) },
+      };
+    }
   }
   const s = summarizeMutationReport(report);
   const cl = summarizeChangedLineMutants(report, fix);
@@ -350,6 +374,7 @@ async function runMutation({ fix, config, exec }) {
     total: s.total,
     score: s.score,
     seconds: r.seconds,
+    attempts,
     survivors: s.survivors,
     changedLine: {
       total: cl.total,

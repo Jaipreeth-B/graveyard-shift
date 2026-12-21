@@ -348,6 +348,30 @@ test('surgeon refuses a denied path without calling the runner', async () => {
   }
 });
 
+test('surgeon retries recovery_exhausted once with focused issue instructions', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    let calls = 0;
+    const runner = {
+      inputs: [],
+      async run(input) {
+        this.inputs.push(input);
+        calls++;
+        if (calls === 1) return { status: 'completed', exitCode: 0, stdout: JSON.stringify({ outcome: { status: 'incomplete', reason: 'recovery_exhausted' } }) };
+        await fixA(dir)();
+        return { status: 'completed', exitCode: 0, stdout: JSON.stringify({ outcome: { status: 'success' } }) };
+      },
+    };
+    const out = await surgeon({ issue, config, git, runner, sandbox });
+    assert.equal(out.ok, true, out.reason);
+    assert.equal(calls, 2);
+    assert.match(runner.inputs[1].task, /Focused recovery instruction/);
+    assert.match(runner.inputs[1].task, /Repair only javascript:S7773 at src\/a\.js:3/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('surgeon retries once on fallback after provider limit, records provider/model', async () => {
   const { dir, git, config } = await makeRepo();
   try {
