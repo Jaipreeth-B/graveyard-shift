@@ -50,3 +50,18 @@ test('V2 briefing escapes dynamic report values before inserting HTML', () => {
   assert.match(html, /<main>/);
   assert.match(html, /<section/);
 });
+
+test('V3 briefing exposes searchable proof cards and grouped refusal actions', () => {
+  const html = generateBriefing();
+  assert.match(html, /V3 judge dashboard/);
+  assert.match(html, /color-scheme:dark/);
+  assert.match(html, /id="proof-search"[^>]+oninput=/);
+  assert.strictEqual((html.match(/class="proof-card"/g) ?? []).length, 175);
+  assert.match(html, /Action:<\/strong>/);
+  assert.match(html, /IDs:<\/strong>/);
+  assert.match(html, /minutes<\/dt>/);
+  assert.match(html, /37 of 69 proven fixes were flagged/);
+  assert.match(html, /34 with zero direct mutants/);
+  assert.match(html, /six moved expressions/);
+  assert.match(html, /three overlaps/);
+});

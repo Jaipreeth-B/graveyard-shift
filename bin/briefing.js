@@ -13,7 +13,6 @@ const escapeHtml = (value) => String(value)
   .replaceAll('>', '&gt;')
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#39;');
-
 const text = (value) => escapeHtml(value);
 const link = (label, href) => `<a href="${escapeHtml(href)}">${text(label)}</a>`;
 
@@ -24,13 +23,7 @@ const handovers = [
   ['mathjs', 'https://github.com/MohanaKrishna090033/mathjs/pull/1'],
 ];
 
-const audit = {
-  uniqueFlags: 37,
-  movedExpressions: 6,
-  zeroDirectMutants: 34,
-  overlap: 3,
-  oversizedDiffs: [49, 24],
-};
+const audit = { uniqueFlags: 37, movedExpressions: 6, zeroDirectMutants: 34, overlap: 3, oversizedDiffs: [49, 24] };
 
 function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
@@ -39,15 +32,46 @@ function readJson(path) {
 function assertFacts(facts, fixState) {
   const counts = facts.counts;
   if (facts.wallClockHours !== 6.58 || counts.tried !== 175 || counts.proven !== 69 ||
-      counts.refused !== 104 || counts.crewErrorFixes !== 2 || facts.targets.length !== 5) {
-    throw new Error('The preserved Dec 19 report facts do not match the V2 handover contract.');
+      counts.refused !== 104 || counts.crewErrorFixes !== 2 || facts.targets.length !== 5 ||
+      !Array.isArray(facts.fixes) || facts.fixes.length !== counts.tried) {
+    throw new Error('The preserved Dec 19 report facts do not match the V3 handover contract.');
   }
   const fix = fixState.steps?.prover_prove?.evidence;
   if (fixState.runId !== 'fix-144' || fixState.steps?.prover_prove?.proven !== false ||
       fix?.tests?.passing !== 1078 || fix?.mutation?.killed !== 9 || fix?.mutation?.total !== 10 ||
       fix?.mutation?.changedLine?.total !== 4 || fix?.mutation?.changedLine?.killed !== 3) {
-    throw new Error('The preserved fix-144 state does not match the V2 handover contract.');
+    throw new Error('The preserved fix-144 state does not match the V3 handover contract.');
   }
+}
+
+function recommendationFor(fix) {
+  if (fix.failedAt === 'mutation') return 'Add or strengthen a test that kills the surviving changed-line mutant, then rerun proof.';
+  if (fix.failedAt === 'tests') return 'Repair the failing test suite before rerunning proof.';
+  if (fix.failedAt === 'sonar') return 'Resolve the remaining SonarQube issue and rerun the recorded proof.';
+  return 'Rework the fix for this file and rerun the complete proof stages.';
+}
+
+function formatFixCard(fix) {
+  const file = fix.changedFile ?? fix.issue?.file ?? 'unknown file';
+  const minutes = Math.max(0, Math.ceil(Number(fix.proveSeconds) / 60 || 0));
+  const status = fix.outcome === 'proven' ? 'PROVEN' : 'REFUSED';
+  const score = fix.mutation ? `${fix.mutation.killed}/${fix.mutation.total}` : 'not run';
+  const search = [fix.runId, fix.target, file, fix.issue?.rule, fix.reason, status].join(' ');
+  return `<article class="proof-card" data-search="${text(search)}"><div class="card-top"><strong>${text(fix.runId)}</strong><span class="badge ${fix.outcome === 'proven' ? 'good' : 'hold'}">${status}</span></div><h3>${text(file)}</h3><p>${text(fix.reason)}</p><dl><div><dt>issue</dt><dd>${text(fix.issue?.key ?? 'n/a')}</dd></div><div><dt>mutants</dt><dd>${text(score)}</dd></div><div><dt>minutes</dt><dd>${text(minutes)}</dd></div></dl></article>`;
+}
+
+function buildRecommendations(fixes) {
+  const groups = new Map();
+  for (const fix of fixes.filter((item) => item.outcome !== 'proven')) {
+    const file = fix.changedFile ?? fix.issue?.file ?? 'unknown file';
+    const reason = fix.reason ?? 'proof refused';
+    const key = `${file}\u0000${reason}`;
+    const group = groups.get(key) ?? { file, reason, minutes: 0, ids: [], recommendation: recommendationFor(fix) };
+    group.minutes += Math.max(0, Math.ceil(Number(fix.proveSeconds) / 60 || 0));
+    group.ids.push(fix.runId ?? `fix-${fix.n}`);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((group) => `<article class="recommendation"><div class="card-top"><strong>${text(group.file)}</strong><span class="badge hold">${text(group.minutes)} min</span></div><p><strong>Reason:</strong> ${text(group.reason)}</p><p><strong>Action:</strong> ${text(group.recommendation)}</p><p class="ids"><strong>IDs:</strong> ${group.ids.map(text).join(', ')}</p></article>`).join('');
 }
 
 export function generateBriefing({ factsPath = REPORT_FACTS, fixStatePath = FIX_STATE } = {}) {
@@ -69,33 +93,24 @@ export function generateBriefing({ factsPath = REPORT_FACTS, fixStatePath = FIX_
   const testsPassing = fixEvidence.tests.passing.toLocaleString('en-US');
   const mutationScore = `${fixEvidence.mutation.killed}/${fixEvidence.mutation.total}`;
   const changedLineScore = `${fixEvidence.mutation.changedLine.killed}/${fixEvidence.mutation.changedLine.total}`;
+  const proofCards = facts.fixes.map(formatFixCard).join('');
+  const recommendations = buildRecommendations(facts.fixes);
 
   return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>V2 judge morning handover — Dec 19</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V3 judge dashboard — Dec 19</title>
 <style>
-:root{color-scheme:light;--ink:#18212b;--muted:#53616f;--paper:#f7f4ed;--card:#fff;--accent:#a33b2d;--line:#d9d2c6}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.55 system-ui,-apple-system,sans-serif}main{max-width:70rem;margin:auto;padding:2rem 1rem 4rem}header{border-bottom:2px solid var(--ink);padding:2rem 0 1.5rem}h1,h2{font-family:Georgia,serif;line-height:1.1}h1{font-size:clamp(2.4rem,7vw,5rem);margin:.2rem 0}h2{font-size:clamp(1.7rem,4vw,2.5rem);margin:0 0 1rem}p{max-width:70ch}.kicker{color:var(--accent);font-weight:700;letter-spacing:.08em;text-transform:uppercase}.lede{font-size:1.2rem;color:var(--muted)}section{padding:2.5rem 0;border-bottom:1px solid var(--line)}.stats,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.8rem;margin:1.5rem 0}.card{background:var(--card);border:1px solid var(--line);padding:1rem;border-radius:.65rem}.number{display:block;font:700 2rem Georgia,serif}.label{color:var(--muted)}ul{padding-left:1.3rem}a{color:#8d2e24;font-weight:650}aside{border-left:4px solid var(--accent);padding:.8rem 1rem;background:#fff8f4;margin:1.2rem 0}code{background:#ece7de;padding:.12rem .3rem;border-radius:.25rem}footer{color:var(--muted);padding-top:2rem;font-size:.9rem}
-</style>
-</head>
-<body><main>
-<header><div class="kicker">V2 judge handover · Dec 19, 2026</div><h1>Graveyard Shift</h1><p class="lede">A read-only morning brief from the preserved report facts and the fix-144 state. No server, credentials, or JavaScript required.</p></header>
-<section aria-labelledby="night"><h2 id="night">The night in one glance</h2><div class="stats">
-<div class="card"><span class="number">${wallClock}</span><span class="label">elapsed wall clock</span></div>
-<div class="card"><span class="number">${facts.counts.tried}</span><span class="label">attempts</span></div>
-<div class="card"><span class="number">${facts.counts.proven}</span><span class="label">staged / proven</span></div>
-<div class="card"><span class="number">${facts.counts.refused}</span><span class="label">refused</span></div>
-<div class="card"><span class="number">${facts.counts.crewErrorFixes}</span><span class="label">unfinished crew-error fixes</span></div>
-</div><p>Five projects were in scope. The planned kill was recovered without repeating Tirion work.</p><ul>${projects}</ul></section>
+:root{color-scheme:dark;--navy:#071522;--panel:#0d2330;--panel2:#102b39;--ink:#e9f5f3;--muted:#9bb7b9;--teal:#45d1c0;--amber:#f5b942;--line:#214553;--red:#ff8a73}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#123746,var(--navy) 45%);color:var(--ink);font:1rem/1.55 system-ui,-apple-system,sans-serif}main{max-width:78rem;margin:auto;padding:1.2rem 1rem 4rem}header{padding:2rem 0;border-bottom:1px solid var(--line)}h1,h2,h3{line-height:1.1}h1{font-size:clamp(2.6rem,7vw,5.6rem);margin:.2rem 0;color:#fff}h2{font-size:clamp(1.6rem,4vw,2.4rem);margin:0 0 1rem}h3{margin:.7rem 0;font-size:1.05rem;color:var(--teal)}p{max-width:75ch}.kicker{color:var(--amber);font-weight:800;letter-spacing:.1em;text-transform:uppercase}.lede{font-size:1.15rem;color:var(--muted)}section{padding:2.4rem 0;border-bottom:1px solid var(--line)}.stats,.grid,.proof-grid,.recommendations{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.85rem;margin:1.3rem 0}.card,.proof-card,.recommendation{background:linear-gradient(145deg,var(--panel2),var(--panel));border:1px solid var(--line);padding:1rem;border-radius:.8rem;box-shadow:0 8px 24px #0003}.number{display:block;font:700 2rem Georgia,serif;color:var(--teal)}.label,dt{color:var(--muted)}ul{padding-left:1.3rem}a{color:var(--teal);font-weight:700}.amber,aside{border-left:4px solid var(--amber);padding:.8rem 1rem;background:#2a2414;margin:1.2rem 0}code{background:#173541;padding:.12rem .3rem;border-radius:.25rem}.toolbar{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;margin:1rem 0}.toolbar input{flex:1;min-width:15rem;background:#071923;border:1px solid var(--line);border-radius:.5rem;color:var(--ink);padding:.75rem}.card-top{display:flex;justify-content:space-between;gap:.5rem;align-items:center}.badge{border-radius:99px;padding:.18rem .55rem;font-size:.75rem;font-weight:800;letter-spacing:.05em}.good{color:#071522;background:var(--teal)}.hold{color:#251b08;background:var(--amber)}.proof-card p,.recommendation p{color:var(--muted);font-size:.9rem}.proof-card dl{display:flex;gap:1rem;margin:.8rem 0 0;flex-wrap:wrap}.proof-card dd{margin:0;color:var(--ink);font-weight:700}.proof-card dt{font-size:.72rem;text-transform:uppercase}.ids{word-break:break-word}footer{color:var(--muted);padding-top:2rem;font-size:.9rem}@media(max-width:35rem){main{padding-inline:.75rem}.stats,.grid,.proof-grid,.recommendations{grid-template-columns:1fr}}
+</style></head><body><main>
+<header><div class="kicker">V3 judge dashboard · Dec 19, 2026</div><h1>Graveyard Shift</h1><p class="lede">A read-only, offline dashboard built from preserved report facts and fix state. No server, credentials, or JavaScript service calls are required.</p></header>
+<section aria-labelledby="night"><h2 id="night">The night in one glance</h2><div class="stats"><div class="card"><span class="number">${wallClock}</span><span class="label">elapsed wall clock</span></div><div class="card"><span class="number">${facts.counts.tried}</span><span class="label">attempts</span></div><div class="card"><span class="number">${facts.counts.proven}</span><span class="label">staged / proven</span></div><div class="card"><span class="number">${facts.counts.refused}</span><span class="label">refused</span></div><div class="card"><span class="number">${facts.counts.crewErrorFixes}</span><span class="label">unfinished crew-error fixes</span></div></div><p>Five projects were in scope. The planned kill was recovered without repeating Tirion work.</p><ul>${projects}</ul></section>
 <section aria-labelledby="receipts"><h2 id="receipts">Receipts and handovers</h2><p>Four fork handovers are linked below. These are links only; this brief does not contact GitHub or any other service.</p><ul>${handoverLinks}</ul><p>Original source receipts: ${sourceFix1}; ${sourceFix40}; ${commit144}.</p><p>${originalReport} is the preserved source report. Oversized commit evidence: ${oversized82} and ${oversized148}.</p></section>
 <section aria-labelledby="fix"><h2 id="fix">Main interaction: Fix 144</h2><div class="grid"><div class="card"><span class="number">${testsPassing}</span><span class="label">tests passing</span></div><div class="card"><span class="number">${mutationScore}</span><span class="label">overall mutation score</span></div></div><p>Approve or hold?</p><details><summary>Reveal the recorded verdict</summary><p>${commit144} was <strong>refused before scan</strong>: a fake bug on the changed line survived mutation testing, so no SonarQube scan or staging landing was attempted.</p><p>Changed-line mutation score: <strong>${changedLineScore}</strong>.</p><p><strong>Local reconstruction:</strong> an XML comment split had original <code>42</code>, candidate <code>42</code>, and injected fault <code>4</code>.</p><p><strong>Answer:</strong> hold. The proof stopped at mutation, before scan.</p></details></section>
-<section aria-labelledby="audit"><h2 id="audit">Historic audit: evidence gap</h2><aside><strong>This is an evidence gap, not a success claim.</strong> The separate historic audit found ${audit.uniqueFlags} unique evidence flags: ${audit.movedExpressions} moved expressions, ${audit.zeroDirectMutants} with zero direct mutants, ${audit.overlap} overlaps, and two oversized diffs (${audit.oversizedDiffs.join(' and ')}).</aside><p>These historic audit counts are separate from the saved night verdict and do not turn incomplete proof evidence into a green result.</p></section>
+<section aria-labelledby="proofs"><h2 id="proofs">All saved proof cards</h2><div class="toolbar"><label for="proof-search">Search saved fixes</label><input id="proof-search" type="search" placeholder="file, reason, fix ID, status…" autocomplete="off" oninput="const q=this.value.trim().toLowerCase();const cards=[...document.querySelectorAll('.proof-card')];let n=0;cards.forEach(card=>{const show=!q||card.dataset.search.toLowerCase().includes(q);card.hidden=!show;if(show)n+=1});document.getElementById('proof-count').textContent=n+' of '+cards.length+' cards'"><span id="proof-count">${facts.fixes.length} cards</span></div><div class="proof-grid" id="proof-cards">${proofCards}</div></section>
+<section aria-labelledby="recommendations"><h2 id="recommendations">Actionable refusal recommendations</h2><p>Refusals are grouped by target file and reason. Minutes are the summed proof time for each group; IDs link the recommendation back to saved run records.</p><div class="recommendations">${recommendations}</div></section>
+<section aria-labelledby="audit"><h2 id="audit">Historic audit: evidence gap</h2><aside><strong>Evidence gap, not a success claim.</strong> The later review found 37 unique evidence flags: 37 of 69 proven fixes were flagged, including 34 with zero direct mutants, six moved expressions (6 moved expressions), and three overlaps (3 overlaps). Two oversized diffs were also recorded (${audit.oversizedDiffs.join(' and ')}).</aside><p>These historic audit counts are separate from the saved night verdict and do not turn incomplete proof evidence into a green result.</p></section>
 <footer>Generated locally from <code>runs/2026-12-19T1623-shift/report-facts.json</code> and <code>runs/2026-12-19T1623-shift/fix-144/state.json</code>. Usage: <code>node bin/briefing.js &gt; morning.html</code>.</footer>
 </main></body></html>`;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  process.stdout.write(generateBriefing());
-}
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.stdout.write(generateBriefing());
