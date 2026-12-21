@@ -251,7 +251,7 @@ async function runSupervisor(keep, mode = 'none') {
             // Ignore parse errors on partial lines
           }
         }
-        if (!afterPush && hasSurgeonFixed && hasProverStarted) {
+        if (!recoveryDrill && hasSurgeonFixed && hasProverStarted) {
           killed = true;
           clearInterval(pollTimer);
           let targetPid = supervisor.child?.pid;
@@ -299,7 +299,11 @@ async function runSupervisor(keep, mode = 'none') {
       : [];
     const receipt = recoveryDrill && existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) : { receipts: [] };
     const remoteSha = recoveryDrill ? execFileSync('git', ['rev-parse', 'origin/staging'], { cwd: workspace, encoding: 'utf8' }).trim() : null;
-    const landedShas = recoveryDrill ? [...new Set([state?.steps?.prover_land?.stagingCommit, remoteSha].filter(Boolean))] : [];
+    const stagingCommit = state?.steps?.prover_land?.stagingCommit ?? null;
+    const landedShas = recoveryDrill ? [...new Set([stagingCommit, remoteSha].filter(Boolean))] : [];
+    const receiptTexts = receipt.receipts?.map((item) => item.text ?? '') ?? [];
+    const receiptHasLandedSha = recoveryDrill && landedShas.length === 1 &&
+      receiptTexts.length === 1 && receiptTexts[0].includes(stagingCommit) && receiptTexts[0].includes(remoteSha);
     const surgeonExecutions = recoveryDrill
       ? readFileSync(fix01LogPath, 'utf8').split('\n').filter((line) => line.includes('"event":"surgeon.fixed"')).length
       : 0;
@@ -307,7 +311,7 @@ async function runSupervisor(keep, mode = 'none') {
       console.log(`${mode.toUpperCase()} AUDIT: landed SHAs=${landedShas.length}, receipts=${receipt.receipts?.length ?? 0}, Surgeon executions=${surgeonExecutions}, pushes=${audit.length}`);
     }
     const killObserved = afterPush ? existsSync(killMarkerPath) : afterReceipt ? existsSync(receiptKillMarkerPath) : false;
-    const recoveryDrillOk = !recoveryDrill || (killObserved && landedShas.length === 1 && (receipt.receipts?.length ?? 0) === 1 && surgeonExecutions === 1 && audit.length === 1);
+    const recoveryDrillOk = !recoveryDrill || (killObserved && stagingCommit && remoteSha === stagingCommit && receiptHasLandedSha && surgeonExecutions === 1 && audit.length === 1);
     const summary = summaryText(state, {
       tirionCalls: 0,
       spendUsd: 0,

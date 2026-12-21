@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateBriefing } from '../bin/briefing.js';
+import { buildRecommendations, formatFixCard, generateBriefing } from '../bin/briefing.js';
 
 test('V2 briefing renders the verified night facts and links', () => {
   const html = generateBriefing();
@@ -59,9 +59,31 @@ test('V3 briefing exposes searchable proof cards and grouped refusal actions', (
   assert.strictEqual((html.match(/class="proof-card"/g) ?? []).length, 175);
   assert.match(html, /Action:<\/strong>/);
   assert.match(html, /IDs:<\/strong>/);
-  assert.match(html, /minutes<\/dt>/);
+  assert.match(html, /\d+ fixes · \d+\.\d min/);
   assert.match(html, /37 of 69 proven fixes were flagged/);
   assert.match(html, /34 with zero direct mutants/);
   assert.match(html, /six moved expressions/);
   assert.match(html, /three overlaps/);
+  assert.match(html, /UNFINISHED/);
+  assert.match(html, /target<\/dt>/);
+  assert.match(html, /tests passing<\/dt>/);
+  assert.match(html, /saved state<\/dt>/);
+});
+
+test('briefing cards distinguish unfinished work and recommendations preserve raw duration precision', () => {
+  const card = formatFixCard({
+    runId: 'fix-01', target: 'demo', changedFile: 'src/very-long-file.js', reason: 'crew failed',
+    outcome: 'refused', crewError: true, testsPassing: 12, sonar: { gate: 'OK' },
+    mutation: { killed: 2, total: 3, changedLine: { killed: 1, total: 2 } },
+  });
+  assert.match(card, />UNFINISHED</);
+  assert.match(card, /runs\/2026-12-19T1623-shift\/fix-01\/state\.json/);
+
+  const recommendations = buildRecommendations([
+    { runId: 'crew', target: 'demo', changedFile: 'src/x.js', reason: 'broken', crewError: true, proveSeconds: 100 },
+    { runId: 'a', target: 'demo', changedFile: 'src/x.js', reason: 'refused', proveSeconds: 31 },
+    { runId: 'b', target: 'demo', changedFile: 'src/x.js', reason: 'refused', proveSeconds: 31 },
+  ]);
+  assert.doesNotMatch(recommendations, /crew/);
+  assert.match(recommendations, /2 fixes · 1\.0 min/);
 });

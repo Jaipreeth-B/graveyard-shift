@@ -45,33 +45,60 @@ function assertFacts(facts, fixState) {
 }
 
 function recommendationFor(fix) {
-  if (fix.failedAt === 'mutation') return 'Add or strengthen a test that kills the surviving changed-line mutant, then rerun proof.';
+  if (fix.failedAt === 'mutation' && (fix.mutation?.survived > 0 || fix.mutation?.survivors?.length > 0)) {
+    return 'Add or strengthen a test that kills the surviving mutant, then rerun proof.';
+  }
+  if (fix.failedAt === 'mutation') return 'Review the mutation score and strengthen the fix or its tests, then rerun proof.';
   if (fix.failedAt === 'tests') return 'Repair the failing test suite before rerunning proof.';
   if (fix.failedAt === 'sonar') return 'Resolve the remaining SonarQube issue and rerun the recorded proof.';
   return 'Rework the fix for this file and rerun the complete proof stages.';
 }
 
-function formatFixCard(fix) {
-  const file = fix.changedFile ?? fix.issue?.file ?? 'unknown file';
-  const minutes = Math.max(0, Math.ceil(Number(fix.proveSeconds) / 60 || 0));
-  const status = fix.outcome === 'proven' ? 'PROVEN' : 'REFUSED';
-  const score = fix.mutation ? `${fix.mutation.killed}/${fix.mutation.total}` : 'not run';
-  const search = [fix.runId, fix.target, file, fix.issue?.rule, fix.reason, status].join(' ');
-  return `<article class="proof-card" data-search="${text(search)}"><div class="card-top"><strong>${text(fix.runId)}</strong><span class="badge ${fix.outcome === 'proven' ? 'good' : 'hold'}">${status}</span></div><h3>${text(file)}</h3><p>${text(fix.reason)}</p><dl><div><dt>issue</dt><dd>${text(fix.issue?.key ?? 'n/a')}</dd></div><div><dt>mutants</dt><dd>${text(score)}</dd></div><div><dt>minutes</dt><dd>${text(minutes)}</dd></div></dl></article>`;
+function fixStatus(fix) {
+  return fix.crewError || fix.failedAt === 'crew_error' ? 'UNFINISHED' : fix.outcome === 'proven' ? 'PROVEN' : 'REFUSED';
 }
 
-function buildRecommendations(fixes) {
+function formatScore(value) {
+  return value == null || !Number.isFinite(Number(value)) ? null : `${(Number(value) * 100).toFixed(1).replace(/\.0$/, '')}%`;
+}
+
+export function formatFixCard(fix, { shiftId = '2026-12-19T1623-shift' } = {}) {
+  const file = fix.changedFile ?? fix.issue?.file ?? 'unknown file';
+  const status = fixStatus(fix);
+  const score = fix.mutation ? `${fix.mutation.killed}/${fix.mutation.total}` : 'not run';
+  const directScore = fix.mutation?.changedLine?.total
+    ? `${fix.mutation.changedLine.killed}/${fix.mutation.changedLine.total}`
+    : fix.directScore ?? null;
+  const gate = fix.sonar?.gate ?? null;
+  const statePath = fix.statePath ?? `runs/${shiftId}/${fix.runId}/state.json`;
+  const search = [fix.runId, fix.target, file, fix.issue?.rule, fix.reason, status].join(' ');
+  const detail = [
+    `<div><dt>target</dt><dd>${text(fix.target ?? 'n/a')}</dd></div>`,
+    `<div><dt>tests passing</dt><dd>${text(fix.testsPassing ?? 'n/a')}</dd></div>`,
+    `<div><dt>gate</dt><dd>${text(gate ?? 'unknown')}</dd></div>`,
+    `<div><dt>direct score</dt><dd>${text(directScore ?? 'unknown')}</dd></div>`,
+    `<div><dt>mutants</dt><dd>${text(score)}</dd></div>`,
+  ].join('');
+  return `<article class="proof-card" data-search="${text(search)}"><div class="card-top"><strong>${text(fix.runId)}</strong><span class="badge ${status === 'PROVEN' ? 'good' : status === 'UNFINISHED' ? 'unfinished' : 'hold'}">${status}</span></div><h3>${text(file)}</h3><p>${text(fix.reason)}</p><dl>${detail}<div><dt>saved state</dt><dd>${link('open state', statePath)}</dd></div></dl></article>`;
+}
+
+export function buildRecommendations(fixes) {
   const groups = new Map();
-  for (const fix of fixes.filter((item) => item.outcome !== 'proven')) {
+  for (const fix of fixes.filter((item) => item.outcome !== 'proven' && !item.crewError && item.failedAt !== 'crew_error')) {
+    const target = fix.target ?? 'unknown target';
     const file = fix.changedFile ?? fix.issue?.file ?? 'unknown file';
     const reason = fix.reason ?? 'proof refused';
-    const key = `${file}\u0000${reason}`;
-    const group = groups.get(key) ?? { file, reason, minutes: 0, ids: [], recommendation: recommendationFor(fix) };
-    group.minutes += Math.max(0, Math.ceil(Number(fix.proveSeconds) / 60 || 0));
+    const key = `${target}\u0000${file}\u0000${reason}`;
+    const group = groups.get(key) ?? { target, file, reason, seconds: 0, count: 0, ids: [], recommendation: recommendationFor(fix) };
+    group.seconds += Math.max(0, Number(fix.proveSeconds) || 0);
+    group.count += 1;
     group.ids.push(fix.runId ?? `fix-${fix.n}`);
     groups.set(key, group);
   }
-  return [...groups.values()].map((group) => `<article class="recommendation"><div class="card-top"><strong>${text(group.file)}</strong><span class="badge hold">${text(group.minutes)} min</span></div><p><strong>Reason:</strong> ${text(group.reason)}</p><p><strong>Action:</strong> ${text(group.recommendation)}</p><p class="ids"><strong>IDs:</strong> ${group.ids.map(text).join(', ')}</p></article>`).join('');
+  return [...groups.values()].sort((a, b) => b.count - a.count).map((group) => {
+    const minutes = (Math.round((group.seconds / 60) * 10) / 10).toFixed(1);
+    return `<article class="recommendation"><div class="card-top"><strong>${text(group.target)} · ${text(group.file)}</strong><span class="badge hold">${text(group.count)} fixes · ${text(minutes)} min</span></div><p><strong>Reason:</strong> ${text(group.reason)}</p><p><strong>Action:</strong> ${text(group.recommendation)}</p><p class="ids"><strong>IDs:</strong> ${group.ids.map(text).join(', ')}</p></article>`;
+  }).join('');
 }
 
 export function generateBriefing({ factsPath = REPORT_FACTS, fixStatePath = FIX_STATE } = {}) {
@@ -100,7 +127,7 @@ export function generateBriefing({ factsPath = REPORT_FACTS, fixStatePath = FIX_
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>V3 judge dashboard — Dec 19</title>
 <style>
-:root{color-scheme:dark;--navy:#071522;--panel:#0d2330;--panel2:#102b39;--ink:#e9f5f3;--muted:#9bb7b9;--teal:#45d1c0;--amber:#f5b942;--line:#214553;--red:#ff8a73}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#123746,var(--navy) 45%);color:var(--ink);font:1rem/1.55 system-ui,-apple-system,sans-serif}main{max-width:78rem;margin:auto;padding:1.2rem 1rem 4rem}header{padding:2rem 0;border-bottom:1px solid var(--line)}h1,h2,h3{line-height:1.1}h1{font-size:clamp(2.6rem,7vw,5.6rem);margin:.2rem 0;color:#fff}h2{font-size:clamp(1.6rem,4vw,2.4rem);margin:0 0 1rem}h3{margin:.7rem 0;font-size:1.05rem;color:var(--teal)}p{max-width:75ch}.kicker{color:var(--amber);font-weight:800;letter-spacing:.1em;text-transform:uppercase}.lede{font-size:1.15rem;color:var(--muted)}section{padding:2.4rem 0;border-bottom:1px solid var(--line)}.stats,.grid,.proof-grid,.recommendations{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.85rem;margin:1.3rem 0}.card,.proof-card,.recommendation{background:linear-gradient(145deg,var(--panel2),var(--panel));border:1px solid var(--line);padding:1rem;border-radius:.8rem;box-shadow:0 8px 24px #0003}.number{display:block;font:700 2rem Georgia,serif;color:var(--teal)}.label,dt{color:var(--muted)}ul{padding-left:1.3rem}a{color:var(--teal);font-weight:700}.amber,aside{border-left:4px solid var(--amber);padding:.8rem 1rem;background:#2a2414;margin:1.2rem 0}code{background:#173541;padding:.12rem .3rem;border-radius:.25rem}.toolbar{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;margin:1rem 0}.toolbar input{flex:1;min-width:15rem;background:#071923;border:1px solid var(--line);border-radius:.5rem;color:var(--ink);padding:.75rem}.card-top{display:flex;justify-content:space-between;gap:.5rem;align-items:center}.badge{border-radius:99px;padding:.18rem .55rem;font-size:.75rem;font-weight:800;letter-spacing:.05em}.good{color:#071522;background:var(--teal)}.hold{color:#251b08;background:var(--amber)}.proof-card p,.recommendation p{color:var(--muted);font-size:.9rem}.proof-card dl{display:flex;gap:1rem;margin:.8rem 0 0;flex-wrap:wrap}.proof-card dd{margin:0;color:var(--ink);font-weight:700}.proof-card dt{font-size:.72rem;text-transform:uppercase}.ids{word-break:break-word}footer{color:var(--muted);padding-top:2rem;font-size:.9rem}@media(max-width:35rem){main{padding-inline:.75rem}.stats,.grid,.proof-grid,.recommendations{grid-template-columns:1fr}}
+:root{color-scheme:dark;--navy:#071522;--panel:#0d2330;--panel2:#102b39;--ink:#e9f5f3;--muted:#9bb7b9;--teal:#45d1c0;--amber:#f5b942;--line:#214553;--red:#ff8a73}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#123746,var(--navy) 45%);color:var(--ink);font:1rem/1.55 system-ui,-apple-system,sans-serif}main{max-width:78rem;margin:auto;padding:1.2rem 1rem 4rem}header{padding:2rem 0;border-bottom:1px solid var(--line)}h1,h2,h3{line-height:1.1}h1{font-size:clamp(2.6rem,7vw,5.6rem);margin:.2rem 0;color:#fff}h2{font-size:clamp(1.6rem,4vw,2.4rem);margin:0 0 1rem}h3{margin:.7rem 0;font-size:1.05rem;color:var(--teal)}p{max-width:75ch}.kicker{color:var(--amber);font-weight:800;letter-spacing:.1em;text-transform:uppercase}.lede{font-size:1.15rem;color:var(--muted)}section{padding:2.4rem 0;border-bottom:1px solid var(--line)}.stats,.grid,.proof-grid,.recommendations{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.85rem;margin:1.3rem 0}.stats>*,.grid>*,.proof-grid>*,.recommendations>*{min-width:0}.card,.proof-card,.recommendation{background:linear-gradient(145deg,var(--panel2),var(--panel));border:1px solid var(--line);padding:1rem;border-radius:.8rem;box-shadow:0 8px 24px #0003}.number{display:block;font:700 2rem Georgia,serif;color:var(--teal)}.label,dt{color:var(--muted)}ul{padding-left:1.3rem}a{color:var(--teal);font-weight:700}.amber,aside{border-left:4px solid var(--amber);padding:.8rem 1rem;background:#2a2414;margin:1.2rem 0}code{background:#173541;padding:.12rem .3rem;border-radius:.25rem}.toolbar{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;margin:1rem 0}.toolbar input{flex:1;min-width:15rem;background:#071923;border:1px solid var(--line);border-radius:.5rem;color:var(--ink);padding:.75rem}.card-top{display:flex;justify-content:space-between;gap:.5rem;align-items:center}.badge{border-radius:99px;padding:.18rem .55rem;font-size:.75rem;font-weight:800;letter-spacing:.05em}.good{color:#071522;background:var(--teal)}.hold{color:#251b08;background:var(--amber)}.proof-card p,.recommendation p{color:var(--muted);font-size:.9rem;overflow-wrap:anywhere}.proof-card,.recommendation,h3,dd{overflow-wrap:anywhere}.proof-card dl{display:flex;gap:1rem;margin:.8rem 0 0;flex-wrap:wrap}.proof-card dd{margin:0;color:var(--ink);font-weight:700}.proof-card dt{font-size:.72rem;text-transform:uppercase}.ids{word-break:break-word;overflow-wrap:anywhere}footer{color:var(--muted);padding-top:2rem;font-size:.9rem}@media(max-width:35rem){main{padding-inline:.75rem}.stats,.grid,.proof-grid,.recommendations{grid-template-columns:1fr}}
 </style></head><body><main>
 <header><div class="kicker">V3 judge dashboard · Dec 19, 2026</div><h1>Graveyard Shift</h1><p class="lede">A read-only, offline dashboard built from preserved report facts and fix state. No server, credentials, or JavaScript service calls are required.</p></header>
 <section aria-labelledby="night"><h2 id="night">The night in one glance</h2><div class="stats"><div class="card"><span class="number">${wallClock}</span><span class="label">elapsed wall clock</span></div><div class="card"><span class="number">${facts.counts.tried}</span><span class="label">attempts</span></div><div class="card"><span class="number">${facts.counts.proven}</span><span class="label">staged / proven</span></div><div class="card"><span class="number">${facts.counts.refused}</span><span class="label">refused</span></div><div class="card"><span class="number">${facts.counts.crewErrorFixes}</span><span class="label">unfinished crew-error fixes</span></div></div><p>Five projects were in scope. The planned kill was recovered without repeating Tirion work.</p><ul>${projects}</ul></section>
