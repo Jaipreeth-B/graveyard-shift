@@ -24,6 +24,27 @@ test('dashboard is dynamic, escaped, and supports a single target', async () => 
   assert.doesNotMatch(html, /<unsafe>/);
 });
 
+test('dashboard preserves null elapsed time and renders recorded mutation facts', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gs-dashboard-facts-'));
+  const shiftId = 'facts-shift';
+  await mkdir(join(root, 'runs', shiftId, 'fix-01'), { recursive: true });
+  await writeFile(join(root, 'runs', shiftId, 'report-facts.json'), JSON.stringify({ facts: {
+    wallClockHours: null, counts: { tried: 1, proven: 0, refused: 0, crewErrorFixes: 1 },
+    targets: [{ name: 'target', tried: 1, proven: 0, refused: 0, crewErrors: 1 }],
+    fixes: [{ runId: 'fix-01', target: 'target', outcome: 'crew_error', reason: 'failed' }],
+  } }));
+  await writeFile(join(root, 'runs', shiftId, 'fix-01', 'state.json'), JSON.stringify({ steps: {
+    prover_prove: { evidence: { mutation: { score: 0.875, testKills: 2, timeouts: 1 } } },
+  } }));
+  const html = generateDashboard({ root, shiftId });
+  assert.match(html, /not recorded/);
+  assert.match(html, /0\.875/);
+  assert.match(html, />2<\/dd>/);
+  assert.match(html, />1<\/dd>/);
+  assert.match(html, /1 execution failure</);
+  assert.doesNotMatch(html, /1 execution failures/);
+});
+
 test('dashboard reads a custom runsDir and keeps state links relative to the dashboard', async () => {
   const root = await mkdtemp(join(tmpdir(), 'gs-dashboard-custom-'));
   const runsDir = join(root, 'saved-runs');

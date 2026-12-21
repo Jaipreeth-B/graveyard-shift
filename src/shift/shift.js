@@ -84,7 +84,7 @@ export function countLedger(ledger) {
 function resetWorkspace(git, config) {
   let mergeHead = null;
   try {
-    mergeHead = String(git(['rev-parse', '-q', '--verify', 'MERGE_HEAD']) ?? '').trim() || null;
+    mergeHead = String(git(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], config.targetDir) ?? '').trim() || null;
   } catch {
     mergeHead = null;
   }

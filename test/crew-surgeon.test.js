@@ -454,6 +454,29 @@ test('S7727 pilot guard accepts only the exact callback expansion and rejects ba
   assert.deepEqual(validatePilotS7727({ issue, oldText, newText: 'obj.some(cb);\n' }), { ok: true });
 });
 
+test('S7727 pilot is fail-closed on file, line, receiver, callback, and preserves CRLF', () => {
+  const pilot = { rule: 'javascript:S7727', file: 'lib/utils/under-dash.js', line: 2 };
+  const oldText = 'const unchanged = 1;\r\n  return obj.map(cb);\r\n';
+  const good = 'const unchanged = 1;\r\n  return obj.map((value, index, array) => cb(value, index, array));\r\n';
+  assert.deepEqual(validatePilotS7727({ issue: pilot, oldText, newText: good }), { ok: true });
+  assert.equal(validatePilotS7727({ issue: { ...pilot, line: 1 }, oldText, newText: good }).ok, false);
+  assert.equal(validatePilotS7727({ issue: { ...pilot, file: 'src/other.js' }, oldText, newText: good }).ok, false);
+  assert.equal(validatePilotS7727({ issue: pilot, oldText: 'obj.some(cb);\n', newText: 'items.some((value, index, array) => cb(value, index, array));\n' }).ok, false);
+  assert.equal(validatePilotS7727({ issue: pilot, oldText: 'obj.some(cb);\n', newText: 'obj.some((value, index, array) => done(value, index, array));\n' }).ok, false);
+});
+
+test('surgeon rejects unsupported S7727 before invoking Tirion', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const runner = fakeRunner(() => { throw new Error('runner must not be called'); });
+    const out = await surgeon({ issue: { ...issue, rule: 'javascript:S7727', file: 'src/a.js' }, config, git, runner, sandbox });
+    assert.equal(out.ok, false);
+    assert.equal(runner.inputs.length, 0);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('buildTirionPrompt names the issue and the limits', () => {
   const prompt = buildTirionPrompt(issue);
   for (const part of ['javascript:S7773', 'src/a.js', 'Line: 3', issue.message, 'Do not commit', 'tests', 'dependencies', 'behaviour identical']) {

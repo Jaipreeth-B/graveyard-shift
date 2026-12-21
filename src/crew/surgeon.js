@@ -151,7 +151,8 @@ const PILOT_S7727_EXPRESSION = /^(?<indent>[ \t]*)(?<return>return[ \t]+)?(?<rec
  * It accepts exactly one simple statement replacement and no other byte changes.
  */
 export function validatePilotS7727({ issue, oldText, newText }) {
-  if (issue?.rule !== PILOT_S7727_RULE || issue?.file !== PILOT_S7727_FILE) return { ok: true };
+  if (issue?.rule !== PILOT_S7727_RULE) return { ok: true };
+  if (issue?.file !== PILOT_S7727_FILE) return { ok: false, reason: `S7727 pilot supports only ${PILOT_S7727_FILE}` };
   if (typeof oldText !== 'string' || typeof newText !== 'string' || oldText === newText) {
     return { ok: false, reason: 'S7727 pilot requires one supported expression transformation' };
   }
@@ -163,13 +164,19 @@ export function validatePilotS7727({ issue, oldText, newText }) {
   for (let i = 0; i < oldLines.length; i++) {
     if (oldLines[i] === newLines[i]) continue;
     changed += 1;
-    const oldMatch = oldLines[i].replace(/\n$/, '').match(PILOT_S7727_EXPRESSION);
-    const newMatch = newLines[i].replace(/\n$/, '').match(PILOT_S7727_EXPRESSION);
-    if (!oldMatch || newMatch) return { ok: false, reason: 'S7727 pilot supports only obj.method(cb); or return obj.method(cb);' };
-    const expected = `${newMatch?.groups?.indent ?? oldMatch.groups.indent}${oldMatch.groups.return ?? ''}${oldMatch.groups.receiver}.${oldMatch.groups.method}((value, index, array) => ${oldMatch.groups.callback}(value, index, array));`;
+    const oldLine = oldLines[i].replace(/\r?\n$/, '');
+    const oldMatch = oldLine.match(PILOT_S7727_EXPRESSION);
+    if (!oldMatch || oldMatch.groups.receiver !== 'obj' || oldMatch.groups.callback !== 'cb') {
+      return { ok: false, reason: 'S7727 pilot supports only obj.method(cb); or return obj.method(cb);' };
+    }
+    if (issue?.line != null && i + 1 !== Number(issue.line)) {
+      return { ok: false, reason: `S7727 pilot changed line ${i + 1}, expected ${issue.line}` };
+    }
+    const lineEnding = oldLines[i].endsWith('\r\n') ? '\r\n' : oldLines[i].endsWith('\n') ? '\n' : '';
+    const expected = `${oldMatch.groups.indent}${oldMatch.groups.return ?? ''}${oldMatch.groups.receiver}.${oldMatch.groups.method}((value, index, array) => ${oldMatch.groups.callback}(value, index, array));${lineEnding}`;
     replacement = { oldLine: oldLines[i], newLine: newLines[i], expected };
   }
-  if (changed !== 1 || !replacement || replacement.newLine !== replacement.expected + (replacement.newLine.endsWith('\n') ? '\n' : '')) {
+  if (changed !== 1 || !replacement || replacement.newLine !== replacement.expected) {
     return { ok: false, reason: 'S7727 pilot rejects extra edits or a non-exact callback expansion' };
   }
   return { ok: true };
@@ -230,6 +237,14 @@ export async function findCommittedFix(git, issue, config, branch) {
     if (!git(['log', '-1', '--format=%B', commit]).includes(COMMIT_MARKER)) return null;
     const baseCommit = git(['rev-parse', `${commit}^`]).trim();
     if (baseCommit !== resolveRef(git, staging)) return null;
+    const pilotCheck = issue?.rule === PILOT_S7727_RULE
+      ? validatePilotS7727({
+        issue,
+        oldText: String(git(['show', `${baseCommit}:${issue.file}`])),
+        newText: String(git(['show', `${commit}:${issue.file}`])),
+      })
+      : { ok: true };
+    if (!pilotCheck.ok) return null;
     const checked = await validateCommitDiff({ git, baseCommit, commit, file: issue.file, maxChangedLines: config.maxChangedLines });
     if (!checked.ok) return null;
     return { ok: true, reused: true, branch, ...checked, tirion: null };
@@ -274,6 +289,9 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   const box = sandbox ?? new LocalSandbox({ mode: 'local', root: config.targetDir, inheritEnv: false });
 
   const branch = `night-shift/fix-${issue.key.slice(-8)}`;
+  if (issue.rule === PILOT_S7727_RULE && issue.file !== PILOT_S7727_FILE) {
+    return { ok: false, reason: `S7727 pilot supports only ${PILOT_S7727_FILE}`, branch };
+  }
   if (!isPathAllowed(issue.file, config)) {
     return { ok: false, reason: `file ${issue.file} is not allowed`, branch };
   }

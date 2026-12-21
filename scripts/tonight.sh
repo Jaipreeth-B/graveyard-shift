@@ -68,7 +68,7 @@ for (const target of config.targets ?? []) {
   const stryker = resolve(dir, target.strykerConfigPath ?? 'stryker.conf.json');
   if (!existsSync(stryker)) problems.push(`${target.name ?? target.key}: Stryker config missing (${stryker})`);
   if (existsSync(join(dir, '.git'))) {
-    const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: dir, encoding: 'utf8' }).trim();
+    const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: dir, encoding: 'utf8' }).trim();
     if (dirty) problems.push(`${target.name ?? target.key}: tracked worktree is dirty`);
   }
 }
