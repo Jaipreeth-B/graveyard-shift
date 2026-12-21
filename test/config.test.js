@@ -50,7 +50,7 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.targetRepo, 'MohanaKrishna090033/validator.js');
   assert.equal(c.targetMainBranch, 'master');
   assert.equal(c.openPr, true);
-  assert.equal(c.targets.length, 7);
+  assert.equal(c.targets.length, 8);
   assert.equal(c.targets[0].key, 'mohanakrishna090033_validator-night-shift');
   assert.equal(c.targets[0].dir, '/home/x/ns-work/validator.js');
   assert.ok(Object.isFrozen(c));
@@ -117,7 +117,7 @@ test('TARGETS_JSON inline array and file path both parse', async () => {
 
 test('unset TARGETS_JSON uses config/targets.json if present', () => {
   const c = loadConfig({ HOME: '/home/x' });
-  assert.equal(c.targets.length, 7);
+  assert.equal(c.targets.length, 8);
   assert.equal(c.targets[0].key, c.targetProjectKey);
   assert.equal(c.targets[0].dir, c.targetDir);
   assert.equal(c.targets[0].stagingBranch, c.stagingBranch);
@@ -187,7 +187,7 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   const c = loadConfig({ TARGETS_JSON: targetsFile, HOME: '/home/x' });
   const byName = Object.fromEntries(c.targets.map((t) => [t.name, t]));
 
-  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs', 'mathjs', 'PapaParse', 'moment']);
+  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs', 'mathjs', 'PapaParse', 'moment', 'luxon']);
 
   const opentype = byName['opentype.js'];
   assert.equal(opentype.dir, '/home/x/ns-work/opentype.js');
@@ -229,6 +229,19 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   assert.equal(isPathAllowed('lib/utils/utils.config.js', exceljs), false);
   assert.equal(isPathAllowed('lib/spec/helper.js', exceljs), false);
   assert.equal(isPathAllowed('spec/unit/utils/utils.spec.js', exceljs), false);
+
+  const luxon = byName.luxon;
+  assert.equal(luxon.dir, '/home/x/ns-work/luxon');
+  assert.equal(luxon.key, 'mohanakrishna090033_luxon-night-shift');
+  assert.equal(luxon.repo, 'MohanaKrishna090033/luxon');
+  assert.equal(luxon.stagingBranch, 'night-shift/staging');
+  assert.equal(luxon.mainBranch, 'master');
+  assert.equal(luxon.strykerConfigPath.endsWith('config/stryker.luxon.json'), true);
+  assert.deepEqual(luxon.testCommand, ['env', 'TZ=America/New_York', 'node_modules/.bin/jest', '--ci']);
+  assert.deepEqual(luxon.allowedPaths, ['src/']);
+  assert.deepEqual(luxon.allowedRules, ['javascript:S7773']);
+  assert.equal(isPathAllowed('src/datetime.js', luxon), true);
+  assert.equal(isPathAllowed('test/datetime/create.test.js', luxon), false);
   assert.equal(isPathAllowed('src/index.js', exceljs), false);
   assert.equal(isPathAllowed('package.json', exceljs), false);
 

@@ -1,5 +1,9 @@
 # Build log (written as we go)
 
+## 2026-12-22
+
+Added Luxon as the 8th target (reserve capacity for the qualifying night). Tests and Stryker pin TZ=America/New_York because Luxon's suite assumes that zone. Qualification on crew 636e397: baseline 1222/1222, 50 eligible S7773 findings, about 21 with direct mutants on the flagged line; one Luna fix (src/impl/digits.js:51) proven and landed on fork staging 9a10321. Lines without direct mutants are expected to be refused by the direct-mutant gate.
+
 ## 2026-12-21
 
 Added isolated V2 report evaluation cases: truthful control, swapped totals, invented Sonar scan, wrong repository/staging branch, omitted planned crash, and a claimed 90% mutation with a surviving changed-line fault. Each case copies saved history into a unique `/tmp` directory; no `runs/` files or production logs are written. The preserved Dec 19 report is also checked read-only. Added an offline, authored test-writer qualification demo on an independent clamp-score fixture: it runs the baseline twice, requires the injected fault to fail, and runs a hidden bad-behavior check. No live Sonar, automated landing, or model-generated-test claim is involved. Exact commands: `npm test` and `npm run test:coverage`. (written by Tirion)
