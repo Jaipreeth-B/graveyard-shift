@@ -16,4 +16,8 @@ test('OpenType qualifier documents baseline-first CPAL behavior and accounting',
   assert.match(source, /historicalHeldRecords/);
   assert.match(source, /repeatedHistoricalOccurrences/);
   assert.match(source, /injected CPAL behavioral assertions/);
+  assert.match(source, /SURVIVOR_FAULT/);
+  assert.match(source, /nativeMissesFault/);
+  assert.match(source, /addedContractCatchesFault/);
+  assert.match(source, /hsla\(120, 100%, 50%, 25%\)/);
 });

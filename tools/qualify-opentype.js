@@ -9,8 +9,14 @@ import { crossFixComparison, mutationIdentity, receiptForExperiment, sharedQuali
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const DEFAULT_FACTS = join(ROOT, 'runs/2026-12-19T1623-shift/report-facts.json');
 const DEFAULT_SHAS = ['481b5e665eeca3c7f3053246e59604fd6e914d50', '936d918f3cb37a710b48994c7ea478dd1d94d1ab'];
-const TEST_ARGS = ['node_modules/.bin/mocha', '--recursive', '--ignore', 'test/dist.spec.mjs'];
 const BEHAVIOR_TEST = 'test/offline-cpal-behavior.spec.mjs';
+const NATIVE_TEST_ARGS = ['node_modules/.bin/mocha', '--recursive', '--ignore', 'test/dist.spec.mjs', '--ignore', BEHAVIOR_TEST];
+const TEST_ARGS = ['node_modules/.bin/mocha', '--recursive', '--ignore', 'test/dist.spec.mjs'];
+const ADDED_TEST_ARGS = ['node_modules/.bin/mocha', BEHAVIOR_TEST];
+const SURVIVOR_SHA = '1cca9bdbe75872d618d00ad591d303bb28cc5286';
+const SURVIVOR_SOURCE = 'src/tables/cpal.mjs';
+const SURVIVOR_CORRECT = 'Number.parseFloat(matches[5]) / (matches[6] ? 100 : 1)';
+const SURVIVOR_FAULT = 'Number.parseFloat(matches[5]) * (matches[6] ? 100 : 1)';
 
 function args(argv) {
   const out = { repo: `${process.env.HOME ?? ''}/ns-work/opentype.js`, facts: DEFAULT_FACTS, out: null, shas: [], mutate: true, all: false };
@@ -82,17 +88,72 @@ function behaviorTestSource() {
   return `import assert from 'node:assert/strict';
 import { getPaletteColor, parseColor, formatColor } from '../src/tables/cpal.mjs';
 
-// Independent CPAL contract: raw CPAL is BGRA, while public CSS output is RGBA.
-assert.equal(parseColor('#12345678', 'cpal'), 0x56341278);
-assert.equal(parseColor('rgba(18, 52, 86, 0.5)', 'cpal'), 0x5634127f);
-assert.equal(formatColor(0x56341278, 'hexa'), '#12345678');
-assert.equal(formatColor(0x56341278, 'rgba'), 'rgba(18, 52, 86, 0.471)');
-assert.deepEqual(formatColor(0x56341278, 'bgra'), { b: 0x56, g: 0x34, r: 0x12, a: 0x78 / 255 });
-const font = { tables: { cpal: { colorRecordIndices: [0], numPaletteEntries: 1, colorRecords: [0x56341278] } } };
-assert.equal(getPaletteColor(font, 0), '#12345678');
-assert.deepEqual(getPaletteColor(font, 0, 0, 'bgra'), { b: 0x56, g: 0x34, r: 0x12, a: 0x78 / 255 });
-assert.equal(getPaletteColor(font, 0xffff), 'currentColor');
+describe('independent CPAL color contract', () => {
+  it('decodes raw BGRA and formats public RGBA output', () => {
+    assert.equal(parseColor('#12345678', 'cpal'), 0x56341278);
+    assert.equal(parseColor('rgba(18, 52, 86, 0.5)', 'cpal'), 0x5634127f);
+    assert.equal(formatColor(0x56341278, 'hexa'), '#12345678');
+    assert.equal(formatColor(0x56341278, 'rgba'), 'rgba(18, 52, 86, 0.471)');
+    assert.deepEqual(formatColor(0x56341278, 'bgra'), { b: 0x56, g: 0x34, r: 0x12, a: 0x78 / 255 });
+  });
+
+  it('parses a fractional HSLA alpha percentage independently', () => {
+    assert.equal(parseColor('hsla(0, 100%, 50%, 50%)', 'cpal'), 0x0000ff7f);
+  });
+
+  it('parses a non-half HSLA alpha percentage independently', () => {
+    assert.equal(parseColor('hsla(120, 100%, 50%, 25%)', 'cpal'), 0x00ff003f);
+  });
+
+  it('parses a near-full HSLA alpha percentage independently', () => {
+    assert.equal(parseColor('hsla(240, 100%, 50%, 80%)', 'cpal'), 0xff0000cc);
+  });
+
+  it('looks up palette colors and currentColor independently', () => {
+    const font = { tables: { cpal: { colorRecordIndices: [0], numPaletteEntries: 1, colorRecords: [0x56341278] } } };
+    assert.equal(getPaletteColor(font, 0), '#12345678');
+    assert.deepEqual(getPaletteColor(font, 0, 0, 'bgra'), { b: 0x56, g: 0x34, r: 0x12, a: 0x78 / 255 });
+    assert.equal(getPaletteColor(font, 0xffff), 'currentColor');
+  });
+});
 `;
+}
+
+function runResult(cwd, command, commandArgs) {
+  const result = run(cwd, command, commandArgs);
+  return { command: [command, ...commandArgs].join(' '), exitCode: result.code, passing: passing(`${result.stdout}\n${result.stderr}`), stdout: result.stdout, stderr: result.stderr };
+}
+
+function survivorExperiment(source, sha) {
+  if (sha !== SURVIVOR_SHA) return null;
+  const copies = {};
+  for (const [label, replacement] of [['correct', SURVIVOR_CORRECT], ['faulty', SURVIVOR_FAULT]]) {
+    const dir = mkdtempSync(join(tmpdir(), `opentype-cpal-${label}-`));
+    copies[label] = { dir, replacement };
+    const clone = run(tmpdir(), 'git', ['clone', '--quiet', '--no-hardlinks', '--local', source, dir]);
+    if (clone.code !== 0) throw new Error(`survivor clone failed: ${clone.stderr.trim()}`);
+    copyDeps(source, dir);
+    const checkout = run(dir, 'git', ['checkout', '--quiet', '--detach', sha]);
+    if (checkout.code !== 0) throw new Error(`survivor checkout failed: ${checkout.stderr.trim()}`);
+    mkdirSync(join(dir, 'test'), { recursive: true });
+    writeFileSync(join(dir, BEHAVIOR_TEST), behaviorTestSource());
+    const file = join(dir, SURVIVOR_SOURCE);
+    const original = readFileSync(file, 'utf8');
+    if (!original.includes(SURVIVOR_CORRECT)) throw new Error('recorded survivor expression is absent from candidate source');
+    writeFileSync(file, original.replace(SURVIVOR_CORRECT, replacement));
+    copies[label].native = runResult(dir, 'node', NATIVE_TEST_ARGS);
+    copies[label].added = runResult(dir, 'node', ADDED_TEST_ARGS);
+    copies[label].combined = runResult(dir, 'node', TEST_ARGS);
+  }
+  for (const { dir } of Object.values(copies)) rmSync(dir, { recursive: true, force: true });
+  return {
+    kind: 'deterministic-historical-survivor-replay', source: SURVIVOR_SOURCE, sha,
+    replacement: SURVIVOR_FAULT, correctExpression: SURVIVOR_CORRECT, assertionCases: ['hsla(..., 50%)', 'hsla(..., 25%)', 'hsla(..., 80%)'],
+    nativeMissesFault: copies.correct.native.exitCode === 0 && copies.faulty.native.exitCode === 0,
+    addedContractCatchesFault: copies.correct.added.exitCode === 0 && copies.faulty.added.exitCode !== 0,
+    runs: copies,
+    limitations: ['This deterministic replay is not a Stryker report.', 'The exact historical mutation is classified as behaviorally non-equivalent, not as a new historical gate result.'],
+  };
 }
 
 function qualifyOne(source, sha, line, mutate, ranges = []) {
@@ -107,9 +168,11 @@ function qualifyOne(source, sha, line, mutate, ranges = []) {
     writeFileSync(join(dir, 'config', 'offline-stryker.json'), JSON.stringify({ testRunner: 'mocha', mochaOptions: { spec: ['test/**/*.spec.mjs'], ignore: ['test/dist.spec.mjs'] }, coverageAnalysis: 'perTest', reporters: ['clear-text', 'json'], jsonReporter: { fileName: 'reports/mutation.json' }, concurrency: 1 }, null, 2));
     const checkout = run(dir, 'git', ['checkout', '--quiet', '--detach', sha]);
     if (checkout.code !== 0) throw new Error(`checkout failed: ${checkout.stderr.trim()}`);
-    const tests = run(dir, 'node', TEST_ARGS);
-    const result = { sha, line, ranges, provenance: 'actual commit SHA', status: tests.code === 0 ? 'measured' : 'test-failed', tests: { command: TEST_ARGS.join(' '), exitCode: tests.code, passing: passing(`${tests.stdout}\n${tests.stderr}`), stderr: tests.stderr.slice(-1000) }, mutation: null, unknowns: [] };
-    if (mutate && tests.code === 0) {
+    const native = runResult(dir, 'node', NATIVE_TEST_ARGS);
+    const added = runResult(dir, 'node', ADDED_TEST_ARGS);
+    const tests = runResult(dir, 'node', TEST_ARGS);
+    const result = { sha, line, ranges, provenance: 'actual commit SHA', status: tests.exitCode === 0 ? 'measured' : 'test-failed', tests, nativeTests: native, addedBehaviorTests: added, mutation: null, unknowns: [] };
+    if (mutate && tests.exitCode === 0) {
       const report = join(dir, 'reports', 'mutation.json');
       mkdirSync(join(dir, 'reports'), { recursive: true });
       const [start, end] = ranges[0] ?? [line, line];
@@ -154,7 +217,8 @@ function main() {
     const line = ranges[0]?.[0] ?? fix?.issue?.line ?? null;
     const baseline = baselineResults.get(parents.get(sha));
     const candidate = qualifyOne(source, sha, line, options.mutate, ranges);
-    return { ...candidate, parent: parents.get(sha), baseline, testDelta: { baselinePassing: baseline.tests.passing, candidatePassing: candidate.tests.passing, passing: candidate.tests.passing != null && baseline.tests.passing != null ? candidate.tests.passing - baseline.tests.passing : null, baselineExitCode: baseline.tests.exitCode, candidateExitCode: candidate.tests.exitCode } };
+    candidate.survivorExperiment = survivorExperiment(source, sha);
+    return { ...candidate, parent: parents.get(sha), baseline, testDelta: { baselinePassing: baseline.tests.passing, candidatePassing: candidate.tests.passing, passing: candidate.tests.passing != null && baseline.tests.passing != null ? candidate.tests.passing - baseline.tests.passing : null, nativePassing: candidate.nativeTests.passing, addedBehaviorPassing: candidate.addedBehaviorTests.passing, addedBehaviorDelta: candidate.tests.passing != null && candidate.nativeTests.passing != null ? candidate.tests.passing - candidate.nativeTests.passing : null, baselineExitCode: baseline.tests.exitCode, candidateExitCode: candidate.tests.exitCode } };
   });
   const receipt = receiptForExperiment({
     command: `node tools/qualify-opentype.js ${process.argv.slice(2).join(' ')}`,
@@ -177,9 +241,9 @@ function main() {
     policy: { historicalVerdictsChanged: false, zeroMutantsAreNotPass: true, timeoutIsSeparateFromKill: true },
     provenance: { source: 'local git checkout', candidateParents: 'git rev-parse SHA^', changedRanges: 'git diff --unified=0 parent candidate' },
     historicalLimitations: ['reconstructed local evidence is not the historical Sonar/Stryker gate', 'missing raw reports remain unknown'],
-    rawPointers: results.map((result) => ({ sha: result.sha, parent: result.parent, ranges: result.ranges, rawMutants: result.mutation?.rawMutants ?? [] })),
+    rawPointers: results.map((result) => ({ sha: result.sha, parent: result.parent, ranges: result.ranges, rawMutants: result.mutation?.rawMutants ?? [], survivorExperiment: result.survivorExperiment ?? null })),
     reconstructed: true,
-    reconstructionNote: 'isolated local replay of actual commit SHAs with injected CPAL behavioral assertions; not the historical runner receipt; historical verdicts remain unchanged',
+    reconstructionNote: 'isolated local replay of actual commit SHAs with independently asserted CPAL behavior, native-versus-added test counts, and deterministic replay of the exact recorded ArithmeticOperator survivor; not the historical runner receipt; historical verdicts remain unchanged',
   });
   const output = JSON.stringify(receipt, null, 2);
   if (options.out) writeFileSync(resolve(options.out), `${output}\n`); else console.log(output);

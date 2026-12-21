@@ -20,7 +20,7 @@ page=page.replace('</style>',()=>guildPart('css')+'</style>').replace('<main cla
 const gamePart=ext=>fs.readFileSync('game.'+ext,'utf8')
 page=page.replace('</style>',()=>gamePart('css')+'</style>').replace('<section id="guild">',m=>m+gamePart('html')).replace('</script>',()=> 'const times='+JSON.stringify(require('./guild-times.json'))+';'+gamePart('js')+'</script>')
 const followup={live:require('./reports/v6-live.json'),morning:require('./reports/v6-offline/2026-12-19T1623-shift/summary.json'),audit:require('./reports/v6-offline/comparison.json'),checks:require('./reports/v6-offline/checks.json')}
-const cpalPath='/tmp/cpal-final.json'
+const cpalPath=path.join(__dirname,'../runs/2026-12-21T-offline-cpal/opentype-cpal-final.json')
 const rawCpal=fs.existsSync(cpalPath)?JSON.parse(fs.readFileSync(cpalPath,'utf8')):null
 const cpalEvidence=rawCpal?.evidence
 const savedFacts=require('../runs/2026-12-19T1623-shift/report-facts.json').facts
