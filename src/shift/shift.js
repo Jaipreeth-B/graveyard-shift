@@ -757,14 +757,14 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       && result.state.steps.prover_prove?.evidence?.mutation?.changedLine?.survived > 0
     ) {
       try {
-        execFileSync('python3', [
+        execFileSync('/usr/bin/python3', [
           fileURLToPath(new URL('../../tools/live-review.py', import.meta.url)),
           '--fix-dir',
           join(dir, runId),
         ], {
           timeout: 5000,
           shell: false,
-          env: { PATH: process.env.PATH ?? '', PYTHONDONTWRITEBYTECODE: '1' },
+          env: { PATH: '/usr/bin:/bin', PYTHONDONTWRITEBYTECODE: '1' },
         });
         log('shift.review_lab', `Review lab generated for ${runId}`, {
           fix: runId,
