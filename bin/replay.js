@@ -133,27 +133,58 @@ async function runWorker(optsJson) {
   }
 
   const realSpawnExec = spawnExec;
-  const exec = async (cmd, args, execOpts) => {
+  const exec = async (cmd, args, execOpts = {}) => {
     const isMocha = cmd === 'node_modules/.bin/mocha' || (args && args.includes('node_modules/.bin/mocha'));
     if (isMocha) {
       const rd = openRunDir({ runsDir: shiftDir, runId: 'fix-01' });
       rd.log('prover', 'prover.tests_started', 'Prover starting test suite');
     }
-    if (mode === 'during-mutation' && cmd === 'node_modules/.bin/stryker') {
-      killOnce(killMarkerPath, 'PLANNED DRILL: SIGKILL during mutation testing');
+    const onStart = (event) => {
+      execOpts.onStart?.(event);
+      // A spawn callback is positive evidence that the mutation worker exists. Kill its
+      // process group first; only then kill this worker, so the drill cannot leave a
+      // mutation process running after the planned crash.
+      if (mode === 'during-mutation' && cmd === 'node_modules/.bin/stryker') {
+        const childPid = event?.child?.pid;
+        if (!existsSync(killMarkerPath)) setTimeout(() => {
+          if (childPid) {
+            try { process.kill(-childPid, 'SIGKILL'); } catch { try { event.child.kill('SIGKILL'); } catch {} }
+          }
+          killOnce(killMarkerPath, 'PLANNED DRILL: SIGKILL during mutation testing after spawn');
+        }, 100);
+      }
+    };
+    const replayArgs = cmd === 'node_modules/.bin/stryker' && !(args ?? []).includes('--tempDirName')
+      ? [...args, '--tempDirName', `.stryker-tmp/gs-replay-${process.pid}-${Date.now()}`, '--cleanTempDir', 'always']
+      : args;
+    let execution = await realSpawnExec(cmd, replayArgs, { ...execOpts, onStart });
+    // A SIGKILL can leave the first detached CLI wrapper in its close race. The
+    // recovery worker is allowed to retry the real command once when that race
+    // produces an empty exit-1 result; no evidence is fabricated.
+    if (cmd === 'node_modules/.bin/stryker' && execution.code === 1 && !execution.stdout && !execution.stderr && existsSync(killMarkerPath)) {
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 750));
+      execution = await realSpawnExec(cmd, replayArgs, { ...execOpts, onStart });
     }
-    return realSpawnExec(cmd, args, execOpts);
+    if (cmd === 'node_modules/.bin/stryker' && execution.code !== 0) {
+      openRunDir({ runsDir: shiftDir, runId: 'fix-01' }).log('prover', 'replay.mutation_error', 'Replay mutation command failed', { code: execution.code, stderr: execution.stderr, stdout: execution.stdout });
+    }
+    return execution;
   };
 
-  const scan = async (scanOpts = {}) => {
-    const result = {
-      ok: true, ceTaskId: `replay-ce-task-${scanOpts.branch ?? scanOpts.pullRequest?.key ?? 'staging'}`,
-      seconds: 0, recorded: true, label: scanOpts.branch === 'staging' ? 'recorded staging scan' : 'recorded SonarQube scan',
-    };
-    if (mode === 'after-sonar') killOnce(killMarkerPath, 'PLANNED DRILL: SIGKILL after Sonar verification');
+  const scan = async (scanOpts = {}) => ({
+    ok: true, ceTaskId: `replay-ce-task-${scanOpts.branch ?? scanOpts.pullRequest?.key ?? 'staging'}`,
+    seconds: 0, recorded: true, label: scanOpts.branch === 'staging' ? 'recorded staging scan' : 'recorded SonarQube scan',
+  });
+  const proveFn = async (pOpts) => {
+    const result = await realProve({ scan, exec, ...pOpts });
+    // This is deliberately after the complete real proof, not inside scan(): the
+    // boundary proves that Sonar returned successfully and that prove() accepted it,
+    // while still occurring before the workflow persists prover_prove.
+    if (mode === 'after-sonar' && result?.proven === true) {
+      killOnce(killMarkerPath, 'PLANNED DRILL: SIGKILL after proven Sonar verification');
+    }
     return result;
   };
-  const proveFn = (pOpts) => realProve({ scan, exec, ...pOpts });
   const afterPushHook = afterPush ? async ({ commit }) => {
     if (existsSync(killMarkerPath)) return;
     writeFileSync(killMarkerPath, `${JSON.stringify({ commit, event: 'after-push-kill' })}\n`);

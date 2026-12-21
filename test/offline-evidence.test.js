@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { behavioralCounterexample, changedLineRangesFromPatch, morningReviewWindows, mutationIdentity, recurringMutationGroups, syntheticMutationChallenge, syntheticReportChallenge, syntheticReportTamperChecks, validateReceipt, verifyReceiptOnDisk } from '../src/offline/evidence.js';
 import { buildSchedulerPlan } from '../src/crew/memory.js';
-import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 
 test('mutation identity and git patch mapping preserve raw evidence', () => {
@@ -100,6 +101,37 @@ test('CLI receipt states are independently verified, unknown for absent raw evid
   assert.equal(verifyReceiptOnDisk({ receiptPath: symlinkPath, trustedRoots: [dir] }).status, 'unverified');
   const swappedPath = join(dir, 'swapped.json'); writeFileSync(swappedPath, JSON.stringify(receipt('raw.json', 'scan-2')));
   assert.equal(verifyReceiptOnDisk({ receiptPath: swappedPath, trustedRoots: [dir] }).status, 'unverified');
+});
+
+test('actual run-shaped evidence is verified from state, JSONL, receipt, and an external manifest', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gs-actual-run-verifier-'));
+  const state = {
+    runId: 'fix-01',
+    steps: {
+      scout_pick: { target: 'demo', issue: { key: 'issue-1', rule: 'S7773', file: 'src/a.js', line: 4 } },
+      surgeon_fix: { ok: true, baseCommit: 'base-1', commit: 'fix-1' },
+      prover_prove: { proven: true, evidence: { tests: { passing: 2 }, mutation: { killed: 1, total: 1, score: 1 }, sonar: { pullRequestScan: { analysisId: 'analysis-1' }, gate: 'OK' } } },
+      prover_land: { outcome: 'proven', landed: true, stagingCommit: 'fix-1' },
+    },
+  };
+  const metrics = { tried: 1, proven: 1, refused: 0, crewErrors: 0, restarts: 1, plannedKills: 1, unplannedCrashes: 0 };
+  const fixDir = join(dir, 'fix-01');
+  mkdirSync(fixDir);
+  writeFileSync(join(fixDir, 'state.json'), JSON.stringify(state));
+  writeFileSync(join(fixDir, 'log.jsonl'), '{"event":"land.landed"}\n');
+  writeFileSync(join(dir, 'shift-log.jsonl'), '{"event":"drill.kill"}\n{"event":"supervisor.restart"}\n');
+  writeFileSync(join(dir, 'sonar.json'), JSON.stringify({ receipts: [{ key: 'issue-1', text: 'Graveyard Shift receipt: commit fix-1' }] }));
+  writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ runs: [{ runId: 'fix-01', target: 'demo', issue: 'issue-1', baseCommit: 'base-1', commit: 'fix-1', stagingCommit: 'fix-1', analysis: 'analysis-1' }] }));
+  const receipt = { schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: '2026-01-01T00:00:00.000Z', command: 'actual fixture', evidence: { metrics }, policy: {}, provenance: { manifestPath: join(dir, 'manifest.json') }, rawPointers: ['fix-01/state.json', 'fix-01/log.jsonl', 'shift-log.jsonl', 'sonar.json'], historicalLimitations: [] };
+  const receiptPath = join(dir, 'receipt.json');
+  writeFileSync(receiptPath, JSON.stringify(receipt));
+  const verified = verifyReceiptOnDisk({ receiptPath, trustedRoots: [dir] });
+  assert.equal(verified.status, 'verified', JSON.stringify(verified));
+  const cli = execFileSync(process.execPath, ['bin/offline-evidence.js', '--verify', receiptPath, '--trusted-root', dir], { cwd: process.cwd(), encoding: 'utf8' });
+  assert.equal(JSON.parse(cli).status, 'verified');
+  state.steps.prover_land.stagingCommit = 'tampered';
+  writeFileSync(join(fixDir, 'state.json'), JSON.stringify(state));
+  assert.equal(verifyReceiptOnDisk({ receiptPath, trustedRoots: [dir] }).status, 'unverified');
 });
 
 test('synthetic mutation challenge reports a behavioral kill', () => {
