@@ -152,7 +152,9 @@ function main() {
     const fix = bySha.get(sha);
     const ranges = changedRanges(source, parents.get(sha), sha, fix?.issue?.file ?? 'src/tables/cpal.mjs');
     const line = ranges[0]?.[0] ?? fix?.issue?.line ?? null;
-    return { ...qualifyOne(source, sha, line, options.mutate, ranges), parent: parents.get(sha), baseline: baselineResults.get(parents.get(sha)) };
+    const baseline = baselineResults.get(parents.get(sha));
+    const candidate = qualifyOne(source, sha, line, options.mutate, ranges);
+    return { ...candidate, parent: parents.get(sha), baseline, testDelta: { baselinePassing: baseline.tests.passing, candidatePassing: candidate.tests.passing, passing: candidate.tests.passing != null && baseline.tests.passing != null ? candidate.tests.passing - baseline.tests.passing : null, baselineExitCode: baseline.tests.exitCode, candidateExitCode: candidate.tests.exitCode } };
   });
   const receipt = receiptForExperiment({
     command: `node tools/qualify-opentype.js ${process.argv.slice(2).join(' ')}`,

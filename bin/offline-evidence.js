@@ -21,7 +21,7 @@ function main(argv) {
     rawPointers: (facts.fixes ?? []).map((fix) => fix.runId ? `${fix.runId}/state.json` : null).filter(Boolean),
     historicalLimitations: ['offline analysis does not clear historical holds', 'missing raw mutation reports remain unknown'],
   });
-  const checked = { ...receipt, validation: validateReceipt(receipt) };
+  const checked = { ...receipt, validation: validateReceipt(receipt, { facts }) };
   if (!checked.validation.valid) throw new Error(`receipt validation failed: ${checked.validation.missing.join(', ')}`);
   const output = JSON.stringify(checked, null, 2) + '\n';
   if (argv[1]) writeFileSync(resolve(argv[1]), output); else process.stdout.write(output);

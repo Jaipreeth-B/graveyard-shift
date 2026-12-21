@@ -46,9 +46,11 @@ test('synthetic report challenge checks an independently inspectable mutation re
 });
 
 test('six tamper cases and review windows are independently inspectable', () => {
-  assert.equal(syntheticReportTamperChecks({ counts: { tried: 1, proven: 0, refused: 1 } }).length, 6);
+  const tamper = syntheticReportTamperChecks({ counts: { tried: 1, proven: 0, refused: 1, unplannedCrashes: 0 }, target: 'opentype.js', commit: 'abc123', scan: 'analysis-1' });
+  assert.deepEqual(tamper.map((item) => item.name), ['count', 'crash', 'commit', 'scan', 'target', 'duplicate']);
+  assert.ok(tamper.every((item) => item.detected && item.independent));
   assert.deepEqual(Object.keys(morningReviewWindows([])), ['1m', '5m', '15m']);
-  assert.equal(validateReceipt({ schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: 'now', command: 'x', evidence: {}, policy: {}, provenance: {}, rawPointers: [], historicalLimitations: [] }).valid, true);
+  assert.equal(validateReceipt({ schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: '2026-01-01T00:00:00.000Z', command: 'x', evidence: {}, policy: {}, provenance: {}, rawPointers: [], historicalLimitations: [] }).valid, true);
 });
 
 test('synthetic mutation challenge reports a behavioral kill', () => {

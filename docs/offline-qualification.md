@@ -30,4 +30,4 @@ node bin/replay.js --after-push
 node bin/replay.js --after-receipt
 ```
 
-These are separate from historical verdicts and create temporary copies only.
+These are separate from historical verdicts and create temporary copies only. The completed runs are preserved under `runs/replay-evidence/after-push/` and `runs/replay-evidence/after-receipt/`; each has its state, event log, receipt and push audit. Both measured 18 passing tests, 2/2 fake bugs killed, one push, one receipt, one surgeon execution and recorded gate `OK` at the intended kill boundary.

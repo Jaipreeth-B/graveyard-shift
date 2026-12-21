@@ -111,17 +111,83 @@ export function syntheticReportChallenge(report, expected = {}) {
 }
 
 /** Six independent tamper cases: every mutation is checked against saved facts, not a previous render. */
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function sameJson(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Validate a receipt against independently supplied facts.  Structural validity alone is
+ * not enough: the caller must provide the expected facts/identity for a receipt to be
+ * considered verified.  This keeps a report from proving itself with copied fields.
+ */
+export function validateReceipt(receipt, expected = {}) {
+  const required = ['schemaVersion', 'kind', 'generatedAt', 'command', 'evidence', 'policy', 'provenance', 'rawPointers', 'historicalLimitations'];
+  const errors = required.filter((key) => receipt?.[key] === undefined);
+  if (receipt?.schemaVersion !== 2) errors.push('schemaVersion');
+  if (receipt?.kind !== 'offline-qualification-receipt') errors.push('kind');
+  if (typeof receipt?.generatedAt !== 'string' || Number.isNaN(Date.parse(receipt.generatedAt))) errors.push('generatedAt');
+  if (typeof receipt?.command !== 'string' || !receipt.command.trim()) errors.push('command');
+  if (!receipt?.evidence || typeof receipt.evidence !== 'object' || Array.isArray(receipt.evidence)) errors.push('evidence');
+  if (!receipt?.policy || typeof receipt.policy !== 'object' || Array.isArray(receipt.policy)) errors.push('policy');
+  if (!receipt?.provenance || typeof receipt.provenance !== 'object' || Array.isArray(receipt.provenance)) errors.push('provenance');
+  if (!Array.isArray(receipt?.rawPointers)) errors.push('rawPointers');
+  if (!Array.isArray(receipt?.historicalLimitations)) errors.push('historicalLimitations');
+  if (Array.isArray(receipt?.rawPointers) && new Set(receipt.rawPointers).size !== receipt.rawPointers.length) errors.push('duplicate rawPointers');
+
+  const facts = expected.facts;
+  if (facts) {
+    const expectedMetrics = nightlyMetrics(facts);
+    if (!sameJson(receipt.evidence?.metrics, expectedMetrics)) errors.push('count/crash metrics');
+    const expectedPointers = (facts.fixes ?? []).map((fix) => fix.runId ? `${fix.runId}/state.json` : null).filter(Boolean);
+    if (!sameJson(receipt.rawPointers, expectedPointers)) errors.push('rawPointers');
+  }
+  for (const [field, expectedValue] of Object.entries({
+    target: expected.target,
+    commit: expected.commit,
+    scan: expected.scan,
+  })) {
+    if (expectedValue === undefined) continue;
+    const actual = field === 'target' ? receipt.provenance?.target
+      : field === 'commit' ? (receipt.provenance?.commit ?? receipt.evidence?.commit)
+        : (receipt.provenance?.scan ?? receipt.evidence?.scan);
+    if (!sameJson(actual, expectedValue)) errors.push(field);
+  }
+  if (expected.receiptKeys) {
+    const keys = receipt.evidence?.receipts ?? [];
+    const actualKeys = keys.map((item) => `${item.key ?? ''}|${item.text ?? ''}`);
+    if (new Set(actualKeys).size !== actualKeys.length || !sameJson(actualKeys, expected.receiptKeys)) errors.push('duplicate receipts');
+  }
+  return { valid: errors.length === 0, missing: [...new Set(errors)], errors: [...new Set(errors)] };
+}
+
+/** Six independent tamper cases. Each case is checked by the receipt validator against
+ * the original facts and identity, rather than by comparing a value with itself. */
 export function syntheticReportTamperChecks(facts = {}) {
-  const baseline = JSON.parse(JSON.stringify(facts));
+  const baseline = receiptForExperiment({
+    command: 'offline evidence fixture',
+    facts,
+    evidence: { metrics: nightlyMetrics(facts), receipts: [{ key: 'issue-1', text: 'receipt' }] },
+    provenance: { target: facts.target ?? 'unknown-target', commit: facts.commit ?? 'unknown-commit', scan: facts.scan ?? 'not-run' },
+    rawPointers: (facts.fixes ?? []).map((fix) => fix.runId ? `${fix.runId}/state.json` : null).filter(Boolean),
+  });
+  const expected = { facts, target: baseline.provenance.target, commit: baseline.provenance.commit, scan: baseline.provenance.scan, receiptKeys: ['issue-1|receipt'] };
   const cases = [
-    ['count', (v) => { v.counts.tried += 1; }],
-    ['proven', (v) => { v.counts.proven += 1; }],
-    ['refused', (v) => { v.counts.refused += 1; }],
-    ['receipt', (v) => { (v.receipts ??= []).push({ commit: 'tampered' }); }],
-    ['provenance', (v) => { v.source = 'tampered'; }],
-    ['policy', (v) => { v.policy = { ...(v.policy ?? {}), allowedPaths: ['tests/'] }; }],
+    ['count', (v) => { v.evidence.metrics.tried = (v.evidence.metrics.tried ?? 0) + 1; }],
+    ['crash', (v) => { v.evidence.metrics.unplannedCrashes = (v.evidence.metrics.unplannedCrashes ?? 0) + 1; }],
+    ['commit', (v) => { v.provenance.commit = 'tampered-commit'; }],
+    ['scan', (v) => { v.provenance.scan = 'tampered-scan'; }],
+    ['target', (v) => { v.provenance.target = 'tampered-target'; }],
+    ['duplicate', (v) => { v.evidence.receipts.push({ key: 'issue-1', text: 'receipt' }); }],
   ];
-  return cases.map(([name, mutate]) => { const copy = JSON.parse(JSON.stringify(baseline)); mutate(copy); return { name, detected: JSON.stringify(copy) !== JSON.stringify(baseline), independent: true }; });
+  return cases.map(([name, mutate]) => {
+    const copy = clone(baseline); mutate(copy);
+    const validation = validateReceipt(copy, expected);
+    return { name, detected: !validation.valid, independent: true, errors: validation.errors };
+  });
 }
 
 export function nightlyMetrics(facts = {}) {
@@ -130,12 +196,6 @@ export function nightlyMetrics(facts = {}) {
   return { shiftId: facts.shiftId ?? null, tried: value('tried'), proven: value('proven'), refused: value('refused'), crewErrors: value('crewErrors') ?? value('crewErrorFixes'), wallClockSeconds: facts.wallClockSeconds ?? null, restarts: value('restarts'), plannedKills: value('plannedKills'), unplannedCrashes: value('unplannedCrashes'), coverage: 'saved facts only; no inferred coverage', definitions: { tried: 'saved issue-bearing ledger entries', proven: 'saved entries with outcome proven', refused: 'saved entries with outcome refused', crewErrors: 'saved crew error entries', wallClockSeconds: 'clock-out minus first saved shift event' } };
 }
 
-export function receiptForExperiment({ command, generatedAt = new Date().toISOString(), policy = {}, provenance = {}, rawPointers = [], historicalLimitations = [], evidence: suppliedEvidence = {}, ...evidence }) {
+export function receiptForExperiment({ command, generatedAt = new Date().toISOString(), policy = {}, provenance = {}, rawPointers = [], historicalLimitations = [], evidence: suppliedEvidence = {}, facts, ...evidence }) {
   return { schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt, command, evidence: { ...suppliedEvidence, ...evidence }, policy, provenance, rawPointers, historicalLimitations, inspectable: true, network: 'offline/local checkout only' };
-}
-
-export function validateReceipt(receipt) {
-  const required = ['schemaVersion', 'kind', 'generatedAt', 'command', 'evidence', 'policy', 'provenance', 'rawPointers', 'historicalLimitations'];
-  const missing = required.filter((key) => receipt?.[key] === undefined);
-  return { valid: missing.length === 0 && receipt?.kind === 'offline-qualification-receipt', missing };
 }
