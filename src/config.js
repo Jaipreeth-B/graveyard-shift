@@ -1,9 +1,37 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Stable, human-readable identity for scheduler policy data. */
+export function canonicalIdentity(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalIdentity).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort((a, b) => a.localeCompare(b)).map((key) => `${JSON.stringify(key)}:${canonicalIdentity(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+export function policyKeyFor(config = {}) {
+  return canonicalIdentity({ allowedRules: config.allowedRules ?? [], allowedPaths: config.allowedPaths ?? [] });
+}
+
+/** The committed source identity used for learning; never hashes the failed candidate patch. */
+export function sourceRevisionFor(config = {}, file = null) {
+  try {
+    const cwd = config.targetDir;
+    const git = config.gitBin || '/usr/bin/git';
+    const commit = execFileSync(git, ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
+    if (!file) return commit || null;
+    const blob = execFileSync(git, ['rev-parse', `HEAD:${String(file).replaceAll('\\\\', '/')}`], { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
+    return commit && blob ? `${commit}:${blob}` : (commit || null);
+  } catch {
+    return null;
+  }
+}
 
 const DEFAULT_TEST_COMMAND = [
   'node_modules/.bin/nyc', '--reporter=lcov', '--reporter=text-summary',

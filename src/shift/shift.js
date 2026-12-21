@@ -10,6 +10,7 @@ import { runOneFix as realRunOneFix, STEP_IDS } from '../workflow/one-fix.js';
 import { writeShiftReport } from '../report/report.js';
 import { addRefusal, readJsonFile, refusedKeys, writeJsonFileAtomic } from './refuse-list.js';
 import { openCrewMemory } from '../crew/memory.js';
+import { policyKeyFor, sourceRevisionFor } from '../config.js';
 import { failureSummary, runDrill as realRunDrill } from '../drill/drill.js';
 import { fullProofDuration, projectProofTiming, REPORT_RESERVE_SECONDS } from './proof-timing.js';
 
@@ -547,11 +548,15 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     let n;
     let activeTarget = null;
     let activeTargetConfig = null;
+    let resumedSourceRevision = null;
+    let resumedPolicyKey = null;
 
     if (lastFolder !== undefined && !inLedger(fixId(lastFolder))) {
       n = lastFolder; // resume the unfinished fix; no workspace reset
       const runState = openRunDir({ runsDir: dir, runId: fixId(n) }).readState();
       const scoutPickStep = runState.steps?.scout_pick;
+      resumedSourceRevision = scoutPickStep?.sourceRevision ?? runState.sourceRevision ?? null;
+      resumedPolicyKey = scoutPickStep?.policyKey ?? runState.policyKey ?? null;
       const targetName = runState.target || scoutPickStep?.target;
       activeTarget = targets.find((t) => t.name === targetName) ?? targets[targetIndex] ?? targets[0];
       activeTargetConfig = configForTarget(config, activeTarget);
@@ -598,6 +603,14 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     const fixConfig = {
       ...activeTargetConfig,
       runsDir: dir,
+      sourceRevision: resumedSourceRevision ?? sourceRevisionFor(activeTargetConfig),
+      policyKey: resumedPolicyKey ?? policyKeyFor(activeTargetConfig),
+      onMutationStart: ({ child, mutate }) => {
+        const rd = openRunDir({ runsDir: dir, runId });
+        rd.log('prover', 'prover.mutation_started', `Stryker mutation process started for ${mutate}`, { pid: child?.pid ?? null, mutate });
+        deps.onMutationStart?.({ child, mutate, runId });
+      },
+      onMutationClose: (event) => deps.onMutationClose?.({ ...event, runId }),
       useFallback: ledger.provider === 'fallback',
       shiftAttempt: (attempts.get(runId) ?? 0) + 1,
     };
@@ -780,7 +793,10 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
     try {
       const crewMem = await openCrewMemory({ config: fixConfig });
-      const written = await crewMem.writeMemoriesFromFixState(result?.state ?? {}, { shiftId, fixId: runId, defaultTarget: activeTarget.name });
+      const written = await crewMem.writeMemoriesFromFixState(result?.state ?? {}, {
+        shiftId, fixId: runId, defaultTarget: activeTarget.name,
+        sourceRevision: fixConfig.sourceRevision, policyKey: fixConfig.policyKey,
+      });
       for (const m of written) {
         log('shift.memory_written', `Crew memory written: ${m.content}`, {
           id: m.id,

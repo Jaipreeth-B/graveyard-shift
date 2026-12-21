@@ -1,11 +1,29 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { canonicalIdentity } from '../config.js';
 import { FileMemoryStore, createMemoryRecord } from '@future-agi/omega-memory';
 
 export const CREW_MEMORY_OWNER = 'graveyard-shift';
 export const CREW_MEMORY_SCOPE = 'user';
 export const KINDS = Object.freeze(['weak-tests', 'untested-line', 'tirion-struggled', 'proven']);
+
+/** Deterministic, bounded scheduler plan: repeated weak-test regions are deferred only for the same source/policy. */
+export function buildSchedulerPlan(candidates = [], records = [], { sourceRevision = null, policy = null } = {}) {
+  const policyKey = canonicalIdentity(policy ?? null);
+  const knownIdentity = typeof sourceRevision === 'string' && sourceRevision.length > 0;
+  const decisions = candidates.map((candidate) => {
+    const matching = knownIdentity ? records.filter((record) => record.metadata?.file === candidate.file &&
+      record.metadata?.kind === 'weak-tests' &&
+      record.metadata?.sourceRevision === sourceRevision &&
+      record.metadata?.policyKey === policyKey) : [];
+    const fresh = candidate.freshEvidence === true || candidate.sourceRevision !== undefined && candidate.sourceRevision !== sourceRevision;
+    return { key: candidate.key, file: candidate.file, repeatedFailures: matching.length, decision: matching.length >= 2 && !fresh ? 'defer-for-test-investigation' : 'eligible', reason: matching.length >= 2 && !fresh ? 'same source revision and policy repeated mutation weakness' : 'no repeated same-policy weakness' };
+  });
+  const deferred = new Set(decisions.filter((item) => item.decision !== 'eligible').map((item) => item.key));
+  const ordered = [...candidates].sort((a, b) => Number(deferred.has(a.key)) - Number(deferred.has(b.key)) || String(a.file).localeCompare(String(b.file)) || (a.line ?? 0) - (b.line ?? 0));
+  return { ordered, decisions, reason: decisions.some((item) => item.decision === 'defer-for-test-investigation') ? 'repeated mutation weaknesses prioritized for test investigation' : 'no repeated failure deferral' };
+}
 
 /**
  * Opens or creates the crew memory store at <runsDir>/crew-memory/records.json.
@@ -75,7 +93,7 @@ export async function openCrewMemory({ config }) {
     return rec;
   }
 
-  async function writeMemoriesFromFixState(state, { shiftId, fixId, defaultTarget = 'validator.js' } = {}) {
+  async function writeMemoriesFromFixState(state, { shiftId, fixId, defaultTarget = 'validator.js', sourceRevision = null, policy = null, policyKey = null } = {}) {
     if (!state || typeof state !== 'object') return [];
     const sId = shiftId ?? state.shiftId ?? 'unknown-shift';
     const fId = fixId ?? state.runId ?? state._folderName ?? 'unknown-fix';
@@ -88,6 +106,9 @@ export async function openCrewMemory({ config }) {
 
     const target = state.target ?? scoutPick.target ?? defaultTarget;
     const issue = scoutPick.issue ?? {};
+    const revision = sourceRevision ?? state.sourceRevision ?? scoutPick.sourceRevision ?? null;
+    const identityPolicyKey = policyKey ?? state.policyKey ?? scoutPick.policyKey ?? (policy ? canonicalIdentity(policy) : null);
+    const identityMetadata = { sourceRevision: revision, policyKey: identityPolicyKey, sourceRegion: issue.file ? `${issue.file}:${issue.line ?? '?'}` : null };
     const file = issue.file ?? surgeonFix.file ?? null;
 
     if (!file) return [];
@@ -110,7 +131,7 @@ export async function openCrewMemory({ config }) {
         shiftId: sId,
         fix: fId,
         sourceEvent: 'scout_pick',
-        extraMetadata: { line: issue.line, rule: issue.rule },
+        extraMetadata: { ...identityMetadata, line: issue.line, rule: issue.rule },
       });
       if (rec) written.push(rec);
     }
@@ -139,7 +160,7 @@ export async function openCrewMemory({ config }) {
         shiftId: sId,
         fix: fId,
         sourceEvent: 'surgeon_fix',
-        extraMetadata: { reason, rule: issue.rule },
+        extraMetadata: { ...identityMetadata, reason, rule: issue.rule },
       });
       if (rec) written.push(rec);
     }
@@ -163,7 +184,7 @@ export async function openCrewMemory({ config }) {
         shiftId: sId,
         fix: fId,
         sourceEvent: 'prover_prove',
-        extraMetadata: { killed: mut.killed, total: mut.total, score: mut.score, reason },
+        extraMetadata: { ...identityMetadata, killed: mut.killed, total: mut.total, score: mut.score, reason },
       });
       if (rec) written.push(rec);
     }
@@ -184,12 +205,16 @@ export async function openCrewMemory({ config }) {
         shiftId: sId,
         fix: fId,
         sourceEvent: 'prover_land',
-        extraMetadata: { rule, linesChanged, commit: surgeonFix.commit ?? proverLand.stagingCommit },
+        extraMetadata: { ...identityMetadata, rule, linesChanged, commit: surgeonFix.commit ?? proverLand.stagingCommit },
       });
       if (rec) written.push(rec);
     }
 
     return written;
+  }
+
+  async function planCandidates(candidates, options = {}) {
+    return buildSchedulerPlan(candidates, getAllRecords(), options);
   }
 
   return {
@@ -198,6 +223,7 @@ export async function openCrewMemory({ config }) {
     getAllRecords,
     hasRecord,
     recallForFile,
+    planCandidates,
     writeRecord,
     writeMemoriesFromFixState,
   };

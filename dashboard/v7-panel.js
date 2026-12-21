@@ -23,9 +23,9 @@ function readiness(){
 const r=readinessData
 const tests=p=>p.tests?.passing??(p.name==='moment'?'3,944 (separate baseline)':'Not recorded')
 openBox('Tonight · Queue and readiness',
-'<div class="mini">Seven projects · 117 eligible findings at last check</div>'+
-'<p>Projects now rotate after each completed attempt. Interrupted work resumes on its original project.</p>'+
-'<div class="detail">'+r.projects.map(p=>'<div><small>'+p.name+'</small><b>'+p.supported+' findings</b><small>Fresh baseline · '+p.sha.slice(0,10)+'</small></div>').join('')+'</div>'+
+'<div class="mini">'+(r.queue?.length??r.projects.length)+' projects · '+(r.queue??[]).reduce((n,p)=>n+(p.eligible??0),0)+' eligible findings from saved queue</div>'+
+	'<p>Projects rotate after each completed attempt. Interrupted work resumes on its original project.</p>'+
+	'<div class="detail">'+(r.queue??r.projects).map(p=>'<div><small>'+p.name+'</small><b>'+(p.eligible??p.supported??0)+' eligible findings</b><small>Saved baseline · '+(p.sha??'unknown').slice(0,10)+'</small></div>').join('')+'</div>'+
 '<h3 style="margin-top:18px">Pilot verification</h3>'+
 r.pilots.map(p=>'<div class="box" style="padding:14px;margin:12px 0"><h3>'+p.name+' · '+(p.proven?'Verified':'Held')+'</h3><p>'+p.label+' · '+tests(p)+' tests</p><p>'+(p.mutation?p.mutation.killed+'/'+p.mutation.total+' direct faults caught':'No complete mutation proof')+' · Gate '+(p.gate??'not reached')+'</p><details><summary>Evidence</summary><code style="overflow-wrap:anywhere">'+(p.analysis??p.reason)+'</code></details></div>').join('')+
 '<p>Math.js now selects tests by coverage for mutation testing. Its full test gate still uses the original runner.</p>'+

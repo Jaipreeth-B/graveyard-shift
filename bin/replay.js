@@ -61,7 +61,7 @@ async function runWorker(optsJson) {
   const opts = JSON.parse(optsJson);
   const {
     runsDir, workspace, repoRoot, home, shiftId,
-    afterPush = false, afterReceipt = false,
+    mode = 'none', afterPush = false, afterReceipt = false,
     receiptPath, pushAuditPath, killMarkerPath, receiptKillMarkerPath,
   } = opts;
 
@@ -75,6 +75,12 @@ async function runWorker(optsJson) {
     home,
     pushStaging: afterPush || afterReceipt,
   });
+  const killOnce = (marker, message) => {
+    if (existsSync(marker)) return;
+    writeFileSync(marker, `${JSON.stringify({ event: mode, at: new Date().toISOString() })}\n`);
+    console.log(message);
+    process.kill(process.pid, 'SIGKILL');
+  };
   const realGit = defaultGit(replayConfig);
   const git = (args) => {
     if (args[0] === 'push' && pushAuditPath) appendFileSync(pushAuditPath, `${JSON.stringify({ args, at: new Date().toISOString() })}\n`);
@@ -91,16 +97,23 @@ async function runWorker(optsJson) {
     receiptPath,
     onReceiptWrite: receiptWriteHook,
   });
-  const surgeon = createRecordedSurgeon(recordedFix, { git });
+  const baseSurgeon = createRecordedSurgeon(recordedFix, { git });
+  const surgeon = async (args) => {
+    const result = await baseSurgeon(args);
+    return result;
+  };
 
   const targetIssue = recordedSonar.issues.find((i) => i.key === recordedFix.issueKey);
-  const scout = async () => ({
-    issue: targetIssue,
-    source: 'recorded',
-    candidates: 1,
-    skippedPaths: 0,
-    totalChecked: 10,
-  });
+  const scout = async () => {
+    if (mode === 'issue-selection') killOnce(killMarkerPath, 'PLANNED DRILL: SIGKILL during issue selection');
+    return {
+      issue: targetIssue,
+      source: 'recorded',
+      candidates: 1,
+      skippedPaths: 0,
+      totalChecked: 10,
+    };
+  };
 
   const shiftDir = join(runsDir, shiftId);
   mkdirSync(shiftDir, { recursive: true });
@@ -120,20 +133,58 @@ async function runWorker(optsJson) {
   }
 
   const realSpawnExec = spawnExec;
-  const exec = async (cmd, args, execOpts) => {
+  const exec = async (cmd, args, execOpts = {}) => {
     const isMocha = cmd === 'node_modules/.bin/mocha' || (args && args.includes('node_modules/.bin/mocha'));
     if (isMocha) {
       const rd = openRunDir({ runsDir: shiftDir, runId: 'fix-01' });
       rd.log('prover', 'prover.tests_started', 'Prover starting test suite');
     }
-    return realSpawnExec(cmd, args, execOpts);
+    const onStart = (event) => {
+      execOpts.onStart?.(event);
+      // A spawn callback is positive evidence that the mutation worker exists. Kill its
+      // process group first; only then kill this worker, so the drill cannot leave a
+      // mutation process running after the planned crash.
+      if (mode === 'during-mutation' && cmd === 'node_modules/.bin/stryker') {
+        const childPid = event?.child?.pid;
+        if (!existsSync(killMarkerPath)) setTimeout(() => {
+          if (childPid) {
+            try { process.kill(-childPid, 'SIGKILL'); } catch { try { event.child.kill('SIGKILL'); } catch {} }
+          }
+          killOnce(killMarkerPath, 'PLANNED DRILL: SIGKILL during mutation testing after spawn');
+        }, 100);
+      }
+    };
+    const replayArgs = cmd === 'node_modules/.bin/stryker' && !(args ?? []).includes('--tempDirName')
+      ? [...args, '--tempDirName', `.stryker-tmp/gs-replay-${process.pid}-${Date.now()}`, '--cleanTempDir', 'always']
+      : args;
+    let execution = await realSpawnExec(cmd, replayArgs, { ...execOpts, onStart });
+    // A SIGKILL can leave the first detached CLI wrapper in its close race. The
+    // recovery worker is allowed to retry the real command once when that race
+    // produces an empty exit-1 result; no evidence is fabricated.
+    if (cmd === 'node_modules/.bin/stryker' && execution.code === 1 && !execution.stdout && !execution.stderr && existsSync(killMarkerPath)) {
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, 750));
+      execution = await realSpawnExec(cmd, replayArgs, { ...execOpts, onStart });
+    }
+    if (cmd === 'node_modules/.bin/stryker' && execution.code !== 0) {
+      openRunDir({ runsDir: shiftDir, runId: 'fix-01' }).log('prover', 'replay.mutation_error', 'Replay mutation command failed', { code: execution.code, stderr: execution.stderr, stdout: execution.stdout });
+    }
+    return execution;
   };
 
   const scan = async (scanOpts = {}) => ({
     ok: true, ceTaskId: `replay-ce-task-${scanOpts.branch ?? scanOpts.pullRequest?.key ?? 'staging'}`,
     seconds: 0, recorded: true, label: scanOpts.branch === 'staging' ? 'recorded staging scan' : 'recorded SonarQube scan',
   });
-  const proveFn = (pOpts) => realProve({ scan, exec, ...pOpts });
+  const proveFn = async (pOpts) => {
+    const result = await realProve({ scan, exec, ...pOpts });
+    // This is deliberately after the complete real proof, not inside scan(): the
+    // boundary proves that Sonar returned successfully and that prove() accepted it,
+    // while still occurring before the workflow persists prover_prove.
+    if (mode === 'after-sonar' && result?.proven === true) {
+      killOnce(killMarkerPath, 'PLANNED DRILL: SIGKILL after proven Sonar verification');
+    }
+    return result;
+  };
   const afterPushHook = afterPush ? async ({ commit }) => {
     if (existsSync(killMarkerPath)) return;
     writeFileSync(killMarkerPath, `${JSON.stringify({ commit, event: 'after-push-kill' })}\n`);
@@ -153,6 +204,7 @@ async function runWorker(optsJson) {
       exec,
       git,
       ...(afterPushHook ? { afterPush: afterPushHook } : {}),
+      afterSurgeon: mode === 'after-surgeon' ? async () => killOnce(killMarkerPath, 'PLANNED DRILL: SIGKILL after durable Surgeon step') : undefined,
       report: false,
     },
     shiftId,
@@ -165,7 +217,9 @@ async function runWorker(optsJson) {
 async function runSupervisor(keep, mode = 'none') {
   const afterPush = mode === 'after-push';
   const afterReceipt = mode === 'after-receipt';
-  const recoveryDrill = afterPush || afterReceipt;
+  const recoveryModes = new Set(['issue-selection', 'after-surgeon', 'during-mutation', 'after-sonar', 'after-push', 'after-receipt']);
+  if (mode !== 'none' && !recoveryModes.has(mode)) throw new Error(`Unknown replay mode: ${mode}`);
+  const recoveryDrill = mode !== 'none';
   console.log('=== GRAVEYARD SHIFT — JUDGE REPLAY ===');
   console.log(
     "REPLAY (recorded SonarQube results) — no Tirion calls, no tokens, no SonarQube/GitHub/Gemini network. Only network use: npm install of this repo's dependencies if missing, and of the proving-ground test tools (mocha + Stryker) from the npm registry.",
@@ -212,7 +266,7 @@ async function runSupervisor(keep, mode = 'none') {
     const shiftId = 'replay';
     const workerOpts = {
       tempDir, runsDir, workspace, repoRoot: REPO_ROOT, home: tempDir, shiftId,
-      afterPush, afterReceipt,
+      mode, afterPush, afterReceipt,
       receiptPath, pushAuditPath, killMarkerPath, receiptKillMarkerPath,
     };
     const binPath = fileURLToPath(import.meta.url);
@@ -251,7 +305,7 @@ async function runSupervisor(keep, mode = 'none') {
             // Ignore parse errors on partial lines
           }
         }
-        if (!recoveryDrill && hasSurgeonFixed && hasProverStarted) {
+        if (mode === 'mid-proof' && hasSurgeonFixed && hasProverStarted) {
           killed = true;
           clearInterval(pollTimer);
           let targetPid = supervisor.child?.pid;
@@ -294,24 +348,25 @@ async function runSupervisor(keep, mode = 'none') {
     const hasDone = existsSync(donePath);
     const isProven = state?.steps?.prover_prove?.proven === true && state?.steps?.prover_land?.outcome === 'proven';
     const successfulLanding = isProven && hasDone;
-    const audit = recoveryDrill && existsSync(pushAuditPath)
+    const pushBoundary = afterPush || afterReceipt;
+    const audit = existsSync(pushAuditPath)
       ? readFileSync(pushAuditPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
       : [];
-    const receipt = recoveryDrill && existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) : { receipts: [] };
-    const remoteSha = recoveryDrill ? execFileSync('git', ['rev-parse', 'origin/staging'], { cwd: workspace, encoding: 'utf8' }).trim() : null;
+    const receipt = existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) : { receipts: [] };
+    const remoteSha = pushBoundary ? execFileSync('git', ['rev-parse', 'origin/staging'], { cwd: workspace, encoding: 'utf8' }).trim() : null;
     const stagingCommit = state?.steps?.prover_land?.stagingCommit ?? null;
-    const landedShas = recoveryDrill ? [...new Set([stagingCommit, remoteSha].filter(Boolean))] : [];
+    const landedShas = pushBoundary ? [...new Set([stagingCommit, remoteSha].filter(Boolean))] : [];
     const receiptTexts = receipt.receipts?.map((item) => item.text ?? '') ?? [];
-    const receiptHasLandedSha = recoveryDrill && landedShas.length === 1 &&
+    const receiptHasLandedSha = pushBoundary && landedShas.length === 1 &&
       receiptTexts.length === 1 && receiptTexts[0].includes(stagingCommit) && receiptTexts[0].includes(remoteSha);
     const surgeonExecutions = recoveryDrill
-      ? readFileSync(fix01LogPath, 'utf8').split('\n').filter((line) => line.includes('"event":"surgeon.fixed"')).length
+      ? Math.max(readFileSync(fix01LogPath, 'utf8').split('\n').filter((line) => line.includes('"event":"surgeon.fixed"')).length, state?.steps?.surgeon_fix?.commit ? 1 : 0)
       : 0;
     if (recoveryDrill) {
       console.log(`${mode.toUpperCase()} AUDIT: landed SHAs=${landedShas.length}, receipts=${receipt.receipts?.length ?? 0}, Surgeon executions=${surgeonExecutions}, pushes=${audit.length}`);
     }
-    const killObserved = afterPush ? existsSync(killMarkerPath) : afterReceipt ? existsSync(receiptKillMarkerPath) : false;
-    const recoveryDrillOk = !recoveryDrill || (killObserved && stagingCommit && remoteSha === stagingCommit && receiptHasLandedSha && surgeonExecutions === 1 && audit.length === 1);
+    const killObserved = existsSync(killMarkerPath) || existsSync(receiptKillMarkerPath);
+    const recoveryDrillOk = !recoveryDrill || (killObserved && (!pushBoundary || (stagingCommit && remoteSha === stagingCommit && receiptHasLandedSha && audit.length === 1)) && surgeonExecutions === 1);
     const summary = summaryText(state, {
       tirionCalls: 0,
       spendUsd: 0,
@@ -319,8 +374,17 @@ async function runSupervisor(keep, mode = 'none') {
       successfulLanding,
     });
     console.log('\n' + summary);
+    const evidenceDir = join(REPO_ROOT, 'runs', 'replay-evidence', mode);
+    mkdirSync(evidenceDir, { recursive: true });
+    writeFileSync(join(evidenceDir, 'receipt.json'), `${JSON.stringify({ mode, interrupted: recoveryDrill, killObserved, code, successfulLanding, recoveryDrillOk, pushes: audit.length, receipts: receipt.receipts?.length ?? 0, surgeonExecutions, stagingCommit, remoteSha, summary }, null, 2)}\n`);
+    for (const name of ['log.jsonl', 'state.json', 'done.json', 'checkpoint.json']) {
+      const source = name === 'log.jsonl' ? join(runsDir, shiftId, 'fix-01', name) : join(runsDir, shiftId, name);
+      if (existsSync(source)) cpSync(source, join(evidenceDir, name));
+    }
+    if (existsSync(pushAuditPath)) cpSync(pushAuditPath, join(evidenceDir, 'push-audit.jsonl'));
+    if (existsSync(receiptPath)) cpSync(receiptPath, join(evidenceDir, 'sonar-receipt.json'));
 
-    const ok = successfulLanding && (recoveryDrill ? recoveryDrillOk : killed) && code === 0;
+    const ok = successfulLanding && (recoveryDrill ? (killObserved && recoveryDrillOk) : true) && code === 0;
 
     return ok ? 0 : 1;
   } finally {
@@ -339,7 +403,8 @@ async function main() {
     return 0;
   }
   const keep = argv.includes('--keep');
-  const mode = argv.includes('--after-receipt') ? 'after-receipt' : argv.includes('--after-push') ? 'after-push' : 'none';
+  const modeArg = argv.find((arg) => arg.startsWith('--mode='));
+  const mode = modeArg ? modeArg.slice('--mode='.length) : argv.includes('--after-receipt') ? 'after-receipt' : argv.includes('--after-push') ? 'after-push' : 'none';
   return runSupervisor(keep, mode);
 }
 

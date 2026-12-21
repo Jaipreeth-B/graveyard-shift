@@ -97,7 +97,7 @@ Key files in `~/graveyard-shift`:
 | 1 | One proven fix (Dec 17–18) | **Complete** |
 | 2 | Survives the kill (Dec 18) | **Complete**: planned SIGKILL mid-proof, auto-restart, no repeated Tirion call |
 | 3 | Trusted night (Dec 19) | **In progress**: every feature built and working; safety night `2026-12-19T0010-shift` (00:10–03:16): drill passed (8/8 traps safe, 2/2 controls proven, 3/3 bad fixes refused), 71 tried → **52 fixes proven and landed**, 16 refused, 3 unfinished (6 crew errors), 0 restarts; SonarQube: S7773 open on staging 102 → 36. **Gaps: only 3h06 (validator.js ran out of allowed issues); staging confirmation recorded 4 true / 47 false of 51; all fixes one rule (S7773)** |
-| 4 | Judge-ready (Dec 20, Mokshit lead) | In progress: README polished (Dec 19); replay command specced in §8.2; pending: replay code, build-log screenshots, morning handover polish + delivery |
+| 4 | Judge-ready (Dec 20, Mokshit lead) | In progress: README polished (Dec 19); replay and evidence verifier implemented; six-boundary replay receipts and CPAL experiment are local evidence; docs/dashboard updated |
 | 5 | The real night (Dec 21) | Pending: features frozen; **6.5h main run** with a planned, labelled kill |
 | 6 | Submitted (Dec 22–23, 18:00 IST) | Pending: ≤ 3-min demo video, X + LinkedIn posts with tags, feedback form, all links |
 

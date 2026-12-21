@@ -104,6 +104,43 @@ test('Scout tie-breaking with memories: proven first, 2+ weak-tests last', async
   }
 });
 
+test('revision-scoped memories reprioritize the same revision and invalidate on revision or policy changes', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-mem-revision-'));
+  try {
+    const config = loadConfig({ RUNS_DIR: tmp, TARGET_PROJECT_KEY: 'proj', STAGING_BRANCH: 'stage' });
+    const identity = { ...config, sourceRevision: 'base-revision', policyKey: '{"allowedPaths":["src/"],"allowedRules":["javascript:S7773"]}' };
+    const mem = await openCrewMemory({ config: identity });
+    const failed = (fix) => ({ runId: fix, sourceRevision: 'base-revision', policyKey: identity.policyKey, steps: {
+      scout_pick: { issue: { rule: 'javascript:S7773', file: 'src/a.js', line: 4 }, target: 'validator.js' },
+      prover_prove: { proven: false, failedAt: 'mutation', evidence: { mutation: { killed: 1, total: 2, score: 0.5 } } },
+      prover_land: { failedAt: 'mutation' },
+    } });
+    await mem.writeMemoriesFromFixState(failed('fix-01'), { sourceRevision: 'base-revision', policyKey: identity.policyKey });
+    await mem.writeMemoriesFromFixState(failed('fix-02'), { sourceRevision: 'base-revision', policyKey: identity.policyKey });
+    const records = mem.getAllRecords();
+    assert.equal(records.length, 2);
+    assert.equal(records[0].metadata.sourceRevision, 'base-revision');
+    assert.equal(records[0].metadata.sourceRegion, 'src/a.js:4');
+
+    const issues = [
+      { key: 'A', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'a', status: 'OPEN', textRange: { startLine: 4 } },
+      { key: 'B', rule: 'javascript:S7773', component: 'proj:src/b.js', message: 'b', status: 'OPEN', textRange: { startLine: 4 } },
+    ];
+    const reader = { async callTool(name) {
+      if (name === 'search_sonar_issues_in_projects') return { content: [{ text: JSON.stringify({ issues }) }] };
+      return { content: [{ text: JSON.stringify({ summary: { lineCoveragePercent: 100, coverableLines: 10 }, uncoveredLines: [] }) }] };
+    } };
+    const same = await scout({ config: identity, mcpReader: reader, sonarClient: { searchIssues: async () => [] }, crewMemory: mem });
+    assert.equal(same.issue.key, 'B');
+    const changed = await scout({ config: { ...identity, sourceRevision: 'new-revision' }, mcpReader: reader, sonarClient: { searchIssues: async () => [] }, crewMemory: mem });
+    assert.equal(changed.issue.key, 'A');
+    const changedPolicy = await scout({ config: { ...identity, allowedPaths: ['src/', 'src/other/'], policyKey: null }, mcpReader: reader, sonarClient: { searchIssues: async () => [] }, crewMemory: mem });
+    assert.equal(changedPolicy.issue.key, 'A');
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
 test('Surgeon prompt notes (max 5, only for that file)', () => {
   const issue = { rule: 'javascript:S7773', file: 'src/a.js', line: 10, message: 'Fix this' };
 

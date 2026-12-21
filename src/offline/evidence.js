@@ -1,4 +1,7 @@
 /** Offline evidence helpers. These never mutate saved runs or target repositories. */
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const locationOf = (mutant = {}) => ({
   start: mutant.location?.start ?? null,
@@ -119,6 +122,79 @@ function sameJson(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+function readJsonLines(file) {
+  const entries = [];
+  const malformed = [];
+  for (const [index, line] of readFileSync(file, 'utf8').split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    try { entries.push(JSON.parse(line)); }
+    catch (error) { malformed.push(`log line ${index + 1}: ${error.message}`); }
+  }
+  return { entries, malformed };
+}
+
+const isObject = (value) => value && typeof value === 'object' && !Array.isArray(value);
+const nonEmptyString = (value) => typeof value === 'string' && value.length > 0;
+
+function actualRunEvidence(state, log, pointer) {
+  const errors = [];
+  const unknown = [];
+  const steps = state?.steps;
+  if (!isObject(steps)) return { errors: [`raw state is missing steps: ${pointer}`], unknown, identity: {} };
+
+  const scout = steps.scout_pick;
+  const issue = scout?.issue;
+  if (!isObject(issue) || !nonEmptyString(issue.key) || !nonEmptyString(issue.rule) ||
+      !nonEmptyString(issue.file) || !Number.isInteger(issue.line)) {
+    unknown.push(`required scout_pick issue evidence missing: ${pointer}`);
+  }
+  const target = scout?.target ?? state.target;
+  if (!nonEmptyString(target)) unknown.push(`required scout_pick target evidence missing: ${pointer}`);
+
+  const fix = steps.surgeon_fix;
+  if (!isObject(fix) || fix.ok !== true || !nonEmptyString(fix.baseCommit) || !nonEmptyString(fix.commit)) {
+    unknown.push(`required surgeon_fix baseCommit/commit evidence missing: ${pointer}`);
+  }
+  const proof = steps.prover_prove;
+  const evidence = proof?.evidence;
+  const mutation = evidence?.mutation;
+  const sonar = evidence?.sonar;
+  if (!isObject(proof) || !isObject(evidence) || !isObject(evidence.tests) ||
+      !isObject(mutation) || typeof mutation.killed !== 'number' || typeof mutation.total !== 'number' ||
+      !isObject(sonar)) {
+    unknown.push(`required prover_prove test/mutation/sonar evidence missing: ${pointer}`);
+  }
+  const analysis = sonar?.pullRequestScan?.analysisId ?? sonar?.analysisId ?? sonar?.gateAnalysisId;
+  if (!nonEmptyString(analysis)) unknown.push(`required prover_prove scan analysis evidence missing: ${pointer}`);
+
+  const land = steps.prover_land;
+  if (!isObject(land) || land.outcome !== 'proven' || !nonEmptyString(land.stagingCommit ?? land.commit)) {
+    unknown.push(`required prover_land commit/outcome evidence missing: ${pointer}`);
+  }
+  const receiptEvents = (log ?? []).filter((entry) => entry?.event === 'land.landed' || entry?.event === 'land.confirmed');
+  if (land?.outcome === 'proven' && receiptEvents.length === 0) unknown.push(`required prover_land receipt log evidence missing: ${pointer}`);
+
+  return {
+    errors,
+    unknown,
+    identity: { target: target ?? null, issue: issue?.key ?? null, baseCommit: fix?.baseCommit ?? null, commit: fix?.commit ?? null, stagingCommit: land?.stagingCommit ?? land?.commit ?? null, analysis: analysis ?? null },
+    outcome: land?.outcome ?? null,
+  };
+}
+
+function deriveRunMetrics(states, shiftLog) {
+  const records = states.map(({ state }) => state);
+  const tried = records.filter((s) => s?.steps?.scout_pick?.issue).length;
+  const landings = records.map((s) => s?.steps?.prover_land).filter(Boolean);
+  const proven = landings.filter((s) => s.outcome === 'proven').length;
+  const refused = landings.filter((s) => s.outcome === 'refused').length;
+  const crewErrors = landings.filter((s) => s.crewError === true).length + records.filter((s) => s?.crewError === true).length;
+  const restarts = (shiftLog ?? []).filter((e) => e?.event === 'supervisor.restart' || e?.event === 'shift.resumed').length;
+  const plannedKills = (shiftLog ?? []).filter((e) => e?.event === 'drill.kill').length;
+  const unplannedCrashes = (shiftLog ?? []).filter((e) => /(?:^|\.)(?:unplanned_crash|crash|crew_error)$/i.test(String(e?.event ?? ''))).length;
+  return { tried, proven, refused, crewErrors, restarts, plannedKills, unplannedCrashes };
+}
+
 /**
  * Validate a receipt against independently supplied facts.  Structural validity alone is
  * not enough: the caller must provide the expected facts/identity for a receipt to be
@@ -162,6 +238,157 @@ export function validateReceipt(receipt, expected = {}) {
     if (new Set(actualKeys).size !== actualKeys.length || !sameJson(actualKeys, expected.receiptKeys)) errors.push('duplicate receipts');
   }
   return { valid: errors.length === 0, missing: [...new Set(errors)], errors: [...new Set(errors)] };
+}
+
+function trustedPath(file, roots) {
+  if (typeof file !== 'string' || !file || file.includes('\\0')) return null;
+  const absolute = resolve(file);
+  for (const root of roots) {
+    const base = resolve(root);
+    const rel = relative(base, absolute);
+    if ((rel && (rel.startsWith('..') || isAbsolute(rel))) || (!rel && absolute !== base)) continue;
+    try {
+      const realBase = realpathSync(base);
+      const realFile = realpathSync(absolute);
+      const realRel = relative(realBase, realFile);
+      if (!realRel || (!realRel.startsWith('..') && !isAbsolute(realRel))) return realFile;
+    } catch {
+      // Missing paths remain unknown to the caller; existing symlinks cannot escape the trusted root.
+    }
+  }
+  return null;
+}
+
+/**
+ * Independently verifies an on-disk receipt and its referenced raw files. Missing raw evidence is unknown,
+ * never verified. All paths are confined to caller-supplied trusted roots; this function never writes.
+ */
+export function verifyReceiptOnDisk({ receiptPath, trustedRoots = [] } = {}) {
+  const roots = trustedRoots.map((root) => resolve(root));
+  const result = { status: 'unknown', verified: false, errors: [], unknown: [], evidence: [] };
+  const receiptFile = trustedPath(receiptPath, roots);
+  if (!receiptFile || !existsSync(receiptPath)) {
+    if (existsSync(receiptPath)) result.errors.push('receipt outside trusted roots or symlink escape');
+    else result.unknown.push('receipt missing or outside trusted roots');
+    return result;
+  }
+  let receipt;
+  try { receipt = JSON.parse(readFileSync(receiptFile, 'utf8')); } catch (error) {
+    result.errors.push(`receipt unreadable: ${error.message}`);
+    return result;
+  }
+  const structural = validateReceipt(receipt);
+  if (!structural.valid) result.errors.push(...structural.errors);
+  const loaded = [];
+  for (const pointer of receipt.rawPointers ?? []) {
+    const direct = resolve(pointer);
+    const relativePointer = resolve(dirname(receiptFile), pointer);
+    const file = trustedPath(pointer, roots) ?? trustedPath(relativePointer, roots);
+    if (!file && (pointer.includes('..') || existsSync(direct) || existsSync(relativePointer))) result.errors.push(`raw evidence outside trusted roots: ${pointer}`);
+    else if (!file || !existsSync(file)) result.unknown.push(`raw evidence missing: ${pointer}`);
+    else {
+      try {
+        if (pointer.endsWith('.jsonl')) {
+          const parsed = readJsonLines(file);
+          loaded.push({ pointer, value: parsed.entries, log: true });
+          result.evidence.push(pointer);
+          if (parsed.malformed.length) result.unknown.push(`unsupported/torn JSONL evidence: ${pointer}: ${parsed.malformed.join('; ')}`);
+        } else {
+          loaded.push({ pointer, value: JSON.parse(readFileSync(file, 'utf8')) });
+          result.evidence.push(pointer);
+        }
+      } catch (error) { result.errors.push(`raw evidence unreadable: ${pointer}: ${error.message}`); }
+    }
+  }
+  const stateEvidence = [];
+  const logEvidence = [];
+  for (const item of loaded) {
+    const value = item.value;
+    if (item.log) logEvidence.push({ pointer: item.pointer, entries: value });
+    if (!item.log && item.pointer.endsWith('/state.json')) stateEvidence.push({ pointer: item.pointer, state: value });
+    const rawReceipts = Array.isArray(value?.receipts) ? value.receipts : Array.isArray(value?.evidence?.receipts) ? value.evidence.receipts : [];
+    const keys = rawReceipts.map((entry) => `${entry.key ?? ''}|${entry.text ?? ''}`);
+    if (new Set(keys).size !== keys.length) result.errors.push(`duplicate receipts in raw evidence: ${item.pointer}`);
+    if (value?.metrics && !sameJson(value.metrics, receipt.evidence?.metrics)) result.errors.push(`corrupted metrics in raw evidence: ${item.pointer}`);
+    if (value?.scan && receipt.provenance?.scan && !sameJson(value.scan, receipt.provenance.scan)) result.errors.push(`scan mismatch in raw evidence: ${item.pointer}`);
+  }
+  const factsPointer = receipt.provenance?.factsPath;
+  let facts = null;
+  if (factsPointer) {
+    const factsFile = trustedPath(factsPointer, roots);
+    if (!factsFile || !existsSync(factsFile)) result.unknown.push(`facts missing: ${factsPointer}`);
+    else { try { const input = JSON.parse(readFileSync(factsFile, 'utf8')); facts = input.facts ?? input; } catch (error) { result.errors.push(`facts unreadable: ${error.message}`); } }
+  }
+  if (facts) {
+    const expected = nightlyMetrics(facts);
+    if (!sameJson(receipt.evidence?.metrics, expected)) result.errors.push('metrics do not match independently loaded facts');
+  } else if (stateEvidence.length) {
+    const shiftLog = logEvidence.flatMap((entry) => entry.entries);
+    const actual = deriveRunMetrics(stateEvidence, shiftLog);
+    const reported = receipt.evidence?.metrics;
+    for (const key of ['tried', 'proven', 'refused', 'crewErrors', 'restarts', 'plannedKills', 'unplannedCrashes']) {
+      if (reported?.[key] !== actual[key]) result.errors.push(`metrics mismatch from actual run evidence: ${key}`);
+    }
+    const receiptEvidence = loaded.flatMap((item) => {
+      if (item.log || !isObject(item.value)) return [];
+      const receipts = Array.isArray(item.value.receipts)
+        ? item.value.receipts
+        : Array.isArray(item.value.evidence?.receipts) ? item.value.evidence.receipts : [];
+      return receipts.map((receipt) => ({ ...receipt, pointer: item.pointer }));
+    });
+    for (const entry of stateEvidence) {
+      const log = logEvidence
+        .filter((item) => item.pointer.includes(entry.state?.runId ?? '__missing-run-id'))
+        .flatMap((item) => item.entries);
+      const checked = actualRunEvidence(entry.state, log, entry.pointer);
+      result.errors.push(...checked.errors);
+      result.unknown.push(...checked.unknown);
+      entry.checked = checked;
+      if (receipt.provenance?.target !== undefined && !sameJson(receipt.provenance.target, checked.identity.target)) result.errors.push(`receipt target mismatch: ${entry.pointer}`);
+      if (receipt.provenance?.commit !== undefined && !sameJson(receipt.provenance.commit, checked.identity.commit)) result.errors.push(`receipt commit mismatch: ${entry.pointer}`);
+      if (receipt.provenance?.scan !== undefined && !sameJson(receipt.provenance.scan, checked.identity.analysis)) result.errors.push(`receipt scan mismatch: ${entry.pointer}`);
+      if (checked.outcome === 'proven' && !receiptEvidence.some((saved) =>
+        String(saved.text ?? '').includes(String(checked.identity.stagingCommit ?? checked.identity.commit)))) {
+        result.unknown.push(`required persisted receipt evidence missing: ${entry.pointer}`);
+      }
+    }
+    const manifestPointer = receipt.provenance?.manifestPath ?? receipt.provenance?.expectedManifestPath ?? receipt.manifestPath;
+    if (manifestPointer) {
+      const manifestFile = trustedPath(manifestPointer, roots);
+      if (!manifestFile || !existsSync(manifestFile)) result.unknown.push(`expected manifest missing: ${manifestPointer}`);
+      else {
+        try {
+          const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+          const expectedRuns = Array.isArray(manifest.runs) ? manifest.runs : [manifest];
+          for (const expected of expectedRuns) {
+            const actual = stateEvidence.find((entry) => entry.state?.runId === expected.runId)?.checked?.identity;
+            if (!actual) { result.unknown.push(`manifest run missing: ${expected.runId ?? '?'}`); continue; }
+            for (const key of ['target', 'issue', 'baseCommit', 'commit', 'stagingCommit', 'analysis']) {
+              if (expected[key] !== undefined && !sameJson(actual[key], expected[key])) result.errors.push(`manifest ${key} mismatch: ${expected.runId ?? '?'}`);
+            }
+          }
+        } catch (error) { result.errors.push(`expected manifest unreadable: ${manifestPointer}: ${error.message}`); }
+      }
+    } else {
+      result.unknown.push('actual run evidence has no externally expected manifest');
+    }
+  } else if (!loaded.length) result.unknown.push('no independently loadable raw facts');
+  const repoRoot = receipt.provenance?.repoRoot && trustedPath(receipt.provenance.repoRoot, roots);
+  const expectedCommit = receipt.provenance?.commit ?? receipt.provenance?.sourceRevision;
+  if (expectedCommit && repoRoot && existsSync(resolve(repoRoot, '.git'))) {
+    try {
+      const actual = execFileSync('/usr/bin/git', ['--no-optional-locks', 'rev-parse', 'HEAD'], {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        env: { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_SYSTEM: '/dev/null', GIT_CONFIG_GLOBAL: '/dev/null' },
+      }).trim();
+      if (actual !== expectedCommit) result.errors.push('git identity/commit mismatch');
+    } catch (error) { result.unknown.push(`git identity unavailable: ${error.message}`); }
+  } else if (expectedCommit) result.unknown.push('git identity evidence not supplied');
+  if (result.errors.length) result.status = 'unverified';
+  else if (result.unknown.length) result.status = 'unknown';
+  else { result.status = 'verified'; result.verified = true; }
+  return result;
 }
 
 /** Six independent tamper cases. Each case is checked by the receipt validator against
