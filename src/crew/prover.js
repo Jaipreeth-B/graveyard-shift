@@ -17,7 +17,7 @@ const KILLED = new Set(['Killed', 'Timeout']);
  * Default command runner: spawns without a shell and resolves on close.
  * @returns {Promise<{code: number, stdout: string, stderr: string, seconds: number}>}
  */
-export function spawnExec(cmd, args, { cwd, timeoutMs } = {}) {
+export function spawnExec(cmd, args, { cwd, timeoutMs, onStart, onClose } = {}) {
   return new Promise((resolvePromise) => {
     const started = Date.now();
     let stdout = '';
@@ -39,6 +39,7 @@ export function spawnExec(cmd, args, { cwd, timeoutMs } = {}) {
     let child;
     try {
       child = spawn(cmd, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+      onStart?.({ child, cmd, args, cwd });
     } catch (err) {
       done(127, String(err?.message ?? err));
       return;
@@ -62,6 +63,7 @@ export function spawnExec(cmd, args, { cwd, timeoutMs } = {}) {
     child.on('close', (code) => {
       if (timedOut) return;
       done(code ?? 1);
+      onClose?.({ child, code: code ?? 1, cwd });
     });
   });
 }
@@ -348,7 +350,12 @@ async function runMutation({ fix, config, exec }) {
     const args = ['run', config.strykerConfigPath, '--mutate', mutate];
     if (exec === spawnExec) args.push('--tempDirName', `.stryker-tmp/gs-${randomUUID()}`, '--cleanTempDir', 'always');
     if (config.shiftAttempt === 2 || attempt === 2) args.push('--concurrency', '1');
-    r = await exec('node_modules/.bin/stryker', args, { cwd, timeoutMs: config.commandTimeoutMs });
+    r = await exec('node_modules/.bin/stryker', args, {
+      cwd,
+      timeoutMs: config.commandTimeoutMs,
+      onStart: ({ child, cmd, args: startedArgs }) => config.onMutationStart?.({ child, cmd, args: startedArgs, mutate, cwd }),
+      onClose: (event) => config.onMutationClose?.({ ...event, mutate, cwd }),
+    });
 
     if (r.code === 124) {
       return {

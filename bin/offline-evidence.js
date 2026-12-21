@@ -8,7 +8,7 @@ function main(argv) {
     const receiptPath = argv[1];
     const roots = argv.slice(2).flatMap((value) => value === '--trusted-root' ? [] : [value]);
     if (!receiptPath || !roots.length) throw new Error('Usage: node bin/offline-evidence.js --verify <receipt.json> <trusted-root>');
-    process.stdout.write(`${JSON.stringify(verifyReceiptOnDisk({ receiptPath: resolve(receiptPath), trustedRoots: roots.map(resolve) }), null, 2)}\n`);
+    process.stdout.write(`${JSON.stringify(verifyReceiptOnDisk({ receiptPath: resolve(receiptPath), trustedRoots: roots.map((root) => resolve(root)) }), null, 2)}\n`);
     return;
   }
   const factsPath = argv[0];

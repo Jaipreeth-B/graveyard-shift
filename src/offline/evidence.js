@@ -1,6 +1,6 @@
 /** Offline evidence helpers. These never mutate saved runs or target repositories. */
-import { existsSync, readFileSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const locationOf = (mutant = {}) => ({
@@ -173,8 +173,15 @@ function trustedPath(file, roots) {
   for (const root of roots) {
     const base = resolve(root);
     const rel = relative(base, absolute);
-    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return absolute;
-    if (rel === '') return absolute;
+    if ((rel && (rel.startsWith('..') || isAbsolute(rel))) || (!rel && absolute !== base)) continue;
+    try {
+      const realBase = realpathSync(base);
+      const realFile = realpathSync(absolute);
+      const realRel = relative(realBase, realFile);
+      if (!realRel || (!realRel.startsWith('..') && !isAbsolute(realRel))) return realFile;
+    } catch {
+      // Missing paths remain unknown to the caller; existing symlinks cannot escape the trusted root.
+    }
   }
   return null;
 }
@@ -187,8 +194,9 @@ export function verifyReceiptOnDisk({ receiptPath, trustedRoots = [] } = {}) {
   const roots = trustedRoots.map((root) => resolve(root));
   const result = { status: 'unknown', verified: false, errors: [], unknown: [], evidence: [] };
   const receiptFile = trustedPath(receiptPath, roots);
-  if (!receiptFile || !existsSync(receiptFile)) {
-    result.unknown.push('receipt missing or outside trusted roots');
+  if (!receiptFile || !existsSync(receiptPath)) {
+    if (existsSync(receiptPath)) result.errors.push('receipt outside trusted roots or symlink escape');
+    else result.unknown.push('receipt missing or outside trusted roots');
     return result;
   }
   let receipt;
@@ -200,8 +208,11 @@ export function verifyReceiptOnDisk({ receiptPath, trustedRoots = [] } = {}) {
   if (!structural.valid) result.errors.push(...structural.errors);
   const loaded = [];
   for (const pointer of receipt.rawPointers ?? []) {
-    const file = trustedPath(pointer, roots) ?? trustedPath(resolve(receiptFile, '..', pointer), roots);
-    if (!file || !existsSync(file)) result.unknown.push(`raw evidence missing: ${pointer}`);
+    const direct = resolve(pointer);
+    const relativePointer = resolve(dirname(receiptFile), pointer);
+    const file = trustedPath(pointer, roots) ?? trustedPath(relativePointer, roots);
+    if (!file && (pointer.includes('..') || existsSync(direct) || existsSync(relativePointer))) result.errors.push(`raw evidence outside trusted roots: ${pointer}`);
+    else if (!file || !existsSync(file)) result.unknown.push(`raw evidence missing: ${pointer}`);
     else {
       try { loaded.push({ pointer, value: JSON.parse(readFileSync(file, 'utf8')) }); result.evidence.push(pointer); }
       catch (error) { result.errors.push(`raw evidence unreadable: ${pointer}: ${error.message}`); }

@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { behavioralCounterexample, changedLineRangesFromPatch, morningReviewWindows, mutationIdentity, recurringMutationGroups, syntheticMutationChallenge, syntheticReportChallenge, syntheticReportTamperChecks, validateReceipt, verifyReceiptOnDisk } from '../src/offline/evidence.js';
 import { buildSchedulerPlan } from '../src/crew/memory.js';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 test('mutation identity and git patch mapping preserve raw evidence', () => {
@@ -79,6 +79,27 @@ test('on-disk verifier reports missing raw evidence as unknown and detects swapp
   const corrupted = verifyReceiptOnDisk({ receiptPath: receipt, trustedRoots: [dir] });
   assert.equal(corrupted.status, 'unverified');
   assert.ok(corrupted.errors.some((item) => item.includes('duplicate receipts')));
+});
+
+test('CLI receipt states are independently verified, unknown for absent raw evidence, and reject traversal, symlink, and swapped scan', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gs-receipt-audit-'));
+  const facts = { counts: { tried: 1, proven: 1, refused: 0, crewErrors: 0 }, fixes: [] };
+  const metrics = { shiftId: null, tried: 1, proven: 1, refused: 0, crewErrors: 0, wallClockSeconds: null, restarts: null, plannedKills: null, unplannedCrashes: null, coverage: 'saved facts only; no inferred coverage', definitions: { tried: 'saved issue-bearing ledger entries', proven: 'saved entries with outcome proven', refused: 'saved entries with outcome refused', crewErrors: 'saved crew error entries', wallClockSeconds: 'clock-out minus first saved shift event' } };
+  writeFileSync(join(dir, 'facts.json'), JSON.stringify(facts));
+  writeFileSync(join(dir, 'raw.json'), JSON.stringify({ metrics, scan: 'scan-1' }));
+  const receipt = (pointer, scan = 'scan-1') => ({ schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: '2026-01-01T00:00:00.000Z', command: 'test', evidence: { metrics }, policy: {}, provenance: { factsPath: join(dir, 'facts.json'), scan }, rawPointers: [pointer], historicalLimitations: [] });
+  const validPath = join(dir, 'valid.json'); writeFileSync(validPath, JSON.stringify(receipt('raw.json')));
+  assert.equal(verifyReceiptOnDisk({ receiptPath: validPath, trustedRoots: [dir] }).status, 'verified');
+  const absentPath = join(dir, 'absent.json'); writeFileSync(absentPath, JSON.stringify(receipt('absent-raw.json')));
+  assert.equal(verifyReceiptOnDisk({ receiptPath: absentPath, trustedRoots: [dir] }).status, 'unknown');
+  const traversalPath = join(dir, 'traversal.json'); writeFileSync(traversalPath, JSON.stringify(receipt('../outside.json')));
+  assert.equal(verifyReceiptOnDisk({ receiptPath: traversalPath, trustedRoots: [dir] }).status, 'unverified');
+  const outside = join(tmpdir(), `gs-outside-${Date.now()}.json`); writeFileSync(outside, JSON.stringify({ metrics }));
+  symlinkSync(outside, join(dir, 'escape.json'));
+  const symlinkPath = join(dir, 'symlink.json'); writeFileSync(symlinkPath, JSON.stringify(receipt('escape.json')));
+  assert.equal(verifyReceiptOnDisk({ receiptPath: symlinkPath, trustedRoots: [dir] }).status, 'unverified');
+  const swappedPath = join(dir, 'swapped.json'); writeFileSync(swappedPath, JSON.stringify(receipt('raw.json', 'scan-2')));
+  assert.equal(verifyReceiptOnDisk({ receiptPath: swappedPath, trustedRoots: [dir] }).status, 'unverified');
 });
 
 test('synthetic mutation challenge reports a behavioral kill', () => {

@@ -1,5 +1,5 @@
 import { McpHttpClient } from '@future-agi/omega-core';
-import { isPathAllowed } from '../config.js';
+import { isPathAllowed, policyKeyFor, sourceRevisionFor } from '../config.js';
 import { openCrewMemory } from './memory.js';
 
 /** The read-only Sonar MCP tools Scout may call. */
@@ -88,6 +88,8 @@ async function issuesFromMcp(mcpReader, config) {
  * @returns {Promise<{issue: object|null, source: 'mcp'|'api', candidates: number, fallbackReason?: string}>}
  */
 export async function scout({ config, mcpReader, sonarClient, exclude = [], token, crewMemory, adaptiveOrder }) {
+  const sourceRevision = config.sourceRevision ?? sourceRevisionFor(config);
+  const policyKey = config.policyKey ?? policyKeyFor(config);
   let raw;
   let source = 'mcp';
   let fallbackReason;
@@ -146,9 +148,14 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
   }
 
   for (const c of candidates) {
-    const mems = memoryCache.get(c.file) ?? [];
+    const mems = (memoryCache.get(c.file) ?? []).filter((record) => {
+      if (!sourceRevision) return true;
+      return record.metadata?.sourceRevision === sourceRevision && record.metadata?.policyKey === policyKey;
+    });
     const provenCount = mems.filter((m) => m.metadata?.kind === 'proven' || m.tags?.includes('proven')).length;
-    const weakCount = mems.filter((m) => m.metadata?.kind === 'weak-tests' || m.tags?.includes('weak-tests')).length;
+    const weakCount = sourceRevision
+      ? mems.filter((m) => m.metadata?.kind === 'weak-tests' || m.tags?.includes('weak-tests')).length
+      : 0;
     c.hasProvenMemory = provenCount > 0;
     c.has2PlusWeakTests = weakCount >= 2;
   }
@@ -171,7 +178,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
   if (memStore?.planCandidates) {
     try {
       schedulerPlan = await memStore.planCandidates(candidates, {
-        sourceRevision: config.sourceRevision ?? null,
+        sourceRevision,
         policy: { allowedRules: config.allowedRules, allowedPaths: config.allowedPaths },
       });
       candidates = schedulerPlan.ordered;
@@ -179,6 +186,12 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       schedulerPlan = null;
     }
   }
+
+  const applyLearnedPriority = (items) => {
+    if (!schedulerPlan) return items;
+    const deferred = new Set(schedulerPlan.decisions.filter((item) => item.decision !== 'eligible').map((item) => item.key));
+    return [...items.filter((item) => !deferred.has(item.key)), ...items.filter((item) => deferred.has(item.key))];
+  };
 
   if (source === 'api' || !mcpReader) {
     candidates.sort((a, b) => {
@@ -193,7 +206,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       }
       return (a.line ?? 0) - (b.line ?? 0);
     });
-    candidates = orderAdaptively(candidates);
+    candidates = applyLearnedPriority(orderAdaptively(candidates));
     const { key, rule, file, line, message, hash } = candidates[0];
     const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
     return {
@@ -207,6 +220,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       recalledMemories: totalRecalled,
       memoryPicks: picksCount,
       ...(schedulerPlan ? { schedulerPlan } : {}),
+      ...(sourceRevision ? { sourceRevision, policyKey } : {}),
       ...extra,
     };
   }
@@ -268,7 +282,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       }
       return (a.line ?? 0) - (b.line ?? 0);
     });
-    candidates = orderAdaptively(candidates);
+    candidates = applyLearnedPriority(orderAdaptively(candidates));
     const { key, rule, file, line, message, hash } = candidates[0];
     const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
     return {
@@ -282,6 +296,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       recalledMemories: totalRecalled,
       memoryPicks: picksCount,
       ...(schedulerPlan ? { schedulerPlan } : {}),
+      ...(sourceRevision ? { sourceRevision, policyKey } : {}),
       ...extra,
     };
   }
@@ -319,7 +334,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
     return (a.line ?? 0) - (b.line ?? 0);
   });
 
-  candidates = orderAdaptively(candidates);
+  candidates = applyLearnedPriority(orderAdaptively(candidates));
   const best = candidates[0];
   const issue = { key: best.key, rule: best.rule, file: best.file, line: best.line, message: best.message, ...(best.hash ? { hash: best.hash } : {}) };
   return {
@@ -336,6 +351,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
     recalledMemories: totalRecalled,
     memoryPicks: picksCount,
     ...(best.isUntested ? { untested: true } : {}),
+    ...(sourceRevision ? { sourceRevision, policyKey } : {}),
     ...extra,
   };
 }

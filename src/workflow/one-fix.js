@@ -143,6 +143,8 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       recalledMemories: picked.recalledMemories ?? 0,
       memoryPicks: picked.memoryPicks ?? 0,
       ...(picked.schedulerPlan ? { schedulerPlan: picked.schedulerPlan } : {}),
+      sourceRevision: picked.sourceRevision ?? config.sourceRevision ?? null,
+      policyKey: picked.policyKey ?? config.policyKey ?? null,
       target: config.currentTarget?.name ?? config.name ?? (config.targets?.[0]?.name ?? 'validator.js'),
       ...(picked.untested ? { untested: true } : {}),
       ...(picked.coverage ? { coverage: picked.coverage } : {}),
@@ -523,7 +525,11 @@ export async function runOneFix({ config, deps = {}, runId }) {
   }
   try {
     const crewMem = await openCrewMemory({ config });
-    const written = await crewMem.writeMemoriesFromFixState(state, { fixId: runId });
+    const written = await crewMem.writeMemoriesFromFixState(state, {
+      fixId: runId,
+      sourceRevision: config.sourceRevision ?? null,
+      policyKey: config.policyKey ?? null,
+    });
     for (const m of written) {
       rd.log('crew', 'memory.written', `Crew memory written: ${m.content}`, {
         id: m.id,
