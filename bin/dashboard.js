@@ -64,12 +64,19 @@ function card(fix, shiftId) {
   const file = fix.changedFile ?? fix.issue?.file ?? 'unknown file';
   const mutation = fix.mutation?.killed != null && fix.mutation?.total != null
     ? `${fix.mutation.killed}/${fix.mutation.total}` : null;
-  const directScore = fix.mutation?.score;
+  const changedLine = fix.mutation?.changedLine;
+  const directScore = changedLine?.total == null || changedLine?.killed == null
+    ? null
+    : Number(changedLine.total) === 0 ? 'No direct mutants' : `${changedLine.killed}/${changedLine.total}`;
   const testKills = fix.mutation?.testKills;
   const timeouts = fix.mutation?.timeouts;
+  const finalGate = fix.sonar?.gate;
+  const branchGate = fix.sonar?.branchScan?.gate;
+  const gateLabel = finalGate != null && finalGate !== '' ? 'final gate' : branchGate != null && branchGate !== '' ? 'branch gate' : 'gate';
+  const gate = finalGate != null && finalGate !== '' ? finalGate : branchGate;
   const search = [fix.runId, fix.target, file, fix.reason, fix.failedAt, statusFor(fix)].filter(Boolean).join(' ');
   const stateHref = `${encodeURIComponent(fix.runId ?? '')}/state.json`;
-  return `<article class="proof-card" data-search="${escapeHtml(search)}"><div class="card-top"><strong>${display(fix.runId)}</strong><span class="badge ${statusFor(fix) === 'Staged for review' ? 'good' : statusFor(fix) === 'Execution failure' ? 'bad' : 'hold'}">${display(statusFor(fix))}</span></div><h3>${display(file)}</h3><p>${display(fix.reason, 'No reason recorded.')}</p><dl><div><dt>target</dt><dd>${display(fix.target)}</dd></div><div><dt>tests passing</dt><dd>${formatNumber(fix.testsPassing)}</dd></div><div><dt>mutation</dt><dd>${display(mutation)}</dd></div><div><dt>direct score</dt><dd>${formatNumber(directScore)}</dd></div><div><dt>test kills</dt><dd>${formatNumber(testKills)}</dd></div><div><dt>timeouts</dt><dd>${formatNumber(timeouts)}</dd></div><div><dt>gate</dt><dd>${display(fix.sonar?.gate)}</dd></div><div><dt>saved state</dt><dd><a href="${stateHref}">open state</a></dd></div></dl></article>`;
+  return `<article class="proof-card" data-search="${escapeHtml(search)}"><div class="card-top"><strong>${display(fix.runId)}</strong><span class="badge ${statusFor(fix) === 'Staged for review' ? 'good' : statusFor(fix) === 'Execution failure' ? 'bad' : 'hold'}">${display(statusFor(fix))}</span></div><h3>${display(file)}</h3><p>${display(fix.reason, 'No reason recorded.')}</p><dl><div><dt>target</dt><dd>${display(fix.target)}</dd></div><div><dt>tests passing</dt><dd>${formatNumber(fix.testsPassing)}</dd></div><div><dt>mutation</dt><dd>${display(mutation)}</dd></div><div><dt>direct score</dt><dd>${display(directScore)}</dd></div><div><dt>test kills</dt><dd>${formatNumber(testKills)}</dd></div><div><dt>timeouts</dt><dd>${formatNumber(timeouts)}</dd></div><div><dt>${gateLabel}</dt><dd>${display(gate)}</dd></div><div><dt>saved state</dt><dd><a href="${stateHref}">open state</a></dd></div></dl></article>`;
 }
 
 function actionGroups(fixes) {

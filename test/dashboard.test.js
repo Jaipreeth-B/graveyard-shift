@@ -34,11 +34,12 @@ test('dashboard preserves null elapsed time and renders recorded mutation facts'
     fixes: [{ runId: 'fix-01', target: 'target', outcome: 'crew_error', reason: 'failed' }],
   } }));
   await writeFile(join(root, 'runs', shiftId, 'fix-01', 'state.json'), JSON.stringify({ steps: {
-    prover_prove: { evidence: { mutation: { score: 0.875, testKills: 2, timeouts: 1 } } },
+    prover_prove: { evidence: { mutation: { score: 0.875, testKills: 2, timeouts: 1, changedLine: { killed: 2, total: 2 } } } },
   } }));
   const html = generateDashboard({ root, shiftId });
   assert.match(html, /not recorded/);
-  assert.match(html, /0\.875/);
+  assert.doesNotMatch(html, /0\.875/);
+  assert.match(html, /direct score<\/dt><dd>2\/2<\/dd>/);
   assert.match(html, />2<\/dd>/);
   assert.match(html, />1<\/dd>/);
   assert.match(html, /1 execution failure</);
