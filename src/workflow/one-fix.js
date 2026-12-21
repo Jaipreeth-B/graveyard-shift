@@ -111,6 +111,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     mcpReader,
     token,
     afterPush,
+    afterSurgeon,
     exclude = [],
     now = () => new Date(),
     onLog,
@@ -141,6 +142,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       totalChecked: picked.totalChecked ?? 0,
       recalledMemories: picked.recalledMemories ?? 0,
       memoryPicks: picked.memoryPicks ?? 0,
+      ...(picked.schedulerPlan ? { schedulerPlan: picked.schedulerPlan } : {}),
       target: config.currentTarget?.name ?? config.name ?? (config.targets?.[0]?.name ?? 'validator.js'),
       ...(picked.untested ? { untested: true } : {}),
       ...(picked.coverage ? { coverage: picked.coverage } : {}),
@@ -292,6 +294,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     }
     const result = { ...fix, taskId: task.id };
     rd.saveStep('surgeon_fix', result);
+    await afterSurgeon?.({ fix: result, issue, runId, rd });
     if (fix.ok && fix.reused) {
       rd.log('surgeon', 'surgeon.reused', `Fix already done (${fix.commit}), not calling Tirion again`, {
         branch: fix.branch, commit: fix.commit,

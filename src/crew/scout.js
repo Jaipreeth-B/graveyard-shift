@@ -167,6 +167,19 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
     }
   };
 
+  let schedulerPlan = null;
+  if (memStore?.planCandidates) {
+    try {
+      schedulerPlan = await memStore.planCandidates(candidates, {
+        sourceRevision: config.sourceRevision ?? null,
+        policy: { allowedRules: config.allowedRules, allowedPaths: config.allowedPaths },
+      });
+      candidates = schedulerPlan.ordered;
+    } catch {
+      schedulerPlan = null;
+    }
+  }
+
   if (source === 'api' || !mcpReader) {
     candidates.sort((a, b) => {
       if (a.hasProvenMemory !== b.hasProvenMemory) {
@@ -193,6 +206,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       coverageReason: fallbackReason || 'no MCP reader',
       recalledMemories: totalRecalled,
       memoryPicks: picksCount,
+      ...(schedulerPlan ? { schedulerPlan } : {}),
       ...extra,
     };
   }
@@ -267,6 +281,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       coverageReason: reason,
       recalledMemories: totalRecalled,
       memoryPicks: picksCount,
+      ...(schedulerPlan ? { schedulerPlan } : {}),
       ...extra,
     };
   }

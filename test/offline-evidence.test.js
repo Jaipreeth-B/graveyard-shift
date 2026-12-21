@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { behavioralCounterexample, changedLineRangesFromPatch, morningReviewWindows, mutationIdentity, recurringMutationGroups, syntheticMutationChallenge, syntheticReportChallenge, syntheticReportTamperChecks, validateReceipt } from '../src/offline/evidence.js';
+import { behavioralCounterexample, changedLineRangesFromPatch, morningReviewWindows, mutationIdentity, recurringMutationGroups, syntheticMutationChallenge, syntheticReportChallenge, syntheticReportTamperChecks, validateReceipt, verifyReceiptOnDisk } from '../src/offline/evidence.js';
+import { buildSchedulerPlan } from '../src/crew/memory.js';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 test('mutation identity and git patch mapping preserve raw evidence', () => {
   assert.deepEqual(changedLineRangesFromPatch('@@ -2,3 +4,2 @@\n'), [[4, 5]]);
@@ -51,6 +54,31 @@ test('six tamper cases and review windows are independently inspectable', () => 
   assert.ok(tamper.every((item) => item.detected && item.independent));
   assert.deepEqual(Object.keys(morningReviewWindows([])), ['1m', '5m', '15m']);
   assert.equal(validateReceipt({ schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: '2026-01-01T00:00:00.000Z', command: 'x', evidence: {}, policy: {}, provenance: {}, rawPointers: [], historicalLimitations: [] }).valid, true);
+});
+
+test('scheduler defers repeated same-policy weakness but invalidates on a new source revision', () => {
+  const records = [{ metadata: { file: 'src/cpal.mjs', kind: 'weak-tests', sourceRevision: 'abc', policyKey: JSON.stringify({ allowedRules: ['S7773'] }) } }, { metadata: { file: 'src/cpal.mjs', kind: 'weak-tests', sourceRevision: 'abc', policyKey: JSON.stringify({ allowedRules: ['S7773'] }) } }];
+  const candidates = [{ key: 'a', file: 'src/cpal.mjs', line: 10 }, { key: 'b', file: 'src/other.mjs', line: 2 }];
+  const plan = buildSchedulerPlan(candidates, records, { sourceRevision: 'abc', policy: { allowedRules: ['S7773'] } });
+  assert.equal(plan.decisions[0].decision, 'defer-for-test-investigation');
+  assert.equal(plan.ordered[0].key, 'b');
+  const fresh = buildSchedulerPlan([{ ...candidates[0], sourceRevision: 'def' }], records, { sourceRevision: 'def', policy: { allowedRules: ['S7773'] } });
+  assert.equal(fresh.decisions[0].decision, 'eligible');
+});
+
+test('on-disk verifier reports missing raw evidence as unknown and detects swapped commit', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gs-receipt-verifier-'));
+  const receipt = join(dir, 'receipt.json');
+  writeFileSync(receipt, JSON.stringify({ schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: '2026-01-01T00:00:00.000Z', command: 'test', evidence: {}, policy: {}, provenance: { commit: 'wrong' }, rawPointers: ['missing.json'], historicalLimitations: [] }));
+  const result = verifyReceiptOnDisk({ receiptPath: receipt, trustedRoots: [dir] });
+  assert.equal(result.status, 'unknown');
+  assert.ok(result.unknown.some((item) => item.includes('raw evidence missing')));
+  writeFileSync(join(dir, 'raw.json'), JSON.stringify({ receipts: [{ key: 'x', text: 'same' }, { key: 'x', text: 'same' }] }));
+  const duplicate = { schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: '2026-01-01T00:00:00.000Z', command: 'test', evidence: {}, policy: {}, provenance: {}, rawPointers: ['raw.json'], historicalLimitations: [] };
+  writeFileSync(receipt, JSON.stringify(duplicate));
+  const corrupted = verifyReceiptOnDisk({ receiptPath: receipt, trustedRoots: [dir] });
+  assert.equal(corrupted.status, 'unverified');
+  assert.ok(corrupted.errors.some((item) => item.includes('duplicate receipts')));
 });
 
 test('synthetic mutation challenge reports a behavioral kill', () => {

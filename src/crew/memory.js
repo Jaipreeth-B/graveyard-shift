@@ -7,6 +7,22 @@ export const CREW_MEMORY_OWNER = 'graveyard-shift';
 export const CREW_MEMORY_SCOPE = 'user';
 export const KINDS = Object.freeze(['weak-tests', 'untested-line', 'tirion-struggled', 'proven']);
 
+/** Deterministic, bounded scheduler plan: repeated weak-test regions are deferred only for the same source/policy. */
+export function buildSchedulerPlan(candidates = [], records = [], { sourceRevision = null, policy = null } = {}) {
+  const policyKey = JSON.stringify(policy ?? null);
+  const decisions = candidates.map((candidate) => {
+    const matching = records.filter((record) => record.metadata?.file === candidate.file &&
+      record.metadata?.kind === 'weak-tests' &&
+      (sourceRevision == null || record.metadata?.sourceRevision === sourceRevision) &&
+      (record.metadata?.policyKey ?? null) === policyKey);
+    const fresh = candidate.freshEvidence === true || candidate.sourceRevision !== undefined && candidate.sourceRevision !== sourceRevision;
+    return { key: candidate.key, file: candidate.file, repeatedFailures: matching.length, decision: matching.length >= 2 && !fresh ? 'defer-for-test-investigation' : 'eligible', reason: matching.length >= 2 && !fresh ? 'same source revision and policy repeated mutation weakness' : 'no repeated same-policy weakness' };
+  });
+  const deferred = new Set(decisions.filter((item) => item.decision !== 'eligible').map((item) => item.key));
+  const ordered = [...candidates].sort((a, b) => Number(deferred.has(a.key)) - Number(deferred.has(b.key)) || String(a.file).localeCompare(String(b.file)) || (a.line ?? 0) - (b.line ?? 0));
+  return { ordered, decisions, reason: decisions.some((item) => item.decision === 'defer-for-test-investigation') ? 'repeated mutation weaknesses prioritized for test investigation' : 'no repeated failure deferral' };
+}
+
 /**
  * Opens or creates the crew memory store at <runsDir>/crew-memory/records.json.
  */
@@ -192,12 +208,17 @@ export async function openCrewMemory({ config }) {
     return written;
   }
 
+  async function planCandidates(candidates, options = {}) {
+    return buildSchedulerPlan(candidates, getAllRecords(), options);
+  }
+
   return {
     store,
     filePath,
     getAllRecords,
     hasRecord,
     recallForFile,
+    planCandidates,
     writeRecord,
     writeMemoriesFromFixState,
   };

@@ -1,4 +1,7 @@
 /** Offline evidence helpers. These never mutate saved runs or target repositories. */
+import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 const locationOf = (mutant = {}) => ({
   start: mutant.location?.start ?? null,
@@ -162,6 +165,79 @@ export function validateReceipt(receipt, expected = {}) {
     if (new Set(actualKeys).size !== actualKeys.length || !sameJson(actualKeys, expected.receiptKeys)) errors.push('duplicate receipts');
   }
   return { valid: errors.length === 0, missing: [...new Set(errors)], errors: [...new Set(errors)] };
+}
+
+function trustedPath(file, roots) {
+  if (typeof file !== 'string' || !file || file.includes('\\0')) return null;
+  const absolute = resolve(file);
+  for (const root of roots) {
+    const base = resolve(root);
+    const rel = relative(base, absolute);
+    if (rel && !rel.startsWith('..') && !isAbsolute(rel)) return absolute;
+    if (rel === '') return absolute;
+  }
+  return null;
+}
+
+/**
+ * Independently verifies an on-disk receipt and its referenced raw files. Missing raw evidence is unknown,
+ * never verified. All paths are confined to caller-supplied trusted roots; this function never writes.
+ */
+export function verifyReceiptOnDisk({ receiptPath, trustedRoots = [] } = {}) {
+  const roots = trustedRoots.map((root) => resolve(root));
+  const result = { status: 'unknown', verified: false, errors: [], unknown: [], evidence: [] };
+  const receiptFile = trustedPath(receiptPath, roots);
+  if (!receiptFile || !existsSync(receiptFile)) {
+    result.unknown.push('receipt missing or outside trusted roots');
+    return result;
+  }
+  let receipt;
+  try { receipt = JSON.parse(readFileSync(receiptFile, 'utf8')); } catch (error) {
+    result.errors.push(`receipt unreadable: ${error.message}`);
+    return result;
+  }
+  const structural = validateReceipt(receipt);
+  if (!structural.valid) result.errors.push(...structural.errors);
+  const loaded = [];
+  for (const pointer of receipt.rawPointers ?? []) {
+    const file = trustedPath(pointer, roots) ?? trustedPath(resolve(receiptFile, '..', pointer), roots);
+    if (!file || !existsSync(file)) result.unknown.push(`raw evidence missing: ${pointer}`);
+    else {
+      try { loaded.push({ pointer, value: JSON.parse(readFileSync(file, 'utf8')) }); result.evidence.push(pointer); }
+      catch (error) { result.errors.push(`raw evidence unreadable: ${pointer}: ${error.message}`); }
+    }
+  }
+  for (const item of loaded) {
+    const value = item.value;
+    const rawReceipts = Array.isArray(value?.receipts) ? value.receipts : Array.isArray(value?.evidence?.receipts) ? value.evidence.receipts : [];
+    const keys = rawReceipts.map((entry) => `${entry.key ?? ''}|${entry.text ?? ''}`);
+    if (new Set(keys).size !== keys.length) result.errors.push(`duplicate receipts in raw evidence: ${item.pointer}`);
+    if (value?.metrics && !sameJson(value.metrics, receipt.evidence?.metrics)) result.errors.push(`corrupted metrics in raw evidence: ${item.pointer}`);
+    if (value?.scan && receipt.provenance?.scan && !sameJson(value.scan, receipt.provenance.scan)) result.errors.push(`scan mismatch in raw evidence: ${item.pointer}`);
+  }
+  const factsPointer = receipt.provenance?.factsPath;
+  let facts = null;
+  if (factsPointer) {
+    const factsFile = trustedPath(factsPointer, roots);
+    if (!factsFile || !existsSync(factsFile)) result.unknown.push(`facts missing: ${factsPointer}`);
+    else { try { const input = JSON.parse(readFileSync(factsFile, 'utf8')); facts = input.facts ?? input; } catch (error) { result.errors.push(`facts unreadable: ${error.message}`); } }
+  }
+  if (facts) {
+    const expected = nightlyMetrics(facts);
+    if (!sameJson(receipt.evidence?.metrics, expected)) result.errors.push('metrics do not match independently loaded facts');
+  } else if (!loaded.length) result.unknown.push('no independently loadable raw facts');
+  const repoRoot = receipt.provenance?.repoRoot && trustedPath(receipt.provenance.repoRoot, roots);
+  const expectedCommit = receipt.provenance?.commit ?? receipt.provenance?.sourceRevision;
+  if (expectedCommit && repoRoot && existsSync(resolve(repoRoot, '.git'))) {
+    try {
+      const actual = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim();
+      if (actual !== expectedCommit) result.errors.push('git identity/commit mismatch');
+    } catch (error) { result.unknown.push(`git identity unavailable: ${error.message}`); }
+  } else if (expectedCommit) result.unknown.push('git identity evidence not supplied');
+  if (result.errors.length) result.status = 'unverified';
+  else if (result.unknown.length) result.status = 'unknown';
+  else { result.status = 'verified'; result.verified = true; }
+  return result;
 }
 
 /** Six independent tamper cases. Each case is checked by the receipt validator against

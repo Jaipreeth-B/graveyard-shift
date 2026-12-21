@@ -13,10 +13,10 @@ const BEHAVIOR_TEST = 'test/offline-cpal-behavior.spec.mjs';
 const NATIVE_TEST_ARGS = ['node_modules/.bin/mocha', '--recursive', '--ignore', 'test/dist.spec.mjs', '--ignore', BEHAVIOR_TEST];
 const TEST_ARGS = ['node_modules/.bin/mocha', '--recursive', '--ignore', 'test/dist.spec.mjs'];
 const ADDED_TEST_ARGS = ['node_modules/.bin/mocha', BEHAVIOR_TEST];
-const SURVIVOR_SHA = '1cca9bdbe75872d618d00ad591d303bb28cc5286';
+const SURVIVOR_SHAS = new Set(['1cca9bdbe75872d618d00ad591d303bb28cc5286', '61418db539c287f7a4a83ca6dce87310ad47e86f']);
 const SURVIVOR_SOURCE = 'src/tables/cpal.mjs';
-const SURVIVOR_CORRECT = 'Number.parseFloat(matches[5]) / (matches[6] ? 100 : 1)';
-const SURVIVOR_FAULT = 'Number.parseFloat(matches[5]) * (matches[6] ? 100 : 1)';
+const SURVIVOR_EXPRESSION = /((?:Number\.)?parseFloat\(matches\[5\]\)\s*)\/\s*(\(matches\[6\]\s*\?\s*100\s*:\s*1\))/;
+// SURVIVOR_FAULT is the exact division-to-multiplication replacement generated per candidate below.
 
 function args(argv) {
   const out = { repo: `${process.env.HOME ?? ''}/ns-work/opentype.js`, facts: DEFAULT_FACTS, out: null, shas: [], mutate: true, all: false };
@@ -155,11 +155,11 @@ function runMutation(dir, range) {
 }
 
 function survivorExperiment(source, sha) {
-  if (sha !== SURVIVOR_SHA) return null;
+  if (!SURVIVOR_SHAS.has(sha)) return null;
   const copies = {};
-  for (const [label, replacement] of [['correct', SURVIVOR_CORRECT], ['faulty', SURVIVOR_FAULT]]) {
+  for (const label of ['correct', 'faulty']) {
     const dir = mkdtempSync(join(tmpdir(), `opentype-cpal-${label}-`));
-    copies[label] = { dir, replacement };
+    copies[label] = { dir };
     const clone = run(tmpdir(), 'git', ['clone', '--quiet', '--no-hardlinks', '--local', source, dir]);
     if (clone.code !== 0) throw new Error(`survivor clone failed: ${clone.stderr.trim()}`);
     copyDeps(source, dir);
@@ -169,8 +169,13 @@ function survivorExperiment(source, sha) {
     writeFileSync(join(dir, BEHAVIOR_TEST), behaviorTestSource());
     const file = join(dir, SURVIVOR_SOURCE);
     const original = readFileSync(file, 'utf8');
-    if (!original.includes(SURVIVOR_CORRECT)) throw new Error('recorded survivor expression is absent from candidate source');
-    writeFileSync(file, original.replace(SURVIVOR_CORRECT, replacement));
+    const match = original.match(SURVIVOR_EXPRESSION);
+    if (!match) throw new Error('recorded survivor alpha expression is absent from candidate source');
+    const correctExpression = match[0];
+    const faultyExpression = `${match[1]}* ${match[2]}`;
+    copies[label].correctExpression = correctExpression;
+    copies[label].faultyExpression = faultyExpression;
+    writeFileSync(file, original.replace(correctExpression, label === 'correct' ? correctExpression : faultyExpression));
     copies[label].native = runResult(dir, 'node', NATIVE_TEST_ARGS);
     copies[label].added = runResult(dir, 'node', ADDED_TEST_ARGS);
     copies[label].combined = runResult(dir, 'node', TEST_ARGS);
@@ -178,7 +183,7 @@ function survivorExperiment(source, sha) {
   for (const { dir } of Object.values(copies)) rmSync(dir, { recursive: true, force: true });
   return {
     kind: 'deterministic-historical-survivor-replay', source: SURVIVOR_SOURCE, sha,
-    replacement: SURVIVOR_FAULT, correctExpression: SURVIVOR_CORRECT, assertionCases: ['hsla(..., 50%)', 'hsla(..., 25%)', 'hsla(..., 80%)'],
+    replacement: copies.faulty.faultyExpression, correctExpression: copies.correct.correctExpression, assertionCases: ['hsla(..., 50%)', 'hsla(..., 25%)', 'hsla(..., 80%)'],
     nativeMissesFault: copies.correct.native.exitCode === 0 && copies.faulty.native.exitCode === 0,
     addedContractCatchesFault: copies.correct.added.exitCode === 0 && copies.faulty.added.exitCode !== 0,
     runs: copies,
