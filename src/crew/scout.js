@@ -87,7 +87,7 @@ async function issuesFromMcp(mcpReader, config) {
  * When it falls back, `fallbackReason` holds the MCP error (token redacted, at most 300 chars).
  * @returns {Promise<{issue: object|null, source: 'mcp'|'api', candidates: number, fallbackReason?: string}>}
  */
-export async function scout({ config, mcpReader, sonarClient, exclude = [], token, crewMemory }) {
+export async function scout({ config, mcpReader, sonarClient, exclude = [], token, crewMemory, adaptiveOrder }) {
   let raw;
   let source = 'mcp';
   let fallbackReason;
@@ -102,7 +102,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
   const rules = new Set(config.allowedRules);
   const skip = new Set(exclude);
   let skippedPaths = 0;
-  const candidates = [];
+  let candidates = [];
   for (const i of raw) {
     const file = i.file ?? fileOf(i.component);
     if (!rules.has(i.rule) || (i.status !== undefined && i.status !== 'OPEN') || skip.has(i.key)) {
@@ -155,6 +155,19 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
 
   if (candidates.length === 0) return { issue: null, source, candidates: 0, skippedPaths, totalChecked, ...extra };
 
+  const orderAdaptively = (items) => {
+    if (typeof adaptiveOrder !== 'function') return items;
+    try {
+      const ordered = adaptiveOrder(items);
+      return Array.isArray(ordered) && ordered.length === items.length && ordered.every((item) => items.includes(item))
+        ? ordered
+        : items;
+    } catch {
+      // Adaptive scheduling is opt-in and advisory; an unavailable observation never blocks Scout.
+      return items;
+    }
+  };
+
   if (source === 'api' || !mcpReader) {
     candidates.sort((a, b) => {
       if (a.hasProvenMemory !== b.hasProvenMemory) {
@@ -168,6 +181,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       }
       return (a.line ?? 0) - (b.line ?? 0);
     });
+    candidates = orderAdaptively(candidates);
     const { key, rule, file, line, message, hash } = candidates[0];
     const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
     return {
@@ -241,6 +255,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
       }
       return (a.line ?? 0) - (b.line ?? 0);
     });
+    candidates = orderAdaptively(candidates);
     const { key, rule, file, line, message, hash } = candidates[0];
     const issue = { key, rule, file, line, message, ...(hash ? { hash } : {}) };
     return {
@@ -290,6 +305,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
     return (a.line ?? 0) - (b.line ?? 0);
   });
 
+  candidates = orderAdaptively(candidates);
   const best = candidates[0];
   const issue = { key: best.key, rule: best.rule, file: best.file, line: best.line, message: best.message, ...(best.hash ? { hash: best.hash } : {}) };
   return {

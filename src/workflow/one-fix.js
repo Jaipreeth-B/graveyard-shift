@@ -115,6 +115,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     now = () => new Date(),
     onLog,
     observe,
+    adaptiveOrder,
   } = deps;
   const runDir = (runId) =>
     openRunDir({ runsDir: config.runsDir, runId, now, secrets: token ? [token] : [], onLog });
@@ -132,7 +133,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     const rd = runDir(runId);
     const saved = rd.readState().steps.scout_pick;
     if (saved) return saved;
-    const picked = await scout({ config, mcpReader, sonarClient, exclude, ...(token ? { token } : {}) });
+    const picked = await scout({ config, mcpReader, sonarClient, exclude, adaptiveOrder, ...(token ? { token } : {}) });
     const result = {
       issue: picked.issue ?? null,
       source: picked.source ?? null,

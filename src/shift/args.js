@@ -1,7 +1,7 @@
 import { assertRunId, makeRunId } from '../run/run-dir.js';
 
 export const SHIFT_USAGE =
-  'Usage: node bin/shift.js [--shift-id ID] [--hours 6.5] [--max-fixes N] [--retry-refused] [--no-staging-scan] [--drill full|quick|off]';
+  'Usage: node bin/shift.js [--shift-id ID] [--hours 6.5] [--max-fixes N] [--retry-refused] [--adaptive-scout] [--no-staging-scan] [--drill full|quick|off]';
 
 function positiveNumber(name, value, integer) {
   const n = Number(value);
@@ -27,6 +27,7 @@ export function parseShiftArgs(argv, now = () => new Date()) {
     else if (name === '--hours') options.hours = positiveNumber('--hours', value(), false);
     else if (name === '--max-fixes') options.maxFixes = positiveNumber('--max-fixes', value(), true);
     else if (raw === '--retry-refused') options.retryRefused = true;
+    else if (raw === '--adaptive-scout') options.adaptiveScout = true;
     else if (raw === '--no-staging-scan') options.stagingScan = false;
     else if (name === '--drill') {
       const v = value();
@@ -46,6 +47,7 @@ export function shiftArgv({ shiftId, options = {} }) {
   if (options.hours !== undefined) argv.push('--hours', String(options.hours));
   if (options.maxFixes !== undefined) argv.push('--max-fixes', String(options.maxFixes));
   if (options.retryRefused) argv.push('--retry-refused');
+  if (options.adaptiveScout) argv.push('--adaptive-scout');
   if (options.stagingScan === false) argv.push('--no-staging-scan');
   if (options.drill !== undefined && options.drill !== 'full') argv.push('--drill', options.drill);
   return argv;

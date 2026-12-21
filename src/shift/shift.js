@@ -223,7 +223,7 @@ function isBefore(record, before) {
 
 /**
  * Observation-only historical simulation: three post-landing mutation refusals for the exact target/file
- * whose saved method ranges contain the incoming line produce a would-defer decision. It never changes Scout.
+ * whose saved method ranges contain the incoming line produce a would-defer decision.
  */
 export function adaptiveScoutObservation({ runsDir, issue, history = null, now = new Date(), deadline = null, before = null }) {
   const target = issue?.target ?? issue?.targetName ?? null;
@@ -561,6 +561,22 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     process.env.OMEGA_TOOL_JOURNAL_DIR = journal;
 
     const fixConfig = { ...activeTargetConfig, runsDir: dir, useFallback: ledger.provider === 'fallback' };
+    const adaptiveOrder = opts.adaptiveScout ? (candidates) => {
+      if (!Array.isArray(candidates) || candidates.length < 2) return candidates;
+      const decisions = candidates.map((candidate) => adaptiveScoutObservation({
+        runsDir: config.runsDir,
+        history: [...priorMutationHistory, ...completedMutationHistory(config.runsDir, { onlyShift: shiftId })],
+        issue: { ...candidate, target: activeTarget.name },
+        now: now(),
+        deadline: ledger.deadline,
+        before: { startedAt: ledger.startedAt, sequence: n },
+      }));
+      const eligible = candidates.filter((_, index) => !decisions[index]?.wouldDefer);
+      const deferred = candidates.filter((_, index) => decisions[index]?.wouldDefer);
+      // Deferred issues stay eligible as a conservative fallback when every candidate is deferred.
+      return eligible.length > 0 ? [...eligible, ...deferred] : candidates;
+    } : null;
+
     const observe = ({ issue, rd, runId: observedRunId }) => {
       try {
         const currentHistory = completedMutationHistory(config.runsDir, { onlyShift: shiftId });
@@ -597,7 +613,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     let result = null;
     let error = null;
     try {
-      result = await runOneFix({ config: fixConfig, deps: { ...deps, exclude, observe }, runId });
+      result = await runOneFix({ config: fixConfig, deps: { ...deps, exclude, observe, ...(adaptiveOrder ? { adaptiveOrder } : {}) }, runId });
       if (result?.status === 'failed') error = result.error ?? `workflow ${result.workflowStatus ?? 'failed'}`;
     } catch (err) {
       error = err?.message ?? String(err);

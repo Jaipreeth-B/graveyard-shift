@@ -45,6 +45,24 @@ test('scout picks the first allowed open issue from MCP', async () => {
   });
 });
 
+test('adaptive Scout reorders deferred overlaps after eligible issues and falls back when all defer', async () => {
+  const issues = [
+    { key: 'DEFER', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'defer', status: 'OPEN', textRange: { startLine: 2 } },
+    { key: 'KEEP', rule: 'javascript:S7773', component: 'proj:src/b.js', message: 'keep', status: 'OPEN', textRange: { startLine: 3 } },
+  ];
+  const ordered = await scout({
+    config, mcpReader: fakeReader(issues), sonarClient: noApi,
+    adaptiveOrder: (candidates) => [...candidates.filter((c) => c.key !== 'DEFER'), ...candidates.filter((c) => c.key === 'DEFER')],
+  });
+  assert.equal(ordered.issue.key, 'KEEP');
+
+  const fallback = await scout({
+    config, mcpReader: fakeReader(issues), sonarClient: noApi,
+    adaptiveOrder: () => [],
+  });
+  assert.equal(fallback.issue.key, 'DEFER');
+});
+
 test('scout honours exclude and allowedRules', async () => {
   const out = await scout({ config, mcpReader: fakeReader(mcpIssues), sonarClient: noApi, exclude: ['AAA-zzz-0003'] });
   assert.equal(out.issue.key, 'AAA-zzz-0002');
