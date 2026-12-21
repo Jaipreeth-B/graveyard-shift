@@ -14,7 +14,7 @@ const LOCAL_PROFILE = 'codex-work';
 const DEFAULT_PROFILE = 'openai-codex';
 const REQUIRED_MODEL = 'gpt-5.6-luna';
 
-function item(kind, message, blocker = kind === 'missing' || kind === 'blocked' || kind === 'stale') {
+function item(kind, message, blocker = kind === 'missing' || kind === 'blocked') {
   return { kind, message, blocker };
 }
 
@@ -153,7 +153,7 @@ export async function runPreflight(options = {}) {
     results.push(item('blocked', detail));
   }
   const live = [
-    item('unknown', 'live Sonar, GitHub, and Tirion permissions are not queried by this read-only preflight', false),
+    item('unknown', 'live Sonar, GitHub, and Tirion permissions are not queried by this read-only preflight; live remote and queue state must be rechecked before a real run', false),
     item('unknown', `Tirion primary=${config.tirionProviderProfile}/${config.tirionModel}; fallback=${config.tirionFallbackProfile}/${config.tirionFallbackModel}; same-provider fallback is not independent; authentication is not verified`, false),
   ];
   results.push(...live);

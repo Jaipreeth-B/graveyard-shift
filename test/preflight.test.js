@@ -51,6 +51,27 @@ test('preflight is read-only, derives snapshot breakdown, and passes a complete 
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
+test('preflight warns about a stale queue snapshot without blocking an otherwise correct checkout', async () => {
+  const f = await fixture();
+  try {
+    const report = await runPreflight({
+      repoRoot: f.root,
+      queuePath: f.queuePath,
+      env: { HOME: f.root, SONAR_TOKEN: 'present' },
+      config: {
+        gitBin: 'git', tirionBin: 'tirion', ghBin: 'gh', tokenFile: join(f.root, 'missing-token'),
+        tirionProviderProfile: 'codex-work', tirionModel: 'gpt-5.6-luna',
+        tirionFallbackProfile: 'openai-codex', tirionFallbackModel: 'gpt-5.6-luna',
+        targets: [{ name: 'mathjs', key: 'mathjs', repo: 'owner/mathjs', dir: f.target, stagingBranch: 'night-shift/staging', strykerConfigPath: join(f.root, 'stryker.json'), testCommand: ['node_modules/.bin/mocha'] }],
+      },
+      runCommand: commands({ sha: 'new-sha' }),
+    });
+    assert.equal(report.ok, true);
+    assert.equal(report.results.some((result) => result.kind === 'stale' && result.blocker), false);
+    assert.match(report.results.map((result) => result.message).join('\\n'), /saved queue SHA abc differs from local new-sha/);
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
 test('preflight reports wrong model and configured branch even without a queue snapshot', async () => {
   const f = await fixture();
   try {
