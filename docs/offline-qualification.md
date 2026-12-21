@@ -15,6 +15,14 @@ The experiment reads the 22-record recurring 135-mutant CPAL hold group plus the
 
 The receipt records baseline provenance, candidate SHA provenance, test and mutation results, historical-held versus distinct-SHA accounting, unknowns, and the exact command. It is local/offline: no SonarQube, GitHub, Tirion, or target push is used. Candidate SHAs and historical verdicts are never rewritten or declared cleared; this receipt is reconstructed local evidence only. If no candidate SHA is available, the documented fallback is to deduplicate recorded survivor mutations by exact source revision, location, operator, and replacement before executing them; this checkout has candidate SHAs for all 22 held records, so that fallback is not claimed as executed. Behavioral counterexamples and recurring-group/time-budget helpers are in `src/offline/evidence.js`; `npm test` covers them and the CPAL color contract when `~/ns-work/opentype.js` exists.
 
+The additive offline evidence command builds a local receipt without changing historical run files:
+
+```sh
+node bin/offline-evidence.js runs/2026-12-19T1623-shift/report-facts.json /tmp/graveyard-shift-receipt.json
+```
+
+The receipt includes recurring groups keyed by target, source revision, file, changed range, operator, location, and replacement; shared test evidence; 1/5/15-minute review queues; six independent tamper cases; precise saved-fact metrics; raw verification pointers; policy and provenance; and explicit historical limitations. `Timeout`, `Killed`, command failure, and zero-mutant outcomes remain separate. The dashboard exposes the same local metrics and a downloadable receipt. These are measured only from the files named in the receipt; they do not clear a historical hold or replace a full target gate.
+
 The existing replay remains the isolated crash-boundary qualification for the proving ground:
 
 ```sh

@@ -2,7 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { behavioralCounterexample, recurringMutationGroups, syntheticMutationChallenge, syntheticReportChallenge } from '../src/offline/evidence.js';
+import { behavioralCounterexample, changedLineRangesFromPatch, morningReviewWindows, mutationIdentity, recurringMutationGroups, syntheticMutationChallenge, syntheticReportChallenge, syntheticReportTamperChecks, validateReceipt } from '../src/offline/evidence.js';
+
+test('mutation identity and git patch mapping preserve raw evidence', () => {
+  assert.deepEqual(changedLineRangesFromPatch('@@ -2,3 +4,2 @@\n'), [[4, 5]]);
+  const identity = mutationIdentity({ status: 'Timeout', mutatorName: 'ArithmeticOperator', location: { start: { line: 4, column: 2 } }, replacement: 'x - 1' });
+  assert.equal(identity.status, 'Timeout');
+  assert.equal(identity.operator, 'ArithmeticOperator');
+  assert.equal(identity.location.start.line, 4);
+  assert.equal(identity.replacement, 'x - 1');
+  assert.equal(identity.raw.status, 'Timeout');
+});
 
 test('recurring mutation groups expose the shared CPAL refusal pattern without changing saved evidence', () => {
   const groups = recurringMutationGroups([
@@ -33,6 +43,12 @@ test('synthetic report challenge checks an independently inspectable mutation re
   const challenge = syntheticReportChallenge({ files: { 'src/cpal.mjs': { mutants: [{ status: 'Killed' }, { status: 'Survived' }] } } }, { killed: 1, survived: 1, noCoverage: 0 });
   assert.equal(challenge.pass, true);
   assert.deepEqual(challenge.actual, { killed: 1, survived: 1, noCoverage: 0 });
+});
+
+test('six tamper cases and review windows are independently inspectable', () => {
+  assert.equal(syntheticReportTamperChecks({ counts: { tried: 1, proven: 0, refused: 1 } }).length, 6);
+  assert.deepEqual(Object.keys(morningReviewWindows([])), ['1m', '5m', '15m']);
+  assert.equal(validateReceipt({ schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: 'now', command: 'x', evidence: {}, policy: {}, provenance: {}, rawPointers: [], historicalLimitations: [] }).valid, true);
 });
 
 test('synthetic mutation challenge reports a behavioral kill', () => {

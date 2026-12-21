@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { crossFixComparison, receiptForExperiment } from '../src/offline/evidence.js';
+import { crossFixComparison, mutationIdentity, receiptForExperiment, sharedQualifiedTests } from '../src/offline/evidence.js';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const DEFAULT_FACTS = join(ROOT, 'runs/2026-12-19T1623-shift/report-facts.json');
@@ -35,17 +35,18 @@ function passing(output) {
   return match ? Number(match[1]) : null;
 }
 
-function mutationSummary(text) {
+function mutationSummary(text, command = {}) {
   try {
     const report = JSON.parse(text);
-    const mutants = Object.values(report.files ?? {}).flatMap((file) => file.mutants ?? []);
-    const killed = mutants.filter((m) => m.status === 'Killed' || m.status === 'Timeout').length;
+    const mutants = Object.entries(report.files ?? {}).flatMap(([file, value]) => (value.mutants ?? []).map((mutant) => ({ file, ...mutant })));
+    const killed = mutants.filter((m) => m.status === 'Killed').length;
+    const timeouts = mutants.filter((m) => m.status === 'Timeout').length;
     const survived = mutants.filter((m) => m.status === 'Survived').length;
     const noCoverage = mutants.filter((m) => m.status === 'NoCoverage').length;
-    const total = killed + survived + noCoverage;
-    return { killed, survived, noCoverage, total, score: total ? killed / total : null };
+    const total = killed + timeouts + survived + noCoverage;
+    return { status: 'measured', killed, timeouts, survived, noCoverage, total, score: total ? (killed + timeouts) / total : null, rawMutants: mutants.map(mutationIdentity), commandFailure: command.code !== 0 ? { exitCode: command.code, stderr: command.stderr?.slice(-1000) } : null, zeroMutants: total === 0 };
   } catch (error) {
-    return { status: 'unknown', error: String(error?.message ?? error) };
+    return { status: 'unknown', error: String(error?.message ?? error), commandFailure: { exitCode: command.code, stderr: command.stderr?.slice(-1000) } };
   }
 }
 
@@ -57,6 +58,19 @@ function factCandidates(file) {
 
 function verifySha(repo, sha) {
   return run(repo, 'git', ['cat-file', '-e', `${sha}^{commit}`]).code === 0;
+}
+
+function candidateParent(repo, sha) {
+  const result = run(repo, 'git', ['rev-parse', `${sha}^`]);
+  return result.code === 0 ? result.stdout.trim() : null;
+}
+
+function changedRanges(repo, parent, candidate, file) {
+  if (!parent || !candidate || !file) return [];
+  const result = run(repo, 'git', ['diff', '--unified=0', parent, candidate, '--', file]);
+  if (result.code !== 0) return [];
+  return [...result.stdout.matchAll(/^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,(\d+))?/gm)]
+    .map((match) => [Number(match[1]), Number(match[1]) + Math.max(1, Number(match[2] ?? 1)) - 1]);
 }
 
 function copyDeps(source, destination) {
@@ -81,7 +95,7 @@ assert.equal(getPaletteColor(font, 0xffff), 'currentColor');
 `;
 }
 
-function qualifyOne(source, sha, line, mutate) {
+function qualifyOne(source, sha, line, mutate, ranges = []) {
   const dir = mkdtempSync(join(tmpdir(), 'opentype-qualification-'));
   try {
     const clone = run(tmpdir(), 'git', ['clone', '--quiet', '--no-hardlinks', '--local', source, dir]);
@@ -94,12 +108,13 @@ function qualifyOne(source, sha, line, mutate) {
     const checkout = run(dir, 'git', ['checkout', '--quiet', '--detach', sha]);
     if (checkout.code !== 0) throw new Error(`checkout failed: ${checkout.stderr.trim()}`);
     const tests = run(dir, 'node', TEST_ARGS);
-    const result = { sha, line, provenance: 'actual commit SHA', status: tests.code === 0 ? 'measured' : 'test-failed', tests: { exitCode: tests.code, passing: passing(`${tests.stdout}\n${tests.stderr}`) }, mutation: null, unknowns: [] };
+    const result = { sha, line, ranges, provenance: 'actual commit SHA', status: tests.code === 0 ? 'measured' : 'test-failed', tests: { command: TEST_ARGS.join(' '), exitCode: tests.code, passing: passing(`${tests.stdout}\n${tests.stderr}`), stderr: tests.stderr.slice(-1000) }, mutation: null, unknowns: [] };
     if (mutate && tests.code === 0) {
       const report = join(dir, 'reports', 'mutation.json');
       mkdirSync(join(dir, 'reports'), { recursive: true });
-      const mutation = run(dir, 'node_modules/.bin/stryker', ['run', 'config/offline-stryker.json', '--mutate', `src/tables/cpal.mjs:${line}-${line}`, '--concurrency', '1']);
-      result.mutation = existsSync(report) ? mutationSummary(readFileSync(report, 'utf8')) : { status: 'unknown', exitCode: mutation.code, diagnostic: (mutation.stderr || mutation.stdout).slice(-1000) };
+      const [start, end] = ranges[0] ?? [line, line];
+      const mutation = run(dir, 'node_modules/.bin/stryker', ['run', 'config/offline-stryker.json', '--mutate', `src/tables/cpal.mjs:${start}-${end}`, '--concurrency', '1']);
+      result.mutation = existsSync(report) ? mutationSummary(readFileSync(report, 'utf8'), mutation) : { status: 'unknown', exitCode: mutation.code, commandFailure: { exitCode: mutation.code, stderr: (mutation.stderr || mutation.stdout).slice(-1000) }, diagnostic: (mutation.stderr || mutation.stdout).slice(-1000) };
       if (result.mutation.status === 'unknown') result.unknowns.push('Stryker did not produce a readable report');
       else if (result.mutation.total === 0) result.unknowns.push('no applicable Stryker mutant at the recorded candidate line');
     } else if (mutate) result.unknowns.push('mutation not run because behavioral tests failed');
@@ -125,15 +140,24 @@ function main() {
   const uniqueRequested = [...new Set(requested)];
   const available = uniqueRequested.filter((sha) => verifySha(source, sha));
   const unknownShas = uniqueRequested.filter((sha) => !verifySha(source, sha));
-  const baseline = available.length ? run(source, 'git', ['rev-parse', `${available[0]}^`]).stdout.trim() : null;
-  if (!baseline) throw new Error('No candidate parent is available to establish an unmodified baseline');
-  const baselineResult = qualifyOne(source, baseline, null, false);
-  if (baselineResult.status !== 'measured') throw new Error(`Unmodified baseline failed behavioral tests: ${JSON.stringify(baselineResult)}`);
-  const results = available.map((sha) => qualifyOne(source, sha, bySha.get(sha)?.issue?.line ?? null, options.mutate));
+  const parents = new Map(available.map((sha) => [sha, candidateParent(source, sha)]));
+  if ([...parents.values()].some((parent) => !parent)) throw new Error('A candidate has no readable parent baseline');
+  const baselineResults = new Map();
+  for (const parent of new Set(parents.values())) {
+    const result = qualifyOne(source, parent, null, false);
+    if (result.status !== 'measured') throw new Error(`Unmodified baseline failed behavioral tests: ${JSON.stringify(result)}`);
+    baselineResults.set(parent, result);
+  }
+  const results = available.map((sha) => {
+    const fix = bySha.get(sha);
+    const ranges = changedRanges(source, parents.get(sha), sha, fix?.issue?.file ?? 'src/tables/cpal.mjs');
+    const line = ranges[0]?.[0] ?? fix?.issue?.line ?? null;
+    return { ...qualifyOne(source, sha, line, options.mutate, ranges), parent: parents.get(sha), baseline: baselineResults.get(parents.get(sha)) };
+  });
   const receipt = receiptForExperiment({
     command: `node tools/qualify-opentype.js ${process.argv.slice(2).join(' ')}`,
     source,
-    baseline: { ...baselineResult, provenance: 'actual parent SHA of first candidate; run before candidates' },
+    baselines: [...baselineResults.entries()].map(([sha, result]) => ({ sha, ...result, provenance: 'actual parent SHA for each candidate using this parent' })),
     candidates: results,
     accounting: {
       historicalHeldRecords: historicalHeld.length,
@@ -146,7 +170,12 @@ function main() {
       executionMode: available.length ? 'candidate SHAs qualified' : 'recorded survivor mutations would be deduplicated; no candidate SHA available',
     },
     crossFix: crossFixComparison(results),
+    sharedQualifiedTests: sharedQualifiedTests(results),
     unknowns: unknownShas.map((sha) => ({ sha, reason: 'not present in local checkout' })),
+    policy: { historicalVerdictsChanged: false, zeroMutantsAreNotPass: true, timeoutIsSeparateFromKill: true },
+    provenance: { source: 'local git checkout', candidateParents: 'git rev-parse SHA^', changedRanges: 'git diff --unified=0 parent candidate' },
+    historicalLimitations: ['reconstructed local evidence is not the historical Sonar/Stryker gate', 'missing raw reports remain unknown'],
+    rawPointers: results.map((result) => ({ sha: result.sha, parent: result.parent, ranges: result.ranges, rawMutants: result.mutation?.rawMutants ?? [] })),
     reconstructed: true,
     reconstructionNote: 'isolated local replay of actual commit SHAs with injected CPAL behavioral assertions; not the historical runner receipt; historical verdicts remain unchanged',
   });
