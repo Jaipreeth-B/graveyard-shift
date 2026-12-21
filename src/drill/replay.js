@@ -45,7 +45,7 @@ export function createReplayConfig({ workspace, runsDir, repoRoot, home, pushSta
  * @param {{ issues: Array<object> }} recorded
  * @param {{ issueKey: string }} options
  */
-export function createRecordedSonarClient(recorded, { issueKey, receiptPath = null } = {}) {
+export function createRecordedSonarClient(recorded, { issueKey, receiptPath = null, onReceiptWrite } = {}) {
   const calls = { addComment: [], setTags: [], deleteBranch: [] };
   const issues = recorded?.issues ?? [];
   let stagingCount = 0;
@@ -54,7 +54,10 @@ export function createRecordedSonarClient(recorded, { issueKey, receiptPath = nu
     try { return JSON.parse(readFileSync(receiptPath, 'utf8')); } catch { return { receipts: [], tags: {} }; }
   };
   const saveReceipt = (value) => {
-    if (receiptPath) writeFileSync(receiptPath, `${JSON.stringify(value, null, 2)}\n`);
+    if (receiptPath) {
+      writeFileSync(receiptPath, `${JSON.stringify(value, null, 2)}\n`);
+      onReceiptWrite?.();
+    }
   };
 
   return {

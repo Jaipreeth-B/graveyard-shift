@@ -89,6 +89,24 @@ describe('replay module', () => {
     assert.strictEqual(sonarClient.calls.deleteBranch.length, 1);
   });
 
+  it('notifies the replay drill immediately after a durable receipt write', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'gs-receipt-hook-test-'));
+    try {
+      const receiptPath = join(tempDir, 'receipt.json');
+      let observed = null;
+      const sonar = createRecordedSonarClient(
+        { issues: [{ key: 'issue-1', tags: [] }] },
+        { issueKey: 'issue-1', receiptPath, onReceiptWrite: () => {
+          observed = JSON.parse(readFileSync(receiptPath, 'utf8'));
+        } },
+      );
+      await sonar.addComment('issue-1', 'one receipt');
+      assert.deepStrictEqual(observed.receipts, [{ key: 'issue-1', text: 'one receipt' }]);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('persistent recorded Sonar receipts survive a worker failure and dedupe recovery', async () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'gs-receipt-test-'));
     try {

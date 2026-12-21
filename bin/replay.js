@@ -59,18 +59,38 @@ async function runWorker(optsJson) {
   } = await loadModules();
 
   const opts = JSON.parse(optsJson);
-  const { runsDir, workspace, repoRoot, home, shiftId, afterPush = false, receiptPath, pushAuditPath, killMarkerPath } = opts;
+  const {
+    runsDir, workspace, repoRoot, home, shiftId,
+    afterPush = false, afterReceipt = false,
+    receiptPath, pushAuditPath, killMarkerPath, receiptKillMarkerPath,
+  } = opts;
 
   const recordedSonar = JSON.parse(readFileSync(join(repoRoot, 'drill', 'replay', 'recorded-sonar.json'), 'utf8'));
   const recordedFix = JSON.parse(readFileSync(join(repoRoot, 'drill', 'replay', 'recorded-fix.json'), 'utf8'));
 
-  const replayConfig = createReplayConfig({ workspace, runsDir, repoRoot, home, pushStaging: afterPush });
+  const replayConfig = createReplayConfig({
+    workspace,
+    runsDir,
+    repoRoot,
+    home,
+    pushStaging: afterPush || afterReceipt,
+  });
   const realGit = defaultGit(replayConfig);
   const git = (args) => {
     if (args[0] === 'push' && pushAuditPath) appendFileSync(pushAuditPath, `${JSON.stringify({ args, at: new Date().toISOString() })}\n`);
     return realGit(args);
   };
-  const sonarClient = createRecordedSonarClient(recordedSonar, { issueKey: recordedFix.issueKey, receiptPath });
+  const receiptWriteHook = afterReceipt ? () => {
+    if (existsSync(receiptKillMarkerPath)) return;
+    writeFileSync(receiptKillMarkerPath, `${JSON.stringify({ event: 'after-receipt-kill' })}\n`);
+    console.log('PLANNED DRILL: SIGKILL immediately after first persistent receipt write, before workflow checkpoint');
+    process.kill(process.pid, 'SIGKILL');
+  } : undefined;
+  const sonarClient = createRecordedSonarClient(recordedSonar, {
+    issueKey: recordedFix.issueKey,
+    receiptPath,
+    onReceiptWrite: receiptWriteHook,
+  });
   const surgeon = createRecordedSurgeon(recordedFix, { git });
 
   const targetIssue = recordedSonar.issues.find((i) => i.key === recordedFix.issueKey);
@@ -142,7 +162,10 @@ async function runWorker(optsJson) {
   return res;
 }
 
-async function runSupervisor(keep, afterPush = false) {
+async function runSupervisor(keep, mode = 'none') {
+  const afterPush = mode === 'after-push';
+  const afterReceipt = mode === 'after-receipt';
+  const recoveryDrill = afterPush || afterReceipt;
   console.log('=== GRAVEYARD SHIFT — JUDGE REPLAY ===');
   console.log(
     "REPLAY (recorded SonarQube results) — no Tirion calls, no tokens, no SonarQube/GitHub/Gemini network. Only network use: npm install of this repo's dependencies if missing, and of the proving-ground test tools (mocha + Stryker) from the npm registry.",
@@ -174,12 +197,13 @@ async function runSupervisor(keep, afterPush = false) {
     const receiptPath = join(tempDir, 'recorded-sonar-receipt.json');
     const pushAuditPath = join(tempDir, 'push-audit.jsonl');
     const killMarkerPath = join(tempDir, 'after-push-kill.json');
-    if (afterPush) {
+    const receiptKillMarkerPath = join(tempDir, 'after-receipt-kill.json');
+    if (recoveryDrill) {
       const bareRemote = join(tempDir, 'remote.git');
       execFileSync('git', ['init', '--bare', '-q', bareRemote], { cwd: tempDir });
       execFileSync('git', ['remote', 'add', 'origin', bareRemote], { cwd: workspace });
       execFileSync('git', ['push', '-q', '-u', 'origin', 'staging'], { cwd: workspace });
-      console.log('AFTER-PUSH DRILL: temporary local bare remote enabled');
+      console.log(`${mode.toUpperCase()} DRILL: temporary local bare remote enabled`);
     }
 
     console.log('Installing proving-ground test tools (mocha, Stryker)...');
@@ -187,8 +211,9 @@ async function runSupervisor(keep, afterPush = false) {
 
     const shiftId = 'replay';
     const workerOpts = {
-      tempDir, runsDir, workspace, repoRoot: REPO_ROOT, home: tempDir, shiftId, afterPush,
-      receiptPath, pushAuditPath, killMarkerPath,
+      tempDir, runsDir, workspace, repoRoot: REPO_ROOT, home: tempDir, shiftId,
+      afterPush, afterReceipt,
+      receiptPath, pushAuditPath, killMarkerPath, receiptKillMarkerPath,
     };
     const binPath = fileURLToPath(import.meta.url);
 
@@ -269,19 +294,20 @@ async function runSupervisor(keep, afterPush = false) {
     const hasDone = existsSync(donePath);
     const isProven = state?.steps?.prover_prove?.proven === true && state?.steps?.prover_land?.outcome === 'proven';
     const successfulLanding = isProven && hasDone;
-    const audit = afterPush && existsSync(pushAuditPath)
+    const audit = recoveryDrill && existsSync(pushAuditPath)
       ? readFileSync(pushAuditPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
       : [];
-    const receipt = afterPush && existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) : { receipts: [] };
-    const remoteSha = afterPush ? execFileSync('git', ['rev-parse', 'origin/staging'], { cwd: workspace, encoding: 'utf8' }).trim() : null;
-    const landedShas = afterPush ? [...new Set([state?.steps?.prover_land?.stagingCommit, remoteSha].filter(Boolean))] : [];
-    const surgeonExecutions = afterPush
+    const receipt = recoveryDrill && existsSync(receiptPath) ? JSON.parse(readFileSync(receiptPath, 'utf8')) : { receipts: [] };
+    const remoteSha = recoveryDrill ? execFileSync('git', ['rev-parse', 'origin/staging'], { cwd: workspace, encoding: 'utf8' }).trim() : null;
+    const landedShas = recoveryDrill ? [...new Set([state?.steps?.prover_land?.stagingCommit, remoteSha].filter(Boolean))] : [];
+    const surgeonExecutions = recoveryDrill
       ? readFileSync(fix01LogPath, 'utf8').split('\n').filter((line) => line.includes('"event":"surgeon.fixed"')).length
       : 0;
-    if (afterPush) {
-      console.log(`AFTER-PUSH AUDIT: landed SHAs=${landedShas.length}, receipts=${receipt.receipts?.length ?? 0}, Surgeon executions=${surgeonExecutions}, pushes=${audit.length}`);
+    if (recoveryDrill) {
+      console.log(`${mode.toUpperCase()} AUDIT: landed SHAs=${landedShas.length}, receipts=${receipt.receipts?.length ?? 0}, Surgeon executions=${surgeonExecutions}, pushes=${audit.length}`);
     }
-    const afterPushOk = !afterPush || (existsSync(killMarkerPath) && landedShas.length === 1 && (receipt.receipts?.length ?? 0) === 1 && surgeonExecutions === 1 && audit.length === 1);
+    const killObserved = afterPush ? existsSync(killMarkerPath) : afterReceipt ? existsSync(receiptKillMarkerPath) : false;
+    const recoveryDrillOk = !recoveryDrill || (killObserved && landedShas.length === 1 && (receipt.receipts?.length ?? 0) === 1 && surgeonExecutions === 1 && audit.length === 1);
     const summary = summaryText(state, {
       tirionCalls: 0,
       spendUsd: 0,
@@ -290,7 +316,7 @@ async function runSupervisor(keep, afterPush = false) {
     });
     console.log('\n' + summary);
 
-    const ok = successfulLanding && (afterPush ? afterPushOk : killed) && code === 0;
+    const ok = successfulLanding && (recoveryDrill ? recoveryDrillOk : killed) && code === 0;
 
     return ok ? 0 : 1;
   } finally {
@@ -309,7 +335,8 @@ async function main() {
     return 0;
   }
   const keep = argv.includes('--keep');
-  return runSupervisor(keep, argv.includes('--after-push'));
+  const mode = argv.includes('--after-receipt') ? 'after-receipt' : argv.includes('--after-push') ? 'after-push' : 'none';
+  return runSupervisor(keep, mode);
 }
 
 main().then(
