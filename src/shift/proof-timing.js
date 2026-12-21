@@ -1,5 +1,6 @@
 /** Conservative, observation-only proof timing projection for Scout. */
 export const DEFAULT_HANDOVER_RESERVE_SECONDS = 300;
+export const REPORT_RESERVE_SECONDS = 300;
 export const MIN_PROOF_TIMING_SAMPLES = 5;
 
 function finitePositive(value) {

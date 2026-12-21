@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readToken } from '../config.js';
@@ -299,6 +300,16 @@ function boundedDiagnostics(stdout, stderr, maxChars = 1600) {
 
 async function runTests({ fix, config, exec }) {
   const cwd = config.targetDir;
+  if (config.currentTarget?.name === 'validator.js' && exec === spawnExec) {
+    const build = await exec('npm', ['run', 'build'], { cwd, timeoutMs: config.commandTimeoutMs });
+    if (build.code !== 0) {
+      return {
+        pass: false,
+        reason: `build failed (exit ${build.code})`,
+        evidence: { buildExitCode: build.code, seconds: build.seconds, tail: lastLines(build.stdout + build.stderr) },
+      };
+    }
+  }
   const [cmd, ...args] = config.targetTestCommand;
   const r = await exec(cmd, args, { cwd, timeoutMs: config.commandTimeoutMs });
   const passing = passingCount(`${r.stdout}\n${r.stderr}`);
@@ -335,6 +346,7 @@ async function runMutation({ fix, config, exec }) {
     // Never accept a report left by an earlier attempt or by a stale checkout.
     await rm(reportPath, { force: true });
     const args = ['run', config.strykerConfigPath, '--mutate', mutate];
+    if (exec === spawnExec) args.push('--tempDirName', `.stryker-tmp/gs-${randomUUID()}`, '--cleanTempDir', 'always');
     if (config.shiftAttempt === 2 || attempt === 2) args.push('--concurrency', '1');
     r = await exec('node_modules/.bin/stryker', args, { cwd, timeoutMs: config.commandTimeoutMs });
 
@@ -578,13 +590,44 @@ export function pullRequestKey(branch) {
 }
 
 /** Runs one scan and waits for its CE task. Returns { ok, record, reason?, logTail? }. */
+function taskMatchesScan(task, opts, scanResult) {
+  const expectedProject = opts.projectKey;
+  const expectedBranch = opts.branch;
+  const expectedPullRequest = opts.pullRequest?.key;
+  const project = task?.componentKey ?? task?.component?.key ?? scanResult?.reportTask?.projectKey;
+  const branch = task?.branch ?? task?.branchName;
+  const pullRequest = task?.pullRequestKey ?? task?.pullRequest;
+  if (project && project !== expectedProject) return { ok: false, reason: `project ${project} does not match ${expectedProject}` };
+  if (expectedBranch && branch && branch !== expectedBranch) return { ok: false, reason: `branch ${branch} does not match ${expectedBranch}` };
+  if (expectedPullRequest && pullRequest && String(pullRequest) !== String(expectedPullRequest)) return { ok: false, reason: `pull request ${pullRequest} does not match ${expectedPullRequest}` };
+  return { ok: true };
+}
+
 async function scanAndWait({ scan, sonarClient, label, opts }) {
   const s = await scan(opts);
   const record = { seconds: s.seconds ?? null, ceTaskId: s.ceTaskId ?? null, gate: null };
+  if (s.reportTask) {
+    Object.assign(record, {
+      projectKey: opts.projectKey, branch: opts.branch ?? null, pullRequest: opts.pullRequest?.key ?? null,
+      candidateSha: opts.commit ?? null, reportTask: s.reportTask,
+    });
+  }
   if (!s.ok || !s.ceTaskId) {
     return { ok: false, record, reason: `SonarQube ${label} scan failed (exit ${s.exitCode})`, logTail: s.logTail };
   }
   const task = await sonarClient.waitForCeTask(s.ceTaskId);
+  if (task?.id != null && String(task.id) !== String(s.ceTaskId)) {
+    return { ok: false, record, reason: `SonarQube ${label} task identity mismatch: task ${task.id} does not match ${s.ceTaskId}` };
+  }
+  if (s.reportTask && task?.analysisId == null) {
+    return { ok: false, record, reason: `SonarQube ${label} task identity mismatch: missing CE analysis ID` };
+  }
+  if (s.reportTask || task?.analysisId != null) {
+    record.analysisId = task?.analysisId ?? null;
+    record.taskStatus = task?.status ?? null;
+  }
+  const identity = taskMatchesScan(task, opts, s);
+  if (!identity.ok) return { ok: false, record, reason: `SonarQube ${label} task identity mismatch: ${identity.reason}` };
   if (task?.status !== 'SUCCESS') {
     return { ok: false, record, reason: `SonarQube ${label} analysis ${task?.status ?? 'unknown'}` };
   }
@@ -601,6 +644,7 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
   const common = {
     cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token, timeoutMs: config.commandTimeoutMs,
     sources: config.sonarSources ?? 'src', tests: config.sonarTests ?? 'test',
+    ...(scan === runScan ? { commit: fix.commit } : {}),
   };
   const evidence = { branchScan: null, pullRequestScan: null };
 
@@ -615,7 +659,9 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
   const issueGone = issueGoneRes.ok;
   const removedCount = issueGoneRes.removedCount;
   const newIssues = findNewIssues(fixIssues, stagingIssues, issue);
-  const branchGate = await sonarClient.qualityGate({ projectKey, branch: fix.branch });
+  const branchGate = await sonarClient.qualityGate(b.record.analysisId != null
+    ? { analysisId: b.record.analysisId }
+    : { projectKey, branch: fix.branch });
   evidence.branchScan.gate = branchGate.status ?? null;
   Object.assign(evidence, {
     issueGone,
@@ -634,14 +680,25 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
   if (!p.ok) {
     return { pass: false, reason: p.reason, evidence: { ...evidence, ...(p.logTail ? { logTail: p.logTail } : {}) } };
   }
-  const gate = await sonarClient.qualityGate({ projectKey, pullRequest: key });
+  const gate = await sonarClient.qualityGate(p.record.analysisId != null
+    ? { analysisId: p.record.analysisId }
+    : { projectKey, pullRequest: key });
   evidence.pullRequestScan.gate = gate.status ?? null;
+  if (gate.analysisId != null || p.record.analysisId != null) {
+    evidence.pullRequestScan.gateAnalysisId = gate.analysisId ?? null;
+    evidence.pullRequestScan.analysisIdMatch = gate.analysisId == null || !p.record.analysisId
+      ? null
+      : gate.analysisId === p.record.analysisId;
+  }
   const full = {
     ...evidence,
     gate: gate.status,
     gateSource: `pullRequest ${key}`,
     failedConditions: gate.failedConditions ?? [],
   };
+  if (evidence.pullRequestScan.analysisIdMatch === false) {
+    return { pass: false, reason: `quality gate analysis ${gate.analysisId} does not match CE analysis ${p.record.analysisId}`, evidence: full };
+  }
   if (gate.status !== 'OK') {
     const why = full.failedConditions.length ? `: ${full.failedConditions.join(', ')}` : '';
     return { pass: false, reason: `quality gate ${gate.status}${why}`, evidence: full };

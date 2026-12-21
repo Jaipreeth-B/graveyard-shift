@@ -35,6 +35,7 @@ export TIRION_BUILD_PROVIDER_PROFILE="openai-codex"
 export TIRION_MODEL="gpt-5.6-luna"
 export TIRION_FALLBACK_PROFILE="openai-codex"
 export TIRION_FALLBACK_MODEL="gpt-5.6-luna"
+export GS_REVIEW_LAB="${GS_REVIEW_LAB:-1}"
 
 SHIFT_ID="${NORMALIZED_ARGS[1]}"
 printf 'preflight: shift=%s provider=%s model=%s fallback=%s/%s adaptive-scout=1 TZ=%s\n' \

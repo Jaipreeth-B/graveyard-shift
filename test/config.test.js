@@ -5,6 +5,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { isPathAllowed, loadConfig, readToken } from '../src/config.js';
 import { configForTarget } from '../src/shift/shift.js';
 
@@ -49,7 +50,7 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.targetRepo, 'MohanaKrishna090033/validator.js');
   assert.equal(c.targetMainBranch, 'master');
   assert.equal(c.openPr, true);
-  assert.equal(c.targets.length, 5);
+  assert.equal(c.targets.length, 7);
   assert.equal(c.targets[0].key, 'mohanakrishna090033_validator-night-shift');
   assert.equal(c.targets[0].dir, '/home/x/ns-work/validator.js');
   assert.ok(Object.isFrozen(c));
@@ -116,7 +117,7 @@ test('TARGETS_JSON inline array and file path both parse', async () => {
 
 test('unset TARGETS_JSON uses config/targets.json if present', () => {
   const c = loadConfig({ HOME: '/home/x' });
-  assert.equal(c.targets.length, 5);
+  assert.equal(c.targets.length, 7);
   assert.equal(c.targets[0].key, c.targetProjectKey);
   assert.equal(c.targets[0].dir, c.targetDir);
   assert.equal(c.targets[0].stagingBranch, c.stagingBranch);
@@ -184,7 +185,7 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   const c = loadConfig({ TARGETS_JSON: targetsFile, HOME: '/home/x' });
   const byName = Object.fromEntries(c.targets.map((t) => [t.name, t]));
 
-  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs', 'mathjs']);
+  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs', 'mathjs', 'PapaParse', 'moment']);
 
   const opentype = byName['opentype.js'];
   assert.equal(opentype.dir, '/home/x/ns-work/opentype.js');
@@ -242,7 +243,6 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
     'node_modules/.bin/jest',
     '--coverage',
     '--coverageReporters=lcov',
-    '--testNamePattern=^(?!DST edge cases vs moment parses the fall-back overlap the same way as moment$)',
   ]);
 
   const mathjs = byName.mathjs;
@@ -251,7 +251,7 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   assert.equal(mathjs.repo, 'MohanaKrishna090033/mathjs');
   assert.equal(mathjs.stagingBranch, 'night-shift/staging');
   assert.equal(mathjs.mainBranch, 'develop');
-  assert.equal(mathjs.strykerConfigPath.endsWith('config/stryker.mathjs.json'), true);
+  assert.equal(mathjs.strykerConfigPath.endsWith('config/stryker.mathjs.cjs'), true);
   assert.deepEqual(mathjs.testCommand, ['node_modules/.bin/mocha', 'test/unit-tests', '--recursive']);
   assert.equal(mathjs.sonarSources, 'src');
   assert.equal(mathjs.sonarTests, 'test');
@@ -260,6 +260,20 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   assert.deepEqual(mathjs.priorRefusalKeys, ['AaKNymFBi3wRhyAgsw_z', 'AaKNymH9i3wRhyAgsw_6']);
   assert.deepEqual(configForTarget(c, mathjs).priorRefusalKeys, mathjs.priorRefusalKeys);
   assert.equal(byName.dayjs.priorRefusalKeys, undefined);
+});
+
+test('mathjs Stryker config uses the pinned local Mocha runner plugin', () => {
+  const require = createRequire(import.meta.url);
+  const configPath = new URL('../config/stryker.mathjs.cjs', import.meta.url);
+  const stryker = require(fileURLToPath(configPath));
+  assert.equal(stryker.testRunner, 'mocha');
+  assert.deepEqual(stryker.mochaOptions.spec, ['test/unit-tests/**/*.test.js']);
+  assert.equal(stryker.coverageAnalysis, 'perTest');
+  assert.equal(stryker.concurrency, 2);
+  assert.equal(stryker.timeoutMS, 60000);
+  assert.equal(stryker.disableTypeChecks, false);
+  assert.equal(stryker.plugins.length, 1);
+  assert.match(stryker.plugins[0], /tools[\\/]math-mutation[\\/]node_modules[\\/]@stryker-mutator[\\/]mocha-runner[\\/]dist[\\/]src[\\/]index\.js$/);
 });
 
 test('TARGETS_JSON entry without sonarSources/sonarTests defaults to src/test', () => {

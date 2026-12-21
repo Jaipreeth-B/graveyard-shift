@@ -396,6 +396,34 @@ test('a failed Surgeon tells Scout and Prover skips', async () => {
   }
 });
 
+test('shift attempt one retries a correctable empty Surgeon patch', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    const { deps } = fakeDeps({ fix: { ok: false, reason: 'no hunks found for src/lib/isInt.js' } });
+    const out = await runOneFix({ config: { ...config, shiftAttempt: 1 }, deps, runId: RUN_ID });
+    assert.equal(out.status, 'failed');
+    assert.match(out.error, /Correctable patch: no hunks found for src\/lib\/isInt\.js/);
+    const log = await readLines(join(runDir, 'log.jsonl'));
+    assert.ok(log.some((l) => l.message === 'Surgeon gave up: no hunks found for src/lib/isInt.js'));
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('workflow persists a no-model Surgeon failure for the shift quota handler', async () => {
+  const { config, runsDir, runDir } = await setup();
+  try {
+    const reason = 'no model available for configured provider';
+    const { deps } = fakeDeps({ fix: { ok: false, infra: true, reason } });
+    const out = await runOneFix({ config, deps, runId: RUN_ID });
+    assert.equal(out.status, 'finished');
+    assert.equal((await readJson(join(runDir, 'state.json'))).steps.surgeon_fix.reason, reason);
+    assert.equal((await readJson(join(runDir, 'done.json'))).outcome, 'nothing to land');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('a crashed step leaves a checkpoint and the next run resumes without repeating finished steps', async () => {
   const { config, runsDir, runDir } = await setup();
   try {

@@ -69,6 +69,16 @@ def run(command: list[str], cwd: Path, **options) -> sp.CompletedProcess:
     return sp.run(command, cwd=cwd, check=True, timeout=150, **options)
 
 
+def format_spec(recipe: dict) -> str:
+    """Format the fixed review test; recipe text is never treated as code input."""
+    return f"""const assert = require('node:assert/strict')
+const Parser = require('./{recipe['file']}')
+it('protects {recipe['file']} line {recipe['line']}', async () => {{
+ {recipe['body']}
+}})
+"""
+
+
 def load_recorded_cases(run_dir: Path) -> list[dict]:
     by_file = {recipe["file"]: recipe for recipe in RECIPES}
     cases = []
@@ -104,12 +114,7 @@ def qualify_case(case: dict, exceljs: Path, out: Path) -> dict:
         lines = candidate.splitlines(True)
         require(lines[recipe["line"] - 1].count(recipe["pattern"]) == 1, f"ambiguous mutation for {case['id']}")
         lines[recipe["line"] - 1] = lines[recipe["line"] - 1].replace(recipe["pattern"], recipe["mutant"])
-        spec = f"""const assert = require('node:assert/strict')
-const Parser = require('./{recipe['file']}')
-it('protects {recipe['file']} line {recipe['line']}', async () => {{
- {recipe['body']}
-}})
-"""
+        spec = format_spec(recipe)
         (work / "spec.cjs").write_text(spec)
         (work / "verify.cjs").write_text(f"""let count = 0
 global.it = (_, fn) => {{ count += 1; global.result = fn() }}

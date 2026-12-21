@@ -7,10 +7,18 @@ export const DEFAULT_RESTART_DELAYS_MS = Object.freeze([10_000, 30_000, 60_000])
 export const MAX_RESTARTS = 20;
 /** bin/shift.js exits with this code when a live crew holds the shift lock; the supervisor does not restart then. */
 export const LOCKED_EXIT_CODE = 3;
+export const MAX_DUPLICATE_FAILURES = 3;
 const SIGNAL_EXIT_CODES = Object.freeze({ SIGINT: 130, SIGTERM: 143 });
 
 const defaultKillGroup = (pgid, signal) => { process.kill(-pgid, signal); };
 const seconds = (ms) => `${Math.round(ms / 10) / 100}s`;
+
+export function classifySupervisorFailure(code, signal) {
+  if (signal) return { kind: signal === 'SIGKILL' ? 'crash' : 'signal', fingerprint: `signal:${signal}` };
+  if (code === LOCKED_EXIT_CODE) return { kind: 'lock', fingerprint: `exit:${code}` };
+  if (code === 0) return { kind: 'clean', fingerprint: 'exit:0' };
+  return { kind: 'exit', fingerprint: `exit:${code ?? 'unknown'}` };
+}
 
 /**
  * Keeps a shift crew running: spawns `node <childArgv...>` (stdio inherited) and restarts it when it stops before
@@ -25,6 +33,7 @@ const seconds = (ms) => `${Math.round(ms / 10) / 100}s`;
  */
 export function superviseShift({
   runsDir, shiftId, childArgv, delaysMs = DEFAULT_RESTART_DELAYS_MS, maxRestarts = MAX_RESTARTS,
+  maxDuplicateFailures = MAX_DUPLICATE_FAILURES,
   now = () => new Date(), onLog, spawn = realSpawn, env = process.env, killGroup = defaultKillGroup,
 }) {
   const shift = openRunDir({ runsDir, runId: shiftId, now, onLog });
@@ -34,6 +43,7 @@ export function superviseShift({
   let child = null;
   let stopped = null;
   let restarts = 0;
+  const duplicateFailures = new Map();
   let wake = null;
   let finish;
   const done = new Promise((resolve) => { finish = resolve; });
@@ -86,19 +96,30 @@ export function superviseShift({
     if (shift.isDone()) return finish(0);
     sweep(crewPid);
     const how = signal ? `signal ${signal}` : `exit code ${code}`;
+    const failure = classifySupervisorFailure(code, signal);
+    const duplicateCount = (duplicateFailures.get(failure.fingerprint) ?? 0) + 1;
+    duplicateFailures.set(failure.fingerprint, duplicateCount);
     if (code === LOCKED_EXIT_CODE) {
       shift.log('supervisor', 'supervisor.gave_up', `Crew could not start (${how}): another crew holds the shift lock; not restarting`, { code, signal });
       return finish(1);
     }
     if (restarts >= maxRestarts) {
-      shift.log('supervisor', 'supervisor.gave_up', `Crew stopped unexpectedly (${how}) after ${maxRestarts} restarts; giving up`, { code, signal, restarts });
+      shift.log('supervisor', 'supervisor.gave_up', `Crew stopped unexpectedly (${how}) after ${maxRestarts} restarts; giving up`, {
+        code, signal, restarts, failureClass: failure.kind, failureFingerprint: failure.fingerprint, duplicateFailures: duplicateCount,
+      });
+      return finish(1);
+    }
+    if (duplicateCount >= maxDuplicateFailures) {
+      shift.log('supervisor', 'supervisor.gave_up', `Crew stopped unexpectedly (${how}) ${duplicateCount} times with the same failure; not retrying`, {
+        code, signal, restarts, failureClass: failure.kind, failureFingerprint: failure.fingerprint, duplicateFailures: duplicateCount,
+      });
       return finish(1);
     }
     restarts += 1;
     const delay = delaysMs[Math.min(restarts - 1, delaysMs.length - 1)];
     shift.log('supervisor', 'supervisor.restart',
       `Crew stopped unexpectedly (${how}); restarting in ${seconds(delay)}, restart ${restarts} of ${maxRestarts}`,
-      { code, signal, restart: restarts, delayMs: delay });
+      { code, signal, restart: restarts, delayMs: delay, failureClass: failure.kind, failureFingerprint: failure.fingerprint, duplicateFailures: duplicateCount });
     await new Promise((resolve) => {
       const timer = setTimeout(resolve, delay);
       wake = () => { clearTimeout(timer); resolve(); };

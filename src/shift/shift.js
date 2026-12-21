@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defaultGit } from '../crew/surgeon.js';
 import { spawnExec as realSpawnExec } from '../crew/prover.js';
 import { runScan as realRunScan } from '../sonar/scan.js';
@@ -9,7 +11,7 @@ import { writeShiftReport } from '../report/report.js';
 import { addRefusal, readJsonFile, refusedKeys, writeJsonFileAtomic } from './refuse-list.js';
 import { openCrewMemory } from '../crew/memory.js';
 import { failureSummary, runDrill as realRunDrill } from '../drill/drill.js';
-import { fullProofDuration, projectProofTiming } from './proof-timing.js';
+import { fullProofDuration, projectProofTiming, REPORT_RESERVE_SECONDS } from './proof-timing.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true, drill: 'full' });
 export const MAX_CREW_ERRORS_IN_A_ROW = 3;
@@ -349,6 +351,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       spendUsd: 0,
       fallbackSpendUsd: 0,
       provider: 'main',
+      attempts: {},
       fixes: [],
     };
     saveLedger();
@@ -480,7 +483,8 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
   // Historical runs are immutable for this shift. Only the current shift is reread so a completed
   // fix can invalidate older refusals before the next Surgeon call.
   const priorMutationHistory = completedMutationHistory(config.runsDir, { excludeShift: shiftId });
-  const attempts = new Map();
+  const attempts = new Map(Object.entries(ledger.attempts ?? {}));
+  ledger.attempts = Object.fromEntries(attempts);
 
   const record = (entry, issue) => {
     ledger.fixes.push(entry);
@@ -502,7 +506,9 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     if (ledger.provider === 'fallback' && (ledger.fallbackSpendUsd ?? 0) >= config.fallbackBudgetUsd) return 'fallback budget reached';
     const isPaid = config.tirionProviderProfile !== 'claude_code' || ledger.provider === 'fallback';
     if (isPaid && (ledger.spendUsd ?? 0) >= config.maxShiftUsd) return 'spend cap reached';
-    if (now().getTime() >= Date.parse(ledger.deadline)) return 'deadline passed';
+    const remainingMs = Date.parse(ledger.deadline) - now().getTime();
+    if (remainingMs <= 0) return 'deadline passed';
+    if (remainingMs <= REPORT_RESERVE_SECONDS * 1000) return 'report reserve reached';
     if (opts.maxFixes && countLedger(ledger).fixes >= opts.maxFixes) return 'max fixes reached';
     return null;
   };
@@ -516,10 +522,23 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
   const exhaustedTargetNames = new Set(
     shiftLogForResume.filter((l) => l.event === 'shift.target_exhausted' && l.target).map((l) => l.target)
   );
-  let targetIndex = 0;
-  while (targetIndex < targets.length && exhaustedTargetNames.has(targets[targetIndex].name)) {
-    targetIndex++;
-  }
+  const deferredTargetNames = new Set(
+    shiftLogForResume.filter((l) => l.event === 'shift.target_deferred' && l.target).map((l) => l.target)
+  );
+  const terminalOutcomes = new Set(['proven', 'refused', 'crew_error', 'crew error']);
+  const lastTerminalFix = [...ledger.fixes].reverse().find((fix) => terminalOutcomes.has(fix?.outcome));
+  const lastTerminalIndex = lastTerminalFix ? targets.findIndex((target) => target.name === lastTerminalFix.target) : -1;
+  let targetIndex = lastTerminalIndex >= 0 ? (lastTerminalIndex + 1) % targets.length : 0;
+
+  const nextAvailableTargetIndex = (start) => {
+    for (let offset = 0; offset < targets.length; offset++) {
+      const index = (start + offset) % targets.length;
+      const name = targets[index].name;
+      if (!exhaustedTargetNames.has(name) && !deferredTargetNames.has(name)) return index;
+    }
+    return -1;
+  };
+  targetIndex = nextAvailableTargetIndex(targetIndex);
 
   const loggedUnavailableTargets = new Set();
   for (;;) {
@@ -540,7 +559,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       stopReason = stopCheck();
       if (stopReason) break;
 
-      if (targetIndex >= targets.length) {
+      if (targetIndex < 0) {
         stopReason = 'no issues left';
         break;
       }
@@ -548,6 +567,22 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       activeTargetConfig = configForTarget(config, activeTarget);
 
       n = Math.max(0, lastFolder ?? 0, ...ledger.fixes.map((f) => f.n)) + 1;
+      if (opts.adaptiveScout) {
+        const remainingSeconds = Math.max(0, Math.ceil((Date.parse(ledger.deadline) - now().getTime()) / 1000));
+        const timing = projectProofTiming({ records: priorMutationHistory, target: activeTarget.name, remainingSeconds });
+        if (timing.enoughTimeRemains === false) {
+          log('shift.target_deferred', `Deferred target ${activeTarget.name}: proof timing leaves insufficient time`, {
+            target: activeTarget.name, timing,
+          });
+          deferredTargetNames.add(activeTarget.name);
+          targetIndex = nextAvailableTargetIndex((targetIndex + 1) % targets.length);
+          if (targetIndex < 0) {
+            stopReason = 'all targets deferred by proof timing';
+            break;
+          }
+          continue;
+        }
+      }
       resetWorkspace(git, activeTargetConfig);
     }
     const runId = fixId(n);
@@ -635,12 +670,22 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
 
     const fixStep = result?.state?.steps?.surgeon_fix;
+    const noModelReason = [fixStep?.reason, error].find((value) => typeof value === 'string' && /no model available/.test(value)) ?? null;
     const isInfraError = Boolean(error || (fixStep && !fixStep.ok && fixStep.infra));
+
+    if (noModelReason) {
+      ledger.stopped = { reason: noModelReason, at: istIso(now()) };
+      saveLedger();
+      log('shift.no_model', `Shift stopped: ${noModelReason}`, { reason: noModelReason, fix: runId, target: activeTarget.name });
+      stopReason = noModelReason;
+      break;
+    }
 
     if (isInfraError) {
       const errMessage = error || fixStep?.reason || 'Surgeon infrastructure error';
       const attempt = (attempts.get(runId) ?? 0) + 1;
       attempts.set(runId, attempt);
+      ledger.attempts[runId] = attempt;
       ledger.crewErrors += 1;
       ledger.crewErrorStreak += 1;
       saveLedger();
@@ -685,8 +730,9 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
         target: activeTarget.name,
         checked: checkedCount,
       });
-      targetIndex++;
-      if (targetIndex < targets.length) {
+      exhaustedTargetNames.add(activeTarget.name);
+      targetIndex = nextAvailableTargetIndex((targetIndex + 1) % targets.length);
+      if (targetIndex >= 0) {
         rmSync(join(dir, runId), { recursive: true, force: true });
         continue;
       }
@@ -700,6 +746,38 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       ...proofFacts(result.state),
     };
     record(entry, c.issue);
+    if (terminalOutcomes.has(c.outcome)) {
+      targetIndex = nextAvailableTargetIndex((targetIndex + 1) % targets.length);
+    }
+    if (
+      process.env.GS_REVIEW_LAB === '1'
+      && activeTarget.name === 'exceljs'
+      && c.outcome === 'refused'
+      && c.failedAt === 'mutation'
+      && result.state.steps.prover_prove?.evidence?.mutation?.changedLine?.survived > 0
+    ) {
+      try {
+        execFileSync('python3', [
+          fileURLToPath(new URL('../../tools/live-review.py', import.meta.url)),
+          '--fix-dir',
+          join(dir, runId),
+        ], {
+          timeout: 5000,
+          shell: false,
+          env: { PATH: process.env.PATH ?? '', PYTHONDONTWRITEBYTECODE: '1' },
+        });
+        log('shift.review_lab', `Review lab generated for ${runId}`, {
+          fix: runId,
+          generated: existsSync(join(dir, runId, 'lab/spec.cjs')),
+        });
+      } catch (err) {
+        log('shift.review_lab', `Review lab failed for ${runId}`, {
+          fix: runId,
+          generated: existsSync(join(dir, runId, 'lab/spec.cjs')),
+          failure: String(err?.message ?? err).slice(0, 500),
+        });
+      }
+    }
     try {
       const crewMem = await openCrewMemory({ config: fixConfig });
       const written = await crewMem.writeMemoriesFromFixState(result?.state ?? {}, { shiftId, fixId: runId, defaultTarget: activeTarget.name });

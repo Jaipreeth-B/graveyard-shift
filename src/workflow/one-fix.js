@@ -258,7 +258,13 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       if (sink.events.length) rd.appendTrace(sink.events);
     }
 
-    if (!fix.ok && fix.infra) {
+    if (!fix.ok && typeof fix.reason === 'string' && (fix.reason === 'Tirion changed nothing' || fix.reason.startsWith('no hunks found for ')) && config.shiftAttempt === 1 && !fix.infra) {
+      rd.log('surgeon', 'surgeon.failed', `Surgeon gave up: ${fix.reason}`, { tirion: fix.tirion ?? null });
+      throw new Error(`Correctable patch: ${fix.reason}`);
+    }
+
+    const quotaFailure = !fix.ok && typeof fix.reason === 'string' && fix.reason.includes('no model available');
+    if (!fix.ok && fix.infra && !quotaFailure) {
       rd.log('surgeon', 'surgeon.failed', `Surgeon gave up: ${fix.reason}`, { tirion: fix.tirion ?? null });
       const err = new Error(fix.reason || 'Surgeon infrastructure failure');
       err.infra = true;

@@ -398,11 +398,19 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   const runFailed = () => Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'incomplete' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
   const isFailed = runFailed();
   if (isFailed && isLimit && currentProvider === 'main') {
-    currentProvider = 'fallback';
-    currentProfile = config.tirionFallbackProfile;
-    currentModel = config.tirionFallbackModel;
-    ({ res: result, parsed: out, err: tirionRunError } = await executeRun(currentProfile, currentModel));
-    isLimit = hasLimit();
+    const sameFallback = config.tirionFallbackProfile === config.tirionProviderProfile && config.tirionFallbackModel === config.tirionModel;
+    if (!sameFallback) {
+      currentProvider = 'fallback';
+      currentProfile = config.tirionFallbackProfile;
+      currentModel = config.tirionFallbackModel;
+      ({ res: result, parsed: out, err: tirionRunError } = await executeRun(currentProfile, currentModel));
+      isLimit = hasLimit();
+    } else {
+      out = { outcome: { status: 'failed', reason: 'fallback quota paused: fallback profile and model are identical to the main provider' } };
+      tirionRunError = null;
+      result = { status: 'failed' };
+      isLimit = true;
+    }
   }
 
   const micros = out?.usage?.turn?.estimated_usd_micros;
@@ -433,6 +441,9 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
 
   if (isInfraError) {
     let reason = (isLimit && currentProvider === 'fallback') ? 'no model available' : null;
+    if (isLimit && currentProvider === 'main' && config.tirionFallbackProfile === config.tirionProviderProfile && config.tirionFallbackModel === config.tirionModel) {
+      reason = 'no model available: quota paused because fallback profile and model are identical to the main provider';
+    }
     if (!reason && tirionRunError) reason = `Tirion failed to run: ${tirionRunError.message ?? tirionRunError}`;
     if (!reason) reason = out?.outcome?.reason || out?.error;
     if (!reason) {

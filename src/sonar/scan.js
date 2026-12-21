@@ -65,9 +65,13 @@ function defaultSpawn(command, args, options) {
   });
 }
 
-function parseCeTaskId(text) {
-  const match = /^ceTaskId=(.+)$/m.exec(text);
-  return match ? match[1].trim() : null;
+function parseReportTask(text) {
+  const fields = {};
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const match = /^([^=]+)=(.*)$/.exec(line);
+    if (match) fields[match[1].trim()] = match[2].trim();
+  }
+  return fields;
 }
 
 function tail(output, token) {
@@ -99,6 +103,7 @@ export async function runScan({
   spawnImpl = defaultSpawn,
   scannerBin,
   timeoutMs,
+  commit,
 }) {
   const bin = scannerBin ?? resolveScannerBin();
   const args = [
@@ -122,6 +127,7 @@ export async function runScan({
   if (referenceBranch) {
     args.push(`-Dsonar.newCode.referenceBranch=${referenceBranch}`);
   }
+  if (commit) args.push(`-Dsonar.scm.revision=${commit}`);
 
   const reportPath = join(cwd, '.scannerwork', 'report-task.txt');
   await rm(reportPath, { force: true });
@@ -134,19 +140,22 @@ export async function runScan({
   });
   const seconds = Math.round((Date.now() - started) / 100) / 10;
 
-  let ceTaskId = null;
+  let reportTask = null;
   if (exitCode === 0) {
     try {
-      ceTaskId = parseCeTaskId(await readFile(reportPath, 'utf8'));
+      reportTask = parseReportTask(await readFile(reportPath, 'utf8'));
     } catch {
-      ceTaskId = null;
+      reportTask = null;
     }
   }
+  const ceTaskId = reportTask?.ceTaskId ?? null;
 
   return {
     ok: exitCode === 0 && Boolean(ceTaskId),
     exitCode,
     ceTaskId,
+    reportTask,
+    candidateSha: commit ?? null,
     seconds,
     logTail: tail(output, token),
   };

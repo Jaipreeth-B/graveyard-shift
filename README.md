@@ -14,6 +14,10 @@ A human approves staging into main. The crew never merges to main, and it never 
 
 Built for the Night Shift hackathon (Sonar + Future AGI).
 
+## Dashboard
+
+Build with `node dashboard/build.cjs`; view the [village dashboard](docs/village.html).
+
 ## Try it in one command (no tokens)
 
 ```bash

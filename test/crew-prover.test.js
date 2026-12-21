@@ -62,15 +62,16 @@ function fakeExec(dir, { testCode = 0, mutants = [], writeReport = true, stryker
 // `gate` answers pull-request gate queries; a fix branch has no new-code baseline, so its gate is NONE.
 function fakeSonar({
   fixIssues = [], stagingIssues = [issue], gate = { status: 'OK', failedConditions: [] },
-  branchGate = { status: 'NONE', failedConditions: [] }, ceStatus = 'SUCCESS',
+  branchGate = { status: 'NONE', failedConditions: [] }, ceStatus = 'SUCCESS', ceTask = {},
 } = {}) {
   const calls = [];
   const status = typeof ceStatus === 'function' ? ceStatus : () => ceStatus;
+  const task = typeof ceTask === 'function' ? ceTask : () => ceTask;
   const client = {
     calls,
-    async waitForCeTask(id) { calls.push(['waitForCeTask', id]); return { id, status: status(id) }; },
+    async waitForCeTask(id) { calls.push(['waitForCeTask', id]); return { id, status: status(id), ...task(id) }; },
     async searchIssues(q) { calls.push(['searchIssues', q]); return q.branch === fix.branch ? fixIssues : stagingIssues; },
-    async qualityGate(q) { calls.push(['qualityGate', q]); return q.pullRequest ? gate : branchGate; },
+    async qualityGate(q) { calls.push(['qualityGate', q]); return q.pullRequest || (q.analysisId != null && gate.analysisId != null) ? gate : branchGate; },
     async addComment(key, text) { calls.push(['addComment', key, text]); return {}; },
     async setTags(key, tags) { calls.push(['setTags', key, tags]); return {}; },
     async deleteBranch(q) { calls.push(['deleteBranch', q]); return {}; },
@@ -83,7 +84,9 @@ function fakeScan(
   prResult = { ok: true, exitCode: 0, ceTaskId: 'ce-pr', seconds: 35 },
 ) {
   const calls = [];
-  const scan = async (opts) => { calls.push(opts); return opts.pullRequest ? prResult : result; };
+  const branch = { ok: true, exitCode: 0, ceTaskId: 'ce-1', seconds: 40, ...result };
+  const pullRequestScan = { ok: true, exitCode: 0, ceTaskId: 'ce-pr', seconds: 35, ...prResult };
+  const scan = async (opts) => { calls.push(opts); return opts.pullRequest ? pullRequestScan : branch; };
   return { scan, calls };
 }
 
@@ -311,6 +314,36 @@ test('all good is proven', async () => {
     { projectKey: config.targetProjectKey, pullRequest: 'ssue0001' },
   ]);
   assert.ok(!JSON.stringify(verdict).includes(TOKEN));
+});
+
+test('quality gate analysis mismatch, task project mismatch, missing analysis, and task ID mismatch fail closed', async () => {
+  const cases = [
+    {
+      sonar: { gate: { status: 'OK', analysisId: 'wrong-analysis' }, ceTask: (id) => ({ analysisId: id === 'ce-pr' ? 'right-analysis' : 'branch-analysis' }) },
+      scan: { reportTask: {} },
+      match: /quality gate analysis wrong-analysis does not match CE analysis right-analysis/,
+    },
+    {
+      sonar: { ceTask: { componentKey: 'wrong-project', analysisId: 'analysis' } },
+      scan: { reportTask: {} },
+      match: /project wrong-project does not match/,
+    },
+    {
+      sonar: { ceTask: {} },
+      scan: { reportTask: {} },
+      match: /missing CE analysis ID/,
+    },
+    {
+      sonar: { ceTask: (id) => ({ id: `${id}-other`, analysisId: 'analysis' }) },
+      scan: { reportTask: {} },
+      match: /task .* does not match/,
+    },
+  ];
+  for (const c of cases) {
+    const { verdict } = await run({ exec: { mutants: killedAll }, sonar: c.sonar, scan: c.scan });
+    assert.equal(verdict.failedAt, 'sonar');
+    assert.match(verdict.reason, c.match);
+  }
 });
 
 test('runSonar passes custom sonarSources and sonarTests from config', async () => {

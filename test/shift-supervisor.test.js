@@ -128,6 +128,21 @@ test('supervisor gives up after the restart limit', async () => {
   }
 });
 
+test('supervisor caps repeated identical failures before the restart limit', async () => {
+  const { runsDir, shiftDir } = await setup();
+  try {
+    const code = await supervise(runsDir, shiftDir, 'die-always', { maxRestarts: 10, maxDuplicateFailures: 2 }).done;
+    assert.equal(code, 1);
+    assert.equal(starts(shiftDir), 2);
+    const lines = readLines(join(shiftDir, 'log.jsonl'));
+    assert.equal(lines.at(-1).event, 'supervisor.gave_up');
+    assert.match(lines.at(-1).message, /2 times with the same failure/);
+    assert.equal(lines.at(-1).duplicateFailures, 2);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('a failing exit handler ends the supervisor with code 1 instead of hanging', { timeout: 15000 }, async () => {
   const { runsDir, shiftDir } = await setup();
   const unhandled = [];

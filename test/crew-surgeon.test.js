@@ -438,6 +438,25 @@ test('surgeon retries once on fallback after provider limit, records provider/mo
   }
 });
 
+test('identical fallback quota stops with an explicit no model available reason', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const sameConfig = { ...config, tirionFallbackProfile: config.tirionProviderProfile, tirionFallbackModel: config.tirionModel };
+    const runner = { inputs: [], async run(input) {
+      this.inputs.push(input);
+      return { status: 'failed', exitCode: 1, stderr: 'quota exceeded', stdout: '' };
+    } };
+    const out = await surgeon({ issue, config: sameConfig, git, runner, sandbox });
+    assert.equal(out.ok, false);
+    assert.equal(out.infra, true);
+    assert.match(out.reason, /no model available/);
+    assert.match(out.reason, /identical to the main provider/);
+    assert.equal(runner.inputs.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('S7727 pilot guard accepts only the exact callback expansion and rejects bad edits', () => {
   const pilot = { rule: 'javascript:S7727', file: 'lib/utils/under-dash.js' };
   const oldText = 'obj.some(cb);\n';

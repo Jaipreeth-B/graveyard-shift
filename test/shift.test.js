@@ -347,6 +347,18 @@ test('stops: max fixes reached and deadline passed', async () => {
   }
 });
 
+test('a missing fix step with a no-model error stops the shift as quota exhaustion', async () => {
+  const { runsDir, config } = await setup();
+  try {
+    const run = { fn: async () => ({ status: 'failed', error: 'no model available for configured provider' }), calls: [] };
+    const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
+    assert.equal(result.stopReason, 'no model available for configured provider');
+    assert.equal(result.counts.crewErrors, 0);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('a crew error retries the same fix folder once (it resumes) and succeeds', async () => {
   const { runsDir, config, shiftDir } = await setup();
   try {
@@ -750,6 +762,41 @@ test('multi-target: scout moves to next target when first target has no open iss
   }
 });
 
+test('multi-target fixes rotate round-robin after each terminal attempt', async () => {
+  const { runsDir } = await setup();
+  try {
+    const config = loadConfig({
+     HOME: '/home/x', RUNS_DIR: runsDir, OPEN_PR: '0', OMEGA_BIN: join(runsDir, 'no-omega'),
+     TARGETS_JSON: JSON.stringify([
+       { dir: '/home/x/ns-work/A', key: 'key-A' },
+       { dir: '/home/x/ns-work/B', key: 'key-B' },
+       { dir: '/home/x/ns-work/C', key: 'key-C' },
+     ]),
+    });
+    const issues = {
+     'key-A': [{ key: 'A-1' }, { key: 'A-2' }],
+     'key-B': [{ key: 'B-1' }, { key: 'B-2' }],
+     'key-C': [{ key: 'C-1' }, { key: 'C-2' }],
+    };
+    const run = fakeRunOneFix([], ['proven', 'proven', 'proven', 'proven']);
+    const result = await runShift({
+     config,
+     deps: deps({
+       run,
+       sonarClient: { searchIssues: async ({ projectKey }) => issues[projectKey] ?? [] },
+     }),
+     shiftId: SHIFT_ID,
+     options: { stagingScan: false, maxFixes: 4 },
+    });
+
+    assert.equal(result.stopReason, 'max fixes reached');
+    const ledger = await readJson(join(runsDir, SHIFT_ID, 'shift.json'));
+    assert.deepEqual(ledger.fixes.map((fix) => fix.target), ['A', 'B', 'C', 'A']);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
 test('receipts carry the target name', async () => {
   const { runsDir, config, shiftDir } = await setup();
   try {
@@ -882,4 +929,43 @@ test('regression: Scout error retries on same target, logs crew_error, does not 
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
+});
+
+test('no model available stops an infra failure without retrying and persists the reason', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    let calls = 0;
+    const run = { fn: async ({ config: fc, deps, runId }) => {
+      calls++;
+      const rd = openRunDir({ runsDir: fc.runsDir, runId, now: deps.now });
+      rd.saveStep('scout_pick', { issue: ISSUES[0] });
+      rd.saveStep('surgeon_fix', { ok: false, infra: true, reason: 'no model available for surgeon' });
+      return { status: 'failed', runId, state: rd.readState() };
+    } };
+    const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
+    assert.equal(calls, 1);
+    assert.equal(result.stopReason, 'no model available for surgeon');
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(ledger.stopped.reason, 'no model available for surgeon');
+    assert.equal((await readLines(join(shiftDir, 'log.jsonl'))).some((l) => l.event === 'shift.no_model'), true);
+  } finally { await rm(runsDir, { recursive: true, force: true }); }
+});
+
+test('crew attempt count is persisted and prevents a second retry after restart', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const now = clock();
+    const firstRun = { fn: async ({ config: fc, deps, runId }) => {
+      const rd = openRunDir({ runsDir: fc.runsDir, runId, now: deps.now });
+      rd.saveStep('scout_pick', { issue: ISSUES[0] });
+      throw new Error('temporary infra');
+    } };
+    const options={stagingScan:false,maxFixes:1};
+    await assert.rejects(runShift({config,shiftId:SHIFT_ID,options,deps:deps({run:firstRun,now,onLog:e=>{if(e.event==='shift.crew_error')throw new Error('simulated crash')}})}),/simulated crash/);
+    const saved=await readJson(join(shiftDir,'shift.json'));
+    assert.equal(saved.attempts['fix-01'],1);
+    const starts=[];
+    await runShift({config,shiftId:SHIFT_ID,options,deps:deps({now,run:{fn:async args=>{starts.push(args.config.shiftAttempt);return firstRun.fn(args)}}})});
+    assert.deepEqual(starts,[2]);
+  } finally { await rm(runsDir, { recursive: true, force: true }); }
 });

@@ -116,22 +116,26 @@ export function createSonarClient({ host, token, fetchImpl = fetch }) {
 
     async waitForCeTask(id, { intervalMs = 5000, timeoutMs = 600000, sleep = defaultSleep } = {}) {
       let waited = 0;
+      let lastTask = null;
       for (;;) {
-        const task = await this.getCeTask(id);
-        if (task && DONE_STATUSES.has(task.status)) return task;
+        lastTask = await this.getCeTask(id);
+        if (lastTask && DONE_STATUSES.has(lastTask.status)) return lastTask;
         if (waited >= timeoutMs) {
-          throw new Error(`SonarQube CE task ${id} did not finish within ${timeoutMs} ms (last status: ${task?.status})`);
+          throw new Error(`SonarQube CE task ${id} did not finish within ${timeoutMs} ms (last status: ${lastTask?.status ?? 'missing'})`);
         }
-        await sleep(intervalMs);
-        waited += intervalMs;
+        const pause = Math.min(intervalMs, timeoutMs - waited);
+        await sleep(pause);
+        waited += pause;
       }
     },
 
-    async qualityGate({ projectKey, branch, pullRequest }) {
-      const data = await request('GET', '/api/qualitygates/project_status', { projectKey, branch, pullRequest });
+    async qualityGate({ projectKey, branch, pullRequest, analysisId }) {
+      const params = analysisId != null ? { analysisId } : { projectKey, branch, pullRequest };
+      const data = await request('GET', '/api/qualitygates/project_status', params);
       const ps = data.projectStatus ?? {};
       return {
         status: ps.status,
+        ...(ps.analysisId != null ? { analysisId: ps.analysisId } : {}),
         failedConditions: (ps.conditions ?? [])
           .filter((c) => c.status === 'ERROR')
           .map((c) => `${c.metricKey}=${c.actualValue}`),
