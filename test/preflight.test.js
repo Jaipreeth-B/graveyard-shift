@@ -20,7 +20,7 @@ async function fixture() {
   return { root, target, queuePath };
 }
 
-function commands({ dirty = '', branch = 'night-shift/staging', sha = 'abc', origin = '' } = {}) {
+function commands({ dirty = '', branch = 'night-shift/staging', sha = 'abc', origin = 'https://github.com/owner/mathjs.git' } = {}) {
   return async (file, args) => {
     if (args[0] === 'command') return { stdout: '/usr/bin/' + args[1] };
     if (args[0] === 'status') return { stdout: dirty };
@@ -89,17 +89,47 @@ test('preflight accepts explicitly configured profiles and still enforces the pr
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 
-test('preflight blocks a local origin that does not match the configured repository', async () => {
+test('preflight blocks missing, malformed, non-GitHub, and mismatched origins without exposing URLs', async () => {
   const f = await fixture();
   try {
+    for (const origin of ['', 'not-a-url', 'https://gitlab.com/owner/mathjs.git', 'https://github.com/other/repo.git']) {
+      const report = await runPreflight({
+        repoRoot: f.root, queuePath: f.queuePath, env: { HOME: f.root, SONAR_TOKEN: 'present' },
+        config: { gitBin: 'git', tirionBin: 'tirion', ghBin: 'gh', tokenFile: join(f.root, 'none'), tirionProviderProfile: 'codex-work', tirionModel: 'gpt-5.6-luna', tirionFallbackProfile: 'openai-codex', tirionFallbackModel: 'gpt-5.6-luna', targets: [{ name: 'mathjs', repo: 'owner/mathjs', dir: f.target, strykerConfigPath: join(f.root, 'stryker.json'), testCommand: ['node_modules/.bin/mocha'] }] },
+        runCommand: commands({ origin }),
+      });
+      assert.equal(report.ok, false);
+      assert.match(report.results.map((result) => result.message).join('\\n'), /origin is missing, malformed, or does not match/);
+      assert.doesNotMatch(JSON.stringify(report), /gitlab|other\/repo/);
+    }
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test('preflight accepts GitHub HTTPS and SSH origins', async () => {
+  const f = await fixture();
+  try {
+    for (const origin of ['https://github.com/owner/mathjs.git', 'git@github.com:owner/mathjs.git', 'ssh://git@github.com/owner/mathjs.git']) {
+      const report = await runPreflight({
+        repoRoot: f.root, queuePath: f.queuePath, env: { HOME: f.root, SONAR_TOKEN: 'present' },
+        config: { gitBin: 'git', tirionBin: 'tirion', ghBin: 'gh', tokenFile: join(f.root, 'none'), tirionProviderProfile: 'codex-work', tirionModel: 'gpt-5.6-luna', tirionFallbackProfile: 'openai-codex', tirionFallbackModel: 'gpt-5.6-luna', targets: [{ name: 'mathjs', repo: 'owner/mathjs', dir: f.target, strykerConfigPath: join(f.root, 'stryker.json'), testCommand: ['node_modules/.bin/mocha'] }] },
+        runCommand: commands({ origin }),
+      });
+      assert.equal(report.ok, true);
+    }
+  } finally { await rm(f.root, { recursive: true, force: true }); }
+});
+
+test('preflight treats a JSON null queue as invalid instead of throwing', async () => {
+  const f = await fixture();
+  try {
+    await writeFile(f.queuePath, 'null');
     const report = await runPreflight({
       repoRoot: f.root, queuePath: f.queuePath, env: { HOME: f.root, SONAR_TOKEN: 'present' },
-      config: { gitBin: 'git', tirionBin: 'tirion', ghBin: 'gh', tokenFile: join(f.root, 'none'), tirionProviderProfile: 'codex-work', tirionModel: 'gpt-5.6-luna', tirionFallbackProfile: 'openai-codex', tirionFallbackModel: 'gpt-5.6-luna', targets: [{ name: 'mathjs', repo: 'owner/mathjs', dir: f.target, strykerConfigPath: join(f.root, 'stryker.json'), testCommand: ['node_modules/.bin/mocha'] }] },
-      runCommand: commands({ origin: 'https://github.com/other/repo.git' }),
+      config: { gitBin: 'git', tirionBin: 'tirion', ghBin: 'gh', tokenFile: join(f.root, 'none'), tirionProviderProfile: 'openai-codex', tirionModel: 'gpt-5.6-luna', tirionFallbackProfile: 'codex-work', tirionFallbackModel: 'gpt-5.6-luna', targets: [] },
+      runCommand: commands(),
     });
     assert.equal(report.ok, false);
-    assert.match(report.results.map((result) => result.message).join('\\n'), /origin does not match the configured repository identity/);
-    assert.doesNotMatch(JSON.stringify(report), /other\/repo/);
+    assert.match(report.results.map((result) => result.message).join('\\n'), /queue snapshot is invalid/);
   } finally { await rm(f.root, { recursive: true, force: true }); }
 });
 

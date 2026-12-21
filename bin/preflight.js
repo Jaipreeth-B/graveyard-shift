@@ -64,17 +64,34 @@ function validQueue(queue) {
   return Array.isArray(queue) && queue.every((entry) => entry && typeof entry === 'object' && typeof entry.repo === 'string' && entry.repo.trim());
 }
 
-function repositoryIdentity(value) {
+function configuredRepositoryIdentity(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
-  let candidate = value.trim();
+  const candidate = value.trim().replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  return /^[^/]+\/[^/]+$/.test(candidate) ? candidate.toLowerCase() : null;
+}
+
+function originRepositoryIdentity(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const raw = value.trim();
+  let pathname;
   try {
-    if (candidate.includes('://')) candidate = new URL(candidate).pathname;
-    else if (/^[^/]+@[^:]+:/.test(candidate)) candidate = candidate.slice(candidate.indexOf(':') + 1);
+    if (raw.startsWith('https://')) {
+      const url = new URL(raw);
+      if (url.hostname.toLowerCase() !== 'github.com' || url.username || url.password || url.search || url.hash || (url.port && url.port !== '443')) return null;
+      pathname = url.pathname;
+    } else if (raw.startsWith('ssh://')) {
+      const url = new URL(raw);
+      if (url.hostname.toLowerCase() !== 'github.com' || (url.username && url.username !== 'git') || url.password || url.search || url.hash || (url.port && url.port !== '22')) return null;
+      pathname = url.pathname;
+    } else {
+      const match = /^git@github\.com:([^?#]+)$/.exec(raw);
+      if (!match) return null;
+      pathname = match[1];
+    }
   } catch {
     return null;
   }
-  candidate = candidate.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
-  return /^[^/]+\/+[^/]+(?:\/+[^/]+)*$/.test(candidate) ? candidate.toLowerCase() : null;
+  return configuredRepositoryIdentity(pathname);
 }
 
 async function checkTarget(target, config, options, queueByRepo) {
@@ -112,8 +129,10 @@ async function checkTarget(target, config, options, queueByRepo) {
     return results;
   }
   if (status.stdout) results.push(item('blocked', `${label}: worktree is dirty`));
-  if (origin.ok && origin.stdout && repositoryIdentity(origin.stdout) && repositoryIdentity(target.repo) && repositoryIdentity(origin.stdout) !== repositoryIdentity(target.repo)) {
-    results.push(item('blocked', `${label}: local origin does not match the configured repository identity`));
+  const configuredIdentity = configuredRepositoryIdentity(target.repo);
+  const originIdentity = origin.ok ? originRepositoryIdentity(origin.stdout) : null;
+  if (!configuredIdentity || !originIdentity || originIdentity !== configuredIdentity) {
+    results.push(item('blocked', `${label}: local origin is missing, malformed, or does not match the configured GitHub repository identity`));
   }
   const saved = queueByRepo.get(target.repo);
   if (target.stagingBranch && branch.stdout !== target.stagingBranch) {
@@ -140,7 +159,7 @@ export async function runPreflight(options = {}) {
   const queueIsValid = validQueue(queue);
   const queueByRepo = new Map(queueIsValid ? queue.map((entry) => [entry.repo, entry]) : []);
 
-  if (queue.error) results.push(item('missing', `saved queue snapshot cannot be read (${queuePath})`));
+  if (queue?.error) results.push(item('missing', `saved queue snapshot cannot be read (${queuePath})`));
   else if (!queueIsValid) results.push(item('blocked', `saved queue snapshot is invalid (${queuePath})`));
   else if (queue.length === 0) results.push(item('blocked', `saved queue snapshot is empty (${queuePath})`));
   const snapshot = queueIsValid ? {
