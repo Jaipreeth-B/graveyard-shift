@@ -2,7 +2,7 @@
 // Supervisor: runs bin/shift.js and restarts it (same shift id) whenever it stops before the shift clocks out.
 // Usage: node bin/night-shift.js [--shift-id ID] [--hours 6.5] [--max-fixes N] [--retry-refused] [--no-staging-scan]
 import { fileURLToPath } from 'node:url';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { generateDashboard } from './dashboard.js';
 import { loadConfig } from '../src/config.js';
 import { parseShiftArgs, shiftArgv } from '../src/shift/args.js';
@@ -19,6 +19,8 @@ try {
   process.exit(1);
 }
 const config = loadConfig();
+const completedPath = `${config.runsDir}/${parsed.shiftId}/done.json`;
+if (existsSync(completedPath)) process.exit(0);
 const supervisor = superviseShift({
   runsDir: config.runsDir,
   shiftId: parsed.shiftId,
@@ -29,8 +31,11 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => supervisor.
 supervisor.done.then(
   (code) => {
     try {
-      const html = generateDashboard({ shiftId: parsed.shiftId });
-      writeFileSync(`${config.runsDir}/${parsed.shiftId}/dashboard.html`, html);
+      const dashboardPath = `${config.runsDir}/${parsed.shiftId}/dashboard.html`;
+      if (!existsSync(dashboardPath)) {
+        const html = generateDashboard({ shiftId: parsed.shiftId, runsDir: config.runsDir });
+        writeFileSync(dashboardPath, html);
+      }
     } catch (error) {
       console.error(`dashboard generation skipped: ${error?.message ?? error}`);
     }

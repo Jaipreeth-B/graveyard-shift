@@ -51,7 +51,9 @@ assert.equal(await parse('<integer>4<!--split-->2</integer>'), 42)""",
         "mutant": "true",
         "body": """const parser = new Parser()
 parser.parseOpen({name: 'headerFooter', attributes: {differentOddEven: '0'}})
-assert.equal(parser.model.differentOddEven, false)""",
+assert.equal(parser.model.differentOddEven, false)
+parser.parseOpen({name: 'headerFooter', attributes: {differentOddEven: '1'}})
+assert.equal(parser.model.differentOddEven, true)""",
         "actual": True,
         "expected": False,
     },

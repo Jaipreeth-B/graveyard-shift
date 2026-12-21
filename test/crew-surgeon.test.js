@@ -5,7 +5,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
-import { buildTirionPrompt, changedRange, defaultGit, isProviderLimit, surgeon, tirionProfile } from '../src/crew/surgeon.js';
+import { buildTirionPrompt, changedRange, defaultGit, isProviderLimit, surgeon, tirionProfile, validatePilotS7727 } from '../src/crew/surgeon.js';
 
 const issue = {
   key: 'AZabcdef-0123456789', rule: 'javascript:S7773', file: 'src/a.js', line: 3,
@@ -436,6 +436,22 @@ test('surgeon retries once on fallback after provider limit, records provider/mo
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('S7727 pilot guard accepts only the exact callback expansion and rejects bad edits', () => {
+  const pilot = { rule: 'javascript:S7727', file: 'lib/utils/under-dash.js' };
+  const oldText = 'obj.some(cb);\n';
+  assert.deepEqual(validatePilotS7727({ issue: pilot, oldText, newText: 'obj.some((value, index, array) => cb(value, index, array));\n' }), { ok: true });
+  assert.deepEqual(validatePilotS7727({ issue: pilot, oldText: 'return obj.map(cb);\n', newText: 'return obj.map((value, index, array) => cb(value, index, array));\n' }), { ok: true });
+  for (const newText of [
+    'obj.some((value, index, array) => cb(value, array, index));\n',
+    'other.some((value, index, array) => cb(value, index, array));\n',
+    'obj.some((value, index, array) => cb(value, index));\n',
+    'obj.some((value, index, array) => cb(value, index, array));\nconst extra = 1;\n',
+  ]) {
+    assert.equal(validatePilotS7727({ issue: pilot, oldText, newText }).ok, false);
+  }
+  assert.deepEqual(validatePilotS7727({ issue, oldText, newText: 'obj.some(cb);\n' }), { ok: true });
 });
 
 test('buildTirionPrompt names the issue and the limits', () => {

@@ -112,8 +112,8 @@ export function savedNumbers(shiftDir, { git, stagingBranch = 'night-shift/stagi
     for (const t of (cfg.targets ?? [])) {
       try {
         const raw = String(git(['rev-list', '--count', `${t.mainBranch ?? mainBranch}..${t.stagingBranch ?? stagingBranch}`], t.dir)).trim();
-        const n = parseInt(raw, 10);
-        if (!isNaN(n)) {
+        const n = Number.parseInt(raw, 10);
+        if (!Number.isNaN(n)) {
           totalCommits += n;
           sawCommits = true;
         }
@@ -330,13 +330,13 @@ const firstNumber = (text, re) => {
 export function parseSummary(markdown) {
   const text = section(markdown, SUMMARY_HEADING);
   return {
-    tried: firstNumber(text, /(\d+) fix(?:es)? tried/),
-    proven: firstNumber(text, /(\d+) proven/),
-    refused: firstNumber(text, /(\d+) refused/),
-    restarts: firstNumber(text, /(\d+) restarts?\b/),
-    plannedKills: firstNumber(text, /(\d+) planned kills?\b/),
-    unplannedCrashes: firstNumber(text, /(\d+) unplanned (?:crash|crashes)\b/),
-    crewErrorRetries: firstNumber(text, /(\d+) Tirion runs? (?:were|was) retried after crew errors\b/) ?? 0,
+    tried: firstNumber(text, /(?<![0-9])(\d+) fix(?:es)? tried/),
+    proven: firstNumber(text, /(?<![0-9])(\d+) proven/),
+    refused: firstNumber(text, /(?<![0-9])(\d+) refused/),
+    restarts: firstNumber(text, /(?<![0-9])(\d+) restarts?\b/),
+    plannedKills: firstNumber(text, /(?<![0-9])(\d+) planned kills?\b/),
+    unplannedCrashes: firstNumber(text, /(?<![0-9])(\d+) unplanned (?:crash|crashes)\b/),
+    crewErrorRetries: firstNumber(text, /(?<![0-9])(\d+) Tirion runs? (?:were|was) retried after crew errors\b/) ?? 0,
   };
 }
 

@@ -88,10 +88,10 @@ function resetWorkspace(git, config) {
   } catch {
     mergeHead = null;
   }
-  if (mergeHead) git(['merge', '--abort']);
-  git(['reset', '--hard']);
-  git(['clean', '-fd']);
-  git(['checkout', config.stagingBranch]);
+  if (mergeHead) git(['merge', '--abort'], config.targetDir);
+  git(['reset', '--hard'], config.targetDir);
+  git(['clean', '-fd'], config.targetDir);
+  git(['checkout', config.stagingBranch], config.targetDir);
 }
 
 function lastFinishedStep(steps) {

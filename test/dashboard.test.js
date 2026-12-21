@@ -24,6 +24,19 @@ test('dashboard is dynamic, escaped, and supports a single target', async () => 
   assert.doesNotMatch(html, /<unsafe>/);
 });
 
+test('dashboard reads a custom runsDir and keeps state links relative to the dashboard', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gs-dashboard-custom-'));
+  const runsDir = join(root, 'saved-runs');
+  const shiftId = 'custom-shift';
+  await mkdir(join(runsDir, shiftId, 'fix-01'), { recursive: true });
+  await writeFile(join(runsDir, shiftId, 'report-facts.json'), JSON.stringify({ facts: {
+    counts: {}, fixes: [{ runId: 'fix-01', target: 'target', outcome: 'refused', issue: { file: 'src/x.js' } }],
+  } }));
+  await writeFile(join(runsDir, shiftId, 'fix-01', 'state.json'), '{}');
+  const html = generateDashboard({ root, runsDir, shiftId });
+  assert.match(html, /href="fix-01\/state\.json"/);
+});
+
 test('dashboard validates id and missing reports', () => {
   assert.throws(() => generateDashboard({ root: '/tmp', shiftId: '../bad' }), /Invalid run id/);
   assert.throws(() => generateDashboard({ root: '/tmp', shiftId: 'missing' }), /Report facts not found/);

@@ -117,7 +117,7 @@ function collectFactsNumbers(facts) {
       nums.add(remM);
     } else if (typeof val === 'string') {
       for (const m of val.matchAll(/\b\d+(?:\.\d+)?\b/g)) {
-        const v = parseFloat(m[0]);
+        const v = Number.parseFloat(m[0]);
         if (Number.isFinite(v)) {
           nums.add(v);
           nums.add(round1(v));
@@ -170,8 +170,8 @@ export function verifyStory(story, facts) {
   const timeRegex = /\b(\d+)h\s*(\d+)m?\b/gi;
   let match;
   while ((match = timeRegex.exec(cleanStory)) !== null) {
-    const h = parseInt(match[1], 10);
-    const m = parseInt(match[2], 10);
+    const h = Number.parseInt(match[1], 10);
+    const m = Number.parseInt(match[2], 10);
     const totalMin = h * 60 + m;
     const totalSec = totalMin * 60;
     if (!validNumbers.has(totalMin) && !validNumbers.has(totalSec) && !validNumbers.has(h) && !validNumbers.has(m)) {
@@ -180,9 +180,9 @@ export function verifyStory(story, facts) {
   }
 
   // Match percentages like 82%
-  const pctRegex = /(\d+(?:\.\d+)?)%/g;
+  const pctRegex = /(?<![0-9])(\d+(?:\.\d+)?)%/g;
   while ((match = pctRegex.exec(cleanStory)) !== null) {
-    const v = parseFloat(match[1]);
+    const v = Number.parseFloat(match[1]);
     const decimalV = round1(v / 100);
     if (!validNumbers.has(v) && !validNumbers.has(decimalV) && !validNumbers.has(v / 100)) {
       offending.push(match[0]);
@@ -192,14 +192,14 @@ export function verifyStory(story, facts) {
   // Match money like $12.34
   const moneyRegex = /\$(\d+(?:\.\d+)?)/g;
   while ((match = moneyRegex.exec(cleanStory)) !== null) {
-    const v = parseFloat(match[1]);
+    const v = Number.parseFloat(match[1]);
     if (!validNumbers.has(v)) {
       offending.push(match[0]);
     }
   }
 
   // Match standalone numbers
-  const numRegex = /\b\d+(?:\.\d+)?\b/g;
+  const numRegex = /(?<![0-9])\b\d+(?:\.\d+)?\b/g;
   while ((match = numRegex.exec(cleanStory)) !== null) {
     const strVal = match[0];
     const idx = match.index;
@@ -208,7 +208,7 @@ export function verifyStory(story, facts) {
     if (idx + strVal.length < cleanStory.length && cleanStory[idx + strVal.length] === 'h') continue;
     if (idx > 0 && /[0-9]h\s*/i.test(cleanStory.slice(Math.max(0, idx - 3), idx))) continue;
 
-    const v = parseFloat(strVal);
+    const v = Number.parseFloat(strVal);
     if (!validNumbers.has(v) && !validNumbers.has(round1(v))) {
       offending.push(strVal);
     }

@@ -14,14 +14,14 @@ const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const number = (value) => Number.isFinite(Number(value)) ? Number(value) : null;
 const formatNumber = (value) => number(value) == null ? 'not recorded' : number(value).toLocaleString('en-US');
 
-function loadState(root, shiftId, runId) {
+function loadState(root, runsDir, shiftId, runId) {
   if (!runId) return null;
-  const path = join(root, 'runs', shiftId, runId, 'state.json');
+  const path = join(runsDir, shiftId, runId, 'state.json');
   return existsSync(path) ? readJson(path) : null;
 }
 
-function enrichFix(root, shiftId, fix) {
-  const state = loadState(root, shiftId, fix.runId);
+function enrichFix(root, runsDir, shiftId, fix) {
+  const state = loadState(root, runsDir, shiftId, fix.runId);
   const proof = state?.steps?.prover_prove;
   const evidence = proof?.evidence;
   return {
@@ -65,7 +65,7 @@ function card(fix, shiftId) {
   const mutation = fix.mutation?.killed != null && fix.mutation?.total != null
     ? `${fix.mutation.killed}/${fix.mutation.total}` : null;
   const search = [fix.runId, fix.target, file, fix.reason, fix.failedAt, statusFor(fix)].filter(Boolean).join(' ');
-  const stateHref = `runs/${encodeURIComponent(shiftId)}/${encodeURIComponent(fix.runId ?? '')}/state.json`;
+  const stateHref = `${encodeURIComponent(fix.runId ?? '')}/state.json`;
   return `<article class="proof-card" data-search="${escapeHtml(search)}"><div class="card-top"><strong>${display(fix.runId)}</strong><span class="badge ${statusFor(fix) === 'Staged for review' ? 'good' : statusFor(fix) === 'Execution failure' ? 'bad' : 'hold'}">${display(statusFor(fix))}</span></div><h3>${display(file)}</h3><p>${display(fix.reason, 'No reason recorded.')}</p><dl><div><dt>target</dt><dd>${display(fix.target)}</dd></div><div><dt>tests passing</dt><dd>${formatNumber(fix.testsPassing)}</dd></div><div><dt>mutation</dt><dd>${display(mutation)}</dd></div><div><dt>gate</dt><dd>${display(fix.sonar?.gate)}</dd></div><div><dt>saved state</dt><dd><a href="${stateHref}">open state</a></dd></div></dl></article>`;
 }
 
@@ -93,14 +93,14 @@ function targetBars(targets) {
   }).join('');
 }
 
-export function generateDashboard({ shiftId, root = ROOT } = {}) {
+export function generateDashboard({ shiftId, root = ROOT, runsDir = join(root, 'runs') } = {}) {
   const id = assertRunId(shiftId);
-  const reportPath = join(root, 'runs', id, 'report-facts.json');
+  const reportPath = join(runsDir, id, 'report-facts.json');
   if (!existsSync(reportPath)) throw new Error(`Report facts not found for run ${id}`);
   const report = readJson(reportPath);
   const facts = report.facts ?? report;
   const counts = facts.counts ?? {};
-  const fixes = (facts.fixes ?? []).map((fix) => enrichFix(root, id, fix));
+  const fixes = (facts.fixes ?? []).map((fix) => enrichFix(root, runsDir, id, fix));
   const targets = targetsFor(facts);
   const hours = number(facts.wallClockHours);
   const wall = hours == null ? 'not recorded' : `${Math.floor(hours)}h${String(Math.round((hours % 1) * 60)).padStart(2, '0')}`;

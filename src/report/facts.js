@@ -482,8 +482,8 @@ export async function collectFacts(shiftDir, { git, maxChangedLines = 20, config
     if (git) {
       try {
         const raw = await gitText(git, ['rev-list', '--count', `${tMain}..${tStaging}`], targetDir);
-        const n = parseInt(raw, 10);
-        if (!isNaN(n)) {
+        const n = Number.parseInt(raw, 10);
+        if (!Number.isNaN(n)) {
           tCommitsAhead = n;
           totalCommitsAhead += n;
           sawCommitsAhead = true;

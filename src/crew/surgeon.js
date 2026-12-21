@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CommandSubagentRunner, createShellSubagentProfile, LocalSandbox } from '@future-agi/omega-core';
 import { isPathAllowed } from '../config.js';
 import { openCrewMemory } from './memory.js';
@@ -62,6 +64,11 @@ export function buildTirionPrompt(issue, notes = [], repairInstruction = '') {
     for (const note of noteLines) {
       parts.push(`- ${note}`);
     }
+  }
+  if (issue.rule === PILOT_S7727_RULE && issue.file === PILOT_S7727_FILE) {
+    parts.push('');
+    parts.push('Focused pilot instruction:');
+    parts.push(`- ${pilotInstruction}`);
   }
   if (repairInstruction) {
     parts.push('');
@@ -134,6 +141,41 @@ export function changedRange(diff) {
 }
 
 export { changedRanges };
+
+const PILOT_S7727_RULE = 'javascript:S7727';
+const PILOT_S7727_FILE = 'lib/utils/under-dash.js';
+const PILOT_S7727_EXPRESSION = /^(?<indent>[ \t]*)(?<return>return[ \t]+)?(?<receiver>[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.(?<method>some|every|map|forEach)\((?<callback>[A-Za-z_$][\w$]*)\);[ \t]*$/;
+
+/**
+ * Fail-closed pilot validation for the one approved ExcelJS S7727 transformation.
+ * It accepts exactly one simple statement replacement and no other byte changes.
+ */
+export function validatePilotS7727({ issue, oldText, newText }) {
+  if (issue?.rule !== PILOT_S7727_RULE || issue?.file !== PILOT_S7727_FILE) return { ok: true };
+  if (typeof oldText !== 'string' || typeof newText !== 'string' || oldText === newText) {
+    return { ok: false, reason: 'S7727 pilot requires one supported expression transformation' };
+  }
+  const oldLines = oldText.split(/(?<=\n)/);
+  const newLines = newText.split(/(?<=\n)/);
+  if (oldLines.length !== newLines.length) return { ok: false, reason: 'S7727 pilot rejects added or removed lines' };
+  let changed = 0;
+  let replacement = null;
+  for (let i = 0; i < oldLines.length; i++) {
+    if (oldLines[i] === newLines[i]) continue;
+    changed += 1;
+    const oldMatch = oldLines[i].replace(/\n$/, '').match(PILOT_S7727_EXPRESSION);
+    const newMatch = newLines[i].replace(/\n$/, '').match(PILOT_S7727_EXPRESSION);
+    if (!oldMatch || newMatch) return { ok: false, reason: 'S7727 pilot supports only obj.method(cb); or return obj.method(cb);' };
+    const expected = `${newMatch?.groups?.indent ?? oldMatch.groups.indent}${oldMatch.groups.return ?? ''}${oldMatch.groups.receiver}.${oldMatch.groups.method}((value, index, array) => ${oldMatch.groups.callback}(value, index, array));`;
+    replacement = { oldLine: oldLines[i], newLine: newLines[i], expected };
+  }
+  if (changed !== 1 || !replacement || replacement.newLine !== replacement.expected + (replacement.newLine.endsWith('\n') ? '\n' : '')) {
+    return { ok: false, reason: 'S7727 pilot rejects extra edits or a non-exact callback expansion' };
+  }
+  return { ok: true };
+}
+
+const pilotInstruction = 'For javascript:S7727 in ExcelJS lib/utils/under-dash.js only: make exactly one native array some/every/map/forEach expansion from obj.method(cb); (or return obj.method(cb);) to obj.method((value, index, array) => cb(value, index, array)); preserve the receiver, method, callback and argument order exactly; do not make any other edit.';
 
 function checkChange(git, issue, maxChangedLines) {
   const touched = touchedPaths(git(['status', '--porcelain', '--untracked-files=all']));
@@ -278,6 +320,9 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   let result;
   let out;
   let tirionRunError = null;
+  const pilotOriginal = issue.rule === PILOT_S7727_RULE && issue.file === PILOT_S7727_FILE
+    ? readFileSync(join(config.targetDir, issue.file), 'utf8')
+    : null;
 
   const executeRun = async (prof, mod, repairInstruction = '') => {
     try {
@@ -386,6 +431,11 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
 
   if (check.reason) return { ...abandon(check.reason), tirion, providerLimit: isLimit };
 
+  if (pilotOriginal !== null) {
+    const pilotCheck = validatePilotS7727({ issue, oldText: pilotOriginal, newText: readFileSync(join(config.targetDir, issue.file), 'utf8') });
+    if (!pilotCheck.ok) return { ...abandon(pilotCheck.reason), tirion, providerLimit: isLimit };
+  }
+
   ensureGitIdentity(run);
   run(['add', '--', issue.file]);
   run([
@@ -397,6 +447,14 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   if (postCommitStatus) return { ...abandon('commit left tracked or untracked edits after hooks'), tirion, proof: 'dirty post-hook checkout' };
   const finalDiff = await validateCommitDiff({ git: run, baseCommit, commit, file: issue.file, maxChangedLines: config.maxChangedLines });
   if (!finalDiff.ok) return { ...abandon(finalDiff.reason), tirion, proof: 'unprovable committed diff' };
+  if (pilotOriginal !== null) {
+    const pilotCheck = validatePilotS7727({
+      issue,
+      oldText: String(run(['show', `${baseCommit}:${issue.file}`])),
+      newText: String(run(['show', `${commit}:${issue.file}`])),
+    });
+    if (!pilotCheck.ok) return { ...abandon(pilotCheck.reason), tirion, proof: 'S7727 pilot diff rejected' };
+  }
   return {
     ok: true,
     branch,
