@@ -15,11 +15,11 @@ test('V2 briefing renders the verified night facts and links', () => {
   assert.match(html, /exceljs\/pull\/1/);
   assert.match(html, /mathjs\/pull\/1/);
   assert.match(html, /validator\.js\/commit\/7a1d757a9eabc24d2b1bb8ecbffda5118b5ab6d9/);
-  assert.match(html, /graveyard-shift\/blob\/df24645\/runs\/2026-12-19T1623-shift\/fix-40\/log\.jsonl/);
-  assert.match(html, /graveyard-shift\/blob\/df24645\/runs\/2026-12-19T1623-shift\/fix-144\/state\.json/);
-  assert.match(html, /graveyard-shift\/blob\/df24645\/runs\/2026-12-19T1623-shift\/report\.md/);
-  assert.match(html, /graveyard-shift\/blob\/df24645\/runs\/2026-12-19T1623-shift\/fix-82\/state\.json/);
-  assert.match(html, /graveyard-shift\/blob\/df24645\/runs\/2026-12-19T1623-shift\/fix-148\/state\.json/);
+  assert.match(html, /graveyard-shift\/blob\/e51fd2f\/runs\/2026-12-19T1623-shift\/fix-40\/log\.jsonl/);
+  assert.match(html, /graveyard-shift\/blob\/e51fd2f\/runs\/2026-12-19T1623-shift\/fix-144\/state\.json/);
+  assert.match(html, /graveyard-shift\/blob\/e51fd2f\/runs\/2026-12-19T1623-shift\/report\.md/);
+  assert.match(html, /graveyard-shift\/blob\/e51fd2f\/runs\/2026-12-19T1623-shift\/fix-82\/state\.json/);
+  assert.match(html, /graveyard-shift\/blob\/e51fd2f\/runs\/2026-12-19T1623-shift\/fix-148\/state\.json/);
 });
 
 test('V2 briefing keeps fix 144 and the later audit accurate', () => {
@@ -53,7 +53,7 @@ test('V2 briefing escapes dynamic report values before inserting HTML', () => {
 
 test('V3 briefing exposes searchable proof cards and grouped refusal actions', () => {
   const html = generateBriefing();
-  assert.match(html, /V3 judge dashboard/);
+  assert.match(html, /V4 judge dashboard/);
   assert.match(html, /color-scheme:dark/);
   assert.match(html, /id="proof-search"[^>]+oninput=/);
   assert.strictEqual((html.match(/class="proof-card"/g) ?? []).length, 175);
@@ -64,7 +64,14 @@ test('V3 briefing exposes searchable proof cards and grouped refusal actions', (
   assert.match(html, /34 with zero direct mutants/);
   assert.match(html, /six moved expressions/);
   assert.match(html, /three overlaps/);
-  assert.match(html, /UNFINISHED/);
+  assert.match(html, /Execution Failures/);
+  assert.match(html, /Staged for Review/);
+  assert.match(html, /Held for Verification/);
+  assert.match(html, /ExcelJS Stryker dry run produced no readable report twice/);
+  assert.match(html, /Dayjs Surgeon exhausted recovery twice/);
+  assert.match(html, /fix-83/);
+  assert.match(html, /fix-166/);
+  assert.match(html, /blob\/e51fd2f\/runs\/2026-12-19T1623-shift\/fix-144\/state\.json/);
   assert.match(html, /target<\/dt>/);
   assert.match(html, /tests passing<\/dt>/);
   assert.match(html, /saved state<\/dt>/);
@@ -76,7 +83,7 @@ test('briefing cards distinguish unfinished work and recommendations preserve ra
     outcome: 'refused', crewError: true, testsPassing: 12, sonar: { gate: 'OK' },
     mutation: { killed: 2, total: 3, changedLine: { killed: 1, total: 2 } },
   });
-  assert.match(card, />UNFINISHED</);
+  assert.match(card, />Execution Failures</);
   assert.match(card, /runs\/2026-12-19T1623-shift\/fix-01\/state\.json/);
 
   const recommendations = buildRecommendations([

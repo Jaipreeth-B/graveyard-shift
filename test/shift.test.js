@@ -638,6 +638,9 @@ test('shift arguments parse and round-trip with an explicit shift id', () => {
   });
   assert.deepEqual(shiftArgv(parsed), ['--shift-id', '2026-12-18T0100-shift', '--hours', '2.5', '--max-fixes', '3', '--retry-refused', '--no-staging-scan']);
   assert.deepEqual(parseShiftArgs(shiftArgv(parsed)), parsed);
+  const adaptive = parseShiftArgs(['--shift-id', 'adaptive-shift', '--adaptive-scout']);
+  assert.equal(adaptive.options.adaptiveScout, true);
+  assert.deepEqual(shiftArgv(adaptive), ['--shift-id', 'adaptive-shift', '--adaptive-scout']);
   assert.deepEqual(shiftArgv(parseShiftArgs(['--shift-id', 'x'])), ['--shift-id', 'x']);
   assert.throws(() => parseShiftArgs(['--max-fixes', '1.5']), /whole number/);
   assert.throws(() => parseShiftArgs(['--hours', '0']), /positive number/);
