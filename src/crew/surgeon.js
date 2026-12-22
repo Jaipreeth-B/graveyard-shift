@@ -183,7 +183,7 @@ export function buildTirionPrompt(issue, notes = [], repairInstruction = '', tes
   }
   parts.push(`- Change only the file ${issue.file}, and only the lines needed to resolve this issue.`);
   if (issue.rule === 'javascript:S7773') {
-    parts.push(`- Fix the calls on line ${issue.line} only. Other lines of this file with the same problem have their own ticket: leave them exactly as they are.`);
+    parts.push(`- Make only the change that the message above asks for, and only on line ${issue.line}. Other kinds of problem on this line, and the same problem on other lines, have their own ticket: leave them exactly as they are.`);
   }
   parts.push('- Keep behaviour identical: no refactoring, renaming, reformatting or unrelated fixes.');
   parts.push('- Do not edit tests, configuration, package manifests, lockfiles or dependencies.');
