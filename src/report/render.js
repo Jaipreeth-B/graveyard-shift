@@ -104,6 +104,10 @@ function unsureItems(facts) {
     const tail = details.length ? `; not finished because of crew errors (left for another night): ${details.join(', ')}` : '';
     items.push(`${plural(facts.counts.crewErrors, 'crew error')} during the shift${tail}.`);
   }
+  for (const f of facts.fixes.filter((x) => x.receiptFailed)) {
+    const subject = f.landed ? 'the fix landed on staging' : 'the refusal receipt was not written';
+    items.push(`${f.runId}: ${subject}${f.receiptFailureReason ? ` (${f.receiptFailureReason})` : ''}.`);
+  }
   for (const f of facts.fixes.filter((x) => x.reconciled)) {
     items.push(`${f.runId}: the landing was finished after a crash by checking git and SonarQube instead of Omega; worth a look.`);
   }
@@ -141,6 +145,7 @@ function incidentSentence(i) {
         : 'The shift resumed; no fix was in progress.';
     case 'land.reconciled': return `${i.fix}: the landing was finished after the crash by checking git and SonarQube (nothing done twice).`;
     case 'land.unconfirmed': return `${i.fix}: SonarQube did not confirm the issue closed on staging.`;
+    case 'land.receipt_failed': return `${i.fix}: ${String(i.message ?? '').includes('refusal') ? 'the refusal receipt was not written.' : 'the fix landed, but the SonarQube receipt was not written.'}`;
     case 'shift.fallback': return i.message;
     default: return i.message;
   }

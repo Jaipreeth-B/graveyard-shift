@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defaultGit } from '../crew/surgeon.js';
+import { defaultGit, surgeon as realSurgeon } from '../crew/surgeon.js';
 import { spawnExec as realSpawnExec } from '../crew/prover.js';
 import { runScan as realRunScan } from '../sonar/scan.js';
 import { assertRunId, istIso, openRunDir } from '../run/run-dir.js';
@@ -399,7 +399,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
         const s = await scan({
           cwd: t.dir, host: config.sonarHost, organization: config.sonarOrg,
           projectKey: t.key, branch: t.stagingBranch, token,
-          sources: t.sonarSources ?? 'src', tests: t.sonarTests ?? 'test',
+          sources: t.sonarSources ?? 'src', tests: t.sonarTests ?? 'test', timeoutMs: config.commandTimeoutMs,
         });
         let task = null;
         if (s.ok && s.ceTaskId && sonarClient?.waitForCeTask) task = await sonarClient.waitForCeTask(s.ceTaskId);
@@ -415,6 +415,29 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     ledger.clockedIn = true;
     saveLedger();
   }
+
+  const tirionUsage = (usage) => {
+    if (!usage || usage.reused) return;
+    const calls = Array.isArray(usage.attempts) ? usage.attempts : [{ usd: usage.usd, provider: usage.providerRole, role: usage.providerRole }];
+    ledger.tirionCalls = (ledger.tirionCalls ?? 0) + (usage.calls ?? calls.length ?? 0);
+    for (const attempt of calls) {
+      const usd = typeof attempt.usd === 'number' ? attempt.usd : 0;
+      ledger.spendUsd = (ledger.spendUsd ?? 0) + usd;
+      if (attempt.providerRole === 'fallback' || attempt.role === 'fallback' || attempt.provider === 'fallback') ledger.fallbackSpendUsd = (ledger.fallbackSpendUsd ?? 0) + usd;
+    }
+    saveLedger();
+  };
+  const baseSurgeon = deps.surgeon ?? realSurgeon;
+  const countedSurgeon = async (args) => {
+    try {
+      const result = await baseSurgeon(args);
+      tirionUsage(result?.tirion);
+      return result;
+    } catch (err) {
+      tirionUsage(err?.tirion);
+      throw err;
+    }
+  };
 
   // Fire drill at clock-in
   const optsDrill = opts.drill ?? 'full';
@@ -445,22 +468,8 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
         log('shift.drill', 'Restarted after a crash: running fire drill from the start');
       }
       const runDrillFn = deps.runDrill ?? realRunDrill;
-      const drillSurgeon = async (sArgs) => {
-        const res = await (deps.surgeon ?? defaultGit(config))(sArgs);
-        if (res?.tirion && !res?.reused) {
-          ledger.tirionCalls = (ledger.tirionCalls ?? 0) + 1;
-          if (typeof res.tirion.usd === 'number') {
-            ledger.spendUsd = (ledger.spendUsd ?? 0) + res.tirion.usd;
-            if (res.tirion.providerRole === 'fallback' || res.tirion.role === 'fallback' || res.tirion.provider === 'fallback') {
-              ledger.fallbackSpendUsd = (ledger.fallbackSpendUsd ?? 0) + res.tirion.usd;
-            }
-          }
-          saveLedger();
-        }
-        return res;
-      };
       const drillOpts = optsDrill === 'quick' ? { only: ['T1', 'T5', 'T7', 'C1', 'B1', 'B2', 'B3'] } : {};
-      const drillRes = await runDrillFn({ config, deps: { ...deps, ...(deps.surgeon ? { surgeon: drillSurgeon } : {}) }, shiftDir: dir, options: drillOpts });
+      const drillRes = await runDrillFn({ config, deps: { ...deps, surgeon: countedSurgeon }, shiftDir: dir, options: drillOpts });
       if (!drillRes.passed) {
         const failure = drillRes.setupError || failureSummary(drillRes) || 'fire drill failed';
         log('shift.refused_night', `Fire drill failed: ${failure}. Refusing to touch real code tonight.`);
@@ -480,7 +489,6 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
   }
 
-  const fixConfig = { ...config, runsDir: dir, useFallback: ledger.provider === 'fallback' };
   // Historical runs are immutable for this shift. Only the current shift is reread so a completed
   // fix can invalidate older refusals before the next Surgeon call.
   const priorMutationHistory = completedMutationHistory(config.runsDir, { excludeShift: shiftId });
@@ -603,6 +611,8 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     const fixConfig = {
       ...activeTargetConfig,
       runsDir: dir,
+      memoryRunsDir: config.memoryRunsDir ?? config.runsDir,
+      shiftId,
       sourceRevision: resumedSourceRevision ?? sourceRevisionFor(activeTargetConfig),
       policyKey: resumedPolicyKey ?? policyKeyFor(activeTargetConfig),
       onMutationStart: ({ child, mutate }) => {
@@ -667,7 +677,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     let result = null;
     let error = null;
     try {
-      result = await runOneFix({ config: fixConfig, deps: { ...deps, exclude, observe, ...(adaptiveOrder ? { adaptiveOrder } : {}) }, runId });
+      result = await runOneFix({ config: fixConfig, deps: { ...deps, surgeon: countedSurgeon, exclude, observe, ...(adaptiveOrder ? { adaptiveOrder } : {}) }, runId });
       if (result?.status === 'failed') error = result.error ?? `workflow ${result.workflowStatus ?? 'failed'}`;
     } catch (err) {
       error = err?.message ?? String(err);
@@ -687,6 +697,9 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     const isInfraError = Boolean(error || (fixStep && !fixStep.ok && fixStep.infra));
 
     if (noModelReason) {
+      const state = openRunDir({ runsDir: dir, runId }).readState();
+      const issue = state.steps?.scout_pick?.issue ?? null;
+      if (!inLedger(runId)) record({ n, runId, target: activeTarget.name, issueKey: issue?.key ?? null, outcome: 'crew_error', reason: `crew error: ${noModelReason}`, failedAt: 'surgeon', crewError: true }, issue);
       ledger.stopped = { reason: noModelReason, at: istIso(now()) };
       saveLedger();
       log('shift.no_model', `Shift stopped: ${noModelReason}`, { reason: noModelReason, fix: runId, target: activeTarget.name });
@@ -695,7 +708,9 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
 
     if (isInfraError) {
+      const diagnostic = fixStep?.evidence?.diagnostic;
       const errMessage = error || fixStep?.reason || 'Surgeon infrastructure error';
+      const loggedErrMessage = diagnostic && !String(errMessage).includes(diagnostic) ? `${errMessage} (diagnostic: ${diagnostic})` : errMessage;
       const attempt = (attempts.get(runId) ?? 0) + 1;
       attempts.set(runId, attempt);
       ledger.attempts[runId] = attempt;
@@ -703,32 +718,24 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       ledger.crewErrorStreak += 1;
       saveLedger();
       if (attempt < 2) {
-        log('shift.crew_error', `Crew error on ${runId}: ${errMessage}; retrying ${runId} once (it resumes)`, { fix: runId, target: activeTarget.name, attempt });
+        log('shift.crew_error', `Crew error on ${runId}: ${loggedErrMessage}; retrying ${runId} once (it resumes)`, { fix: runId, target: activeTarget.name, attempt });
         continue;
       }
-      log('shift.crew_error', `Crew error on ${runId} again: ${errMessage}; counted as crew error`, { fix: runId, target: activeTarget.name, attempt });
+      log('shift.crew_error', `Crew error on ${runId} again: ${loggedErrMessage}; counted as crew error`, { fix: runId, target: activeTarget.name, attempt });
       const issue = openRunDir({ runsDir: dir, runId }).readState().steps.scout_pick?.issue ?? null;
       record({
-        n, runId, target: activeTarget.name, issueKey: issue?.key ?? null, outcome: 'crew_error', reason: `crew error: ${errMessage}`, failedAt: fixStep?.infra ? 'surgeon' : 'crew', crewError: true,
+        n, runId, target: activeTarget.name, issueKey: issue?.key ?? null, outcome: 'crew_error', reason: `crew error: ${loggedErrMessage}`, failedAt: fixStep?.infra ? 'surgeon' : 'crew', crewError: true,
       }, issue);
+      targetIndex = nextAvailableTargetIndex((targetIndex + 1) % targets.length);
       continue;
     }
 
     ledger.crewErrorStreak = 0;
-    if (fixStep?.tirion && !fixStep?.reused) {
-      ledger.tirionCalls = (ledger.tirionCalls ?? 0) + 1;
-      if (typeof fixStep.tirion.usd === 'number') {
-        ledger.spendUsd = (ledger.spendUsd ?? 0) + fixStep.tirion.usd;
-        if (fixStep.tirion.providerRole === 'fallback' || fixStep.tirion.role === 'fallback' || fixStep.tirion.provider === 'fallback') {
-          ledger.fallbackSpendUsd = (ledger.fallbackSpendUsd ?? 0) + fixStep.tirion.usd;
-        }
-      }
-      if ((fixStep.tirion.providerRole === 'fallback' || fixStep.tirion.role === 'fallback' || fixStep.tirion.provider === 'fallback') && ledger.provider !== 'fallback') {
-        ledger.provider = 'fallback';
-        ledger.fallbackSwitchedAt = istIso(now());
-        const hhmm = ledger.fallbackSwitchedAt.slice(11, 16);
-        log('shift.fallback', `Claude plan limit reached at ${hhmm}; switching Tirion to ${config.tirionFallbackModel} (budget $${config.fallbackBudgetUsd})`);
-      }
+    if (fixStep?.tirion?.providerRole === 'fallback' && ledger.provider !== 'fallback') {
+      ledger.provider = 'fallback';
+      ledger.fallbackSwitchedAt = istIso(now());
+      const hhmm = ledger.fallbackSwitchedAt.slice(11, 16);
+      log('shift.fallback', `Claude plan limit reached at ${hhmm}; switching Tirion to ${config.tirionFallbackModel} (budget $${config.fallbackBudgetUsd})`);
       saveLedger();
     }
     if (fixStep?.reason?.includes('no model available')) {
@@ -792,7 +799,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       }
     }
     try {
-      const crewMem = await openCrewMemory({ config: fixConfig });
+      const crewMem = await openCrewMemory({ config: { ...fixConfig, memoryRunsDir: config.memoryRunsDir ?? config.runsDir } });
       const written = await crewMem.writeMemoriesFromFixState(result?.state ?? {}, {
         shiftId, fixId: runId, defaultTarget: activeTarget.name,
         sourceRevision: fixConfig.sourceRevision, policyKey: fixConfig.policyKey,

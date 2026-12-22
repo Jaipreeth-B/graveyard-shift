@@ -260,7 +260,7 @@ export function failureSummary({ items, badFixes, setupError }) {
 async function baselineIssues({ dc, scan, sonarClient, token }) {
   const projectKey = dc.targetProjectKey;
   const s = await scan({
-    cwd: dc.targetDir, host: dc.sonarHost, organization: dc.sonarOrg, projectKey, branch: DRILL_STAGING, token,
+    cwd: dc.targetDir, host: dc.sonarHost, organization: dc.sonarOrg, projectKey, branch: DRILL_STAGING, token, timeoutMs: dc.commandTimeoutMs,
   });
   if (!s?.ok || !s.ceTaskId) throw new Error(`baseline scan of ${DRILL_STAGING} failed (exit ${s?.exitCode})`);
   const task = await sonarClient.waitForCeTask(s.ceTaskId);

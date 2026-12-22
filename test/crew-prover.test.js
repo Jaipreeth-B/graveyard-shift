@@ -719,10 +719,10 @@ test('land refuses when the ff-only merge fails, and redacts errors', async () =
   assert.match(sonarClient.calls.find((c) => c[0] === 'addComment')[2], /refused to merge a fix: merge — fast-forward/);
 
   sonarClient.addComment = async () => { throw new Error(`HTTP 500 ${TOKEN}`); };
-  await assert.rejects(
-    land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: fakeGit().git, scan: fakeScan().scan, token: TOKEN }),
-    (err) => !err.message.includes(TOKEN) && /HTTP 500 \*\*\*/.test(err.message),
-  );
+  const receiptFailure = await land({ verdict: provenVerdict, fix, issue, config, sonarClient, git: fakeGit().git, scan: fakeScan().scan, token: TOKEN });
+  assert.equal(receiptFailure.landed, true);
+  assert.equal(receiptFailure.receipt.written, false);
+  assert.doesNotMatch(receiptFailure.receipt.reason, /secret-token/);
 });
 
 test('land after a crash skips the merge, push and receipt that were already done', async () => {

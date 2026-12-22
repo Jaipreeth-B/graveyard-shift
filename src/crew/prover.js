@@ -835,7 +835,7 @@ async function confirmOnStaging({ issue, config, sonarClient, scan, token, preLa
     const branch = config.stagingBranch;
     const opts = {
       cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token: secret, branch,
-      sources: config.sonarSources ?? 'src', tests: config.sonarTests ?? 'test',
+      sources: config.sonarSources ?? 'src', tests: config.sonarTests ?? 'test', timeoutMs: config.commandTimeoutMs,
     };
     const s = await scanAndWait({ scan, sonarClient, label: 'staging', opts });
     if (!s.ok) return result(null, s.reason);
@@ -863,7 +863,8 @@ async function confirmOnStaging({ issue, config, sonarClient, scan, token, preLa
  *   stagingConfirm: {scanned: boolean, issueClosed: boolean|null, seconds: number, reason?: string}}>}
  */
 export async function land({
-  verdict: v, fix, issue, config, sonarClient, git, exec = spawnExec, scan = runScan, token, afterPush,
+  verdict: v, fix, issue, config, sonarClient, git, exec = spawnExec, scan = runScan, token, afterPush, onLog,
+  receiptDelay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   const cwd = config.targetDir;
   const run =
@@ -875,6 +876,7 @@ export async function land({
     });
   const staging = config.stagingBranch;
   let landed = false;
+  let preserveFixBranch = false;
   let stagingCommit = null;
   const skipped = { merge: null, push: null, receipt: false };
   let stagingConfirm = { scanned: false, issueClosed: null, seconds: 0, reason: 'not landed' };
@@ -918,7 +920,23 @@ export async function land({
     if (landed && config.pushStaging) {
       skipped.push = await isAncestor(run, fix.commit, `origin/${staging}`);
       if (!skipped.push) {
-        await run(['push', 'origin', staging]);
+        try {
+          await run(['push', 'origin', staging]);
+        } catch (err) {
+          // A rejected push may still have reached the remote. Reconcile before deciding whether to retry.
+          try { await run(['fetch', 'origin', staging]); } catch {}
+          if (await isAncestor(run, fix.commit, `origin/${staging}`)) {
+            skipped.push = true;
+          } else {
+            let head = null;
+            try { head = String(await run(['rev-parse', 'HEAD'])).trim(); } catch {}
+            if (head === fix.commit && fix.baseCommit) {
+              preserveFixBranch = true;
+              try { await run(['reset', '--hard', fix.baseCommit]); } catch {}
+            }
+            throw err;
+          }
+        }
         // This hook is deliberately before staging/receipt bookkeeping: the replay drill kills here.
         await afterPush?.({ commit: fix.commit, branch: staging });
       }
@@ -947,16 +965,34 @@ export async function land({
       const text = landed
         ? receipt(fix, v, stagingConfirm.issueClosed === true)
         : `Graveyard Shift refused to merge a fix: ${refusal}`;
-      await sonarClient.addComment(issue.key, redact(text, token));
-      await sonarClient.setTags(issue.key, withTag(tags ?? issue.tags, tag));
+      let receiptError = null;
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+          await sonarClient.addComment(issue.key, redact(text, token));
+          await sonarClient.setTags(issue.key, withTag(tags ?? issue.tags, tag));
+          receiptError = null;
+          break;
+        } catch (err) {
+          receiptError = err;
+          if (attempt < 3) await receiptDelay(config.receiptRetryDelayMs ?? 100);
+        }
+      }
+      if (receiptError) {
+        const reason = redact(receiptError?.message ?? receiptError, token);
+        onLog?.('land.receipt_failed', `Could not write ${landed ? 'landing' : 'refusal'} receipt: ${reason}`, { reason, landed });
+        return { landed, stagingCommit, skipped, stagingConfirm, receipt: { written: false, reason } };
+      }
     }
   } catch (err) {
     throw new Error(redact(err?.message ?? err, token));
   } finally {
-    await ignoreNotFound(() => run(['branch', '-D', fix.branch]));
-    await ignoreNotFound(() =>
-      sonarClient.deleteBranch({ projectKey: config.targetProjectKey, branch: fix.branch }),
-    );
+    try { if (!preserveFixBranch) await ignoreNotFound(() => run(['branch', '-D', fix.branch])); }
+    catch (err) { onLog?.('land.cleanup_failed', `Could not delete local fix branch: ${redact(err?.message ?? err, token)}`, { reason: redact(err?.message ?? err, token) }); }
+    try {
+      await ignoreNotFound(() => sonarClient.deleteBranch({ projectKey: config.targetProjectKey, branch: fix.branch }));
+    } catch (err) {
+      onLog?.('land.cleanup_failed', `Could not delete SonarQube fix branch: ${redact(err?.message ?? err, token)}`, { reason: redact(err?.message ?? err, token) });
+    }
   }
   return { landed, stagingCommit, skipped, stagingConfirm };
 }

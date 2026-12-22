@@ -77,6 +77,18 @@ export function savedNumbers(shiftDir, options = {}) {
   }
 
   const states = readFixStates(shiftDir);
+  const usageFromStates = states.reduce((total, state) => {
+    const fix = state.steps?.surgeon_fix ?? {};
+    const attempts = Array.isArray(state.tirionAttempts) ? state.tirionAttempts : (Array.isArray(fix.tirionAttempts) ? fix.tirionAttempts : (Array.isArray(fix.tirion?.attempts) ? fix.tirion.attempts : null));
+    if (attempts) {
+      total.calls += attempts.length;
+      total.usd += attempts.reduce((sum, attempt) => sum + (typeof attempt.usd === 'number' ? attempt.usd : 0), 0);
+    } else if (fix.tirion) {
+      total.calls += 1;
+      total.usd += typeof fix.tirion.usd === 'number' ? fix.tirion.usd : 0;
+    }
+    return total;
+  }, { calls: 0, usd: 0 });
   const tried = states.filter((s) => s.steps?.scout_pick?.issue);
   const proven = tried.filter((s) => {
     const entry = ledgerByRunId.get(s.runId) ?? ledgerByRunId.get(s._folderName);
@@ -317,6 +329,8 @@ export function savedNumbers(shiftDir, options = {}) {
     restarts,
     plannedKills,
     unplannedCrashes,
+    tirionCalls: shiftJson.tirionCalls ?? usageFromStates.calls,
+    spendUsd: shiftJson.spendUsd ?? usageFromStates.usd,
     commitsAhead,
     drillPassed: drill ? drill.passed === true : null,
     targets,
@@ -460,6 +474,8 @@ export async function factCheck(reportMarkdown, shiftDir, options = {}) {
     for (const key of ['tried', 'proven', 'refused', 'restarts', 'plannedKills', 'unplannedCrashes']) {
       compare(`facts block: ${key}`, block.counts?.[key], saved[key]);
     }
+    if (Object.hasOwn(block, 'tirionCalls')) compare('facts block: tirionCalls', block.tirionCalls, saved.tirionCalls);
+    if (Object.hasOwn(block, 'spendUsd')) compare('facts block: spendUsd', block.spendUsd, saved.spendUsd);
     if (git && saved.commitsAhead !== null) {
       compare('facts block: commitsAhead', block.commitsAhead, saved.commitsAhead);
     }

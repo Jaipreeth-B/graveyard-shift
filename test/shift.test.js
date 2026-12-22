@@ -72,6 +72,7 @@ function fakeRunOneFix(pool, plan) {
       rd.writeDone({ outcome: 'nothing to land' });
       return { status: 'finished', runId, state: rd.readState() };
     }
+    if (deps.countTirion && deps.surgeon) await deps.surgeon({ issue, config });
     const step = queue.shift() ?? 'proven';
     if (step === 'throw') throw new Error('Omega exploded');
     if (step === 'fail') return { status: 'failed', runId, state: rd.readState(), workflowStatus: 'failed' };
@@ -666,7 +667,7 @@ test('Tirion call cap stops the shift', async () => {
   try {
     const cappedConfig = { ...config, maxTirionCalls: 2 };
     const run = fakeRunOneFix(ISSUES, ['proven', 'proven', 'proven']);
-    const result = await runShift({ config: cappedConfig, deps: { ...deps({ run }), runDrill: async () => ({ passed: true }) }, shiftId: 'cap-shift', options: { stagingScan: false, drill: 'off' } });
+    const result = await runShift({ config: cappedConfig, deps: { ...deps({ run }), countTirion: true, surgeon: async () => ({ tirion: { calls: 1, usd: 0.1, providerRole: 'main' } }), runDrill: async () => ({ passed: true }) }, shiftId: 'cap-shift', options: { stagingScan: false, drill: 'off' } });
     assert.equal(result.stopReason, 'Tirion call cap reached');
   } finally {
     await rm(runsDir, { recursive: true, force: true });

@@ -6,6 +6,8 @@ Added Luxon as the 8th target (reserve capacity for the qualifying night). Tests
 
 On 2026-12-22, Surgeon falsely classified ordinary Tirion result JSON containing numbers such as `429` as a provider limit and stopped when the fallback profile matched the main provider. Limit detection now checks only provider-error fields and requires real limit phrasing, preserving matching evidence in the same-profile fallback reason.
 
+On 2026-12-22, the audit fixes count every real Tirion attempt durably (including drill and failed runs), preserve bounded diagnostics, record no-model attempts, rotate past broken targets, share crew memory across shifts, cap all scanner calls, and keep verified landings proven when receipts or cleanup fail. (written by Tirion)
+
 ## 2026-12-21
 
 Added isolated V2 report evaluation cases: truthful control, swapped totals, invented Sonar scan, wrong repository/staging branch, omitted planned crash, and a claimed 90% mutation with a surviving changed-line fault. Each case copies saved history into a unique `/tmp` directory; no `runs/` files or production logs are written. The preserved Dec 19 report is also checked read-only. Added an offline, authored test-writer qualification demo on an independent clamp-score fixture: it runs the baseline twice, requires the injected fault to fail, and runs a hidden bad-behavior check. No live Sonar, automated landing, or model-generated-test claim is involved. Exact commands: `npm test` and `npm run test:coverage`. (written by Tirion)
