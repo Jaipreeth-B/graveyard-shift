@@ -1,6 +1,6 @@
 /** Conservative, observation-only proof timing projection for Scout. */
 export const DEFAULT_HANDOVER_RESERVE_SECONDS = 300;
-export const REPORT_RESERVE_SECONDS = 300;
+export const REPORT_RESERVE_SECONDS = 600;
 export const MIN_PROOF_TIMING_SAMPLES = 5;
 
 function finitePositive(value) {
@@ -47,6 +47,19 @@ export function projectProofTiming({
     projectedSeconds,
     enoughTimeRemains,
   };
+}
+
+/** Returns the configured command limit clipped to the live shift deadline, or null if expired. */
+export function deadlineTimeoutMs(config, now = () => new Date()) {
+  const configured = config?.commandTimeoutMs;
+  if (!Number.isFinite(configured) || configured <= 0) return null;
+  if (config?.deadline === undefined || config?.deadline === null) return configured;
+  const deadline = Date.parse(config.deadline);
+  const current = now()?.getTime?.();
+  if (!Number.isFinite(deadline) || !Number.isFinite(current)) return configured;
+  const remaining = deadline - current;
+  if (remaining <= 0 || Math.floor(remaining) <= 0) return null;
+  return Math.min(configured, Math.floor(remaining));
 }
 
 export function fullProofDuration(verdict) {

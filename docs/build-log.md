@@ -1,5 +1,7 @@
 # Build log (written as we go)
 
+Deadline-aware proof limits now stop new work before the handover reserve, preserve proven landings, and let Day.js Stryker run with Jest coverage analysis off. (written by Tirion)
+
 ## 2026-12-22
 
 Fixed keep-alive and shift-lock PID reuse by checking crew command identity, and reset the supervisor crash-loop duplicate limit after recorded fix progress. (written by Tirion)

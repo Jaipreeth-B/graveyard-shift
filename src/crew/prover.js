@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { readToken } from '../config.js';
 import { runScan } from '../sonar/scan.js';
 import { sameChangedMetadata, validateCommitDiff, validateProvenFix } from './fix-validation.js';
+import { deadlineTimeoutMs } from '../shift/proof-timing.js';
 
 const MAX_SAMPLES = 5;
 const MUTATION_REPORT = join('reports', 'mutation.json');
@@ -300,10 +301,14 @@ function boundedDiagnostics(stdout, stderr, maxChars = 1600) {
   return excerpt.length > maxChars ? `${excerpt.slice(0, maxChars)}…` : excerpt;
 }
 
-async function runTests({ fix, config, exec }) {
+async function runTests({ fix, config, exec, now }) {
   const cwd = config.targetDir;
+  const timeout = () => deadlineTimeoutMs(config, now);
+  const expired = (stage) => ({ pass: false, reason: `deadline passed before ${stage} could start`, evidence: null });
   if (config.currentTarget?.name === 'validator.js' && exec === spawnExec) {
-    const build = await exec('npm', ['run', 'build'], { cwd, timeoutMs: config.commandTimeoutMs });
+    const timeoutMs = timeout();
+    if (timeoutMs === null) return expired('build');
+    const build = await exec('npm', ['run', 'build'], { cwd, timeoutMs });
     if (build.code !== 0) {
       return {
         pass: false,
@@ -313,7 +318,9 @@ async function runTests({ fix, config, exec }) {
     }
   }
   const [cmd, ...args] = config.targetTestCommand;
-  const r = await exec(cmd, args, { cwd, timeoutMs: config.commandTimeoutMs });
+  const timeoutMs = timeout();
+  if (timeoutMs === null) return expired('tests');
+  const r = await exec(cmd, args, { cwd, timeoutMs });
   const passing = passingCount(`${r.stdout}\n${r.stderr}`);
   const evidence = { exitCode: r.code, seconds: r.seconds, passing };
   if (r.code !== 0) {
@@ -323,7 +330,7 @@ async function runTests({ fix, config, exec }) {
   return { pass: true, evidence };
 }
 
-async function runMutation({ fix, config, exec }) {
+async function runMutation({ fix, config, exec, now }) {
   const cwd = config.targetDir;
   let block = null;
   let source = null;
@@ -350,9 +357,13 @@ async function runMutation({ fix, config, exec }) {
     const args = ['run', config.strykerConfigPath, '--mutate', mutate];
     if (exec === spawnExec) args.push('--tempDirName', `.stryker-tmp/gs-${randomUUID()}`, '--cleanTempDir', 'always');
     if (config.shiftAttempt === 2 || attempt === 2) args.push('--concurrency', '1');
+    const timeoutMs = deadlineTimeoutMs(config, now);
+    if (timeoutMs === null) {
+      return { pass: false, reason: 'deadline passed before mutation could start', evidence: null };
+    }
     r = await exec('node_modules/.bin/stryker', args, {
       cwd,
-      timeoutMs: config.commandTimeoutMs,
+      timeoutMs,
       onStart: ({ child, cmd, args: startedArgs }) => config.onMutationStart?.({ child, cmd, args: startedArgs, mutate, cwd }),
       onClose: (event) => config.onMutationClose?.({ ...event, mutate, cwd }),
     });
@@ -491,7 +502,8 @@ export function isInfraReason(reason) {
     /analysis (FAILED|CANCELED)/i.test(reason) ||
     /step crashed/i.test(reason) ||
     /produced no readable report/i.test(reason) ||
-    /timed out/i.test(reason)
+    /timed out/i.test(reason) ||
+    /deadline passed/i.test(reason)
   );
 }
 
@@ -610,8 +622,9 @@ function taskMatchesScan(task, opts, scanResult) {
   return { ok: true };
 }
 
-async function scanAndWait({ scan, sonarClient, label, opts }) {
-  const s = await scan(opts);
+async function scanAndWait({ scan, sonarClient, label, opts, timeoutMs = undefined }) {
+  if (timeoutMs === null) return { ok: false, record: { seconds: null, ceTaskId: null, gate: null }, reason: `deadline passed before ${label} scan could start` };
+  const s = await scan({ ...opts, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
   const record = { seconds: s.seconds ?? null, ceTaskId: s.ceTaskId ?? null, gate: null };
   if (s.reportTask) {
     Object.assign(record, {
@@ -646,7 +659,7 @@ async function scanAndWait({ scan, sonarClient, label, opts }) {
  * the pull-request scan (base = staging) gives the quality gate, because SonarQube Cloud gives a new
  * long-lived branch no new-code baseline (its gate is NONE).
  */
-async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
+async function runSonar({ fix, issue, config, sonarClient, scan, token, now }) {
   const projectKey = config.targetProjectKey;
   const common = {
     cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token, timeoutMs: config.commandTimeoutMs,
@@ -655,7 +668,7 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
   };
   const evidence = { branchScan: null, pullRequestScan: null };
 
-  const b = await scanAndWait({ scan, sonarClient, label: 'branch', opts: { ...common, branch: fix.branch } });
+  const b = await scanAndWait({ scan, sonarClient, label: 'branch', opts: { ...common, branch: fix.branch }, timeoutMs: deadlineTimeoutMs(config, now) });
   evidence.branchScan = b.record;
   if (!b.ok) {
     return { pass: false, reason: b.reason, evidence: { ...evidence, ...(b.logTail ? { logTail: b.logTail } : {}) } };
@@ -682,7 +695,7 @@ async function runSonar({ fix, issue, config, sonarClient, scan, token }) {
 
   const key = pullRequestKey(fix.branch);
   const pullRequest = { key, branch: fix.branch, base: config.stagingBranch };
-  const p = await scanAndWait({ scan, sonarClient, label: 'pull-request', opts: { ...common, pullRequest } });
+  const p = await scanAndWait({ scan, sonarClient, label: 'pull-request', opts: { ...common, pullRequest }, timeoutMs: deadlineTimeoutMs(config, now) });
   evidence.pullRequestScan = { key, ...p.record };
   if (!p.ok) {
     return { pass: false, reason: p.reason, evidence: { ...evidence, ...(p.logTail ? { logTail: p.logTail } : {}) } };
@@ -737,13 +750,13 @@ export async function prove({
   let secretToken = token;
   const secret = () => secretToken;
   const steps = [
-    ['tests', () => runTests({ fix, config, exec })],
-    ['mutation', () => runMutation({ fix, config, exec })],
+    ['tests', () => runTests({ fix, config, exec, now })],
+    ['mutation', () => runMutation({ fix, config, exec, now })],
     [
       'sonar',
       () => {
         secretToken ??= readToken(config);
-        return runSonar({ fix, issue, config, sonarClient, scan, token: secretToken });
+        return runSonar({ fix, issue, config, sonarClient, scan, token: secretToken, now });
       },
     ],
   ];
@@ -837,7 +850,7 @@ async function confirmOnStaging({ issue, config, sonarClient, scan, token, preLa
       cwd: config.targetDir, host: config.sonarHost, organization: config.sonarOrg, projectKey, token: secret, branch,
       sources: config.sonarSources ?? 'src', tests: config.sonarTests ?? 'test', timeoutMs: config.commandTimeoutMs,
     };
-    const s = await scanAndWait({ scan, sonarClient, label: 'staging', opts });
+    const s = await scanAndWait({ scan, sonarClient, label: 'staging', opts, timeoutMs: config.commandTimeoutMs });
     if (!s.ok) return result(null, s.reason);
     scanned = true;
     const stagingIssues = await sonarClient.searchIssues({ projectKey, branch });
