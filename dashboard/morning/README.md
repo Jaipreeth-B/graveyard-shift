@@ -48,4 +48,5 @@ node seven.cjs
 node stable-chat.cjs
 node check.cjs
 node timing.cjs
+node village.cjs
 ```

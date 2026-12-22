@@ -22,13 +22,14 @@ function stop(){playing=false;$('play').textContent='▶ Replay';$('resume').tex
 function closeBox(){box.classList.remove('galaxyView');stopFilm();clearInterval(timer);box.close();if(watching)$('resume').textContent='▶ Continue';$('stage').replaceChildren();stack=[];current=null;tour=false}
 box.oncancel=e=>{e.preventDefault();closeBox()}
 box.onclick=e=>{if(e.target===box&&e.clientX<box.getBoundingClientRect().left)closeBox()}
+const openers={'Compare nights':'How did this night do next to another one?','Ask the Guild':'Ask us anything about the night.','Around the guild table':'Pick a fix and hear what each of us did.','Test this report':'Try to fool this report. It should catch you.','The guild portrait':'Say cheese! The numbers below are real.'}
 function show(j,title,html,init){
 box.classList.remove('galaxyView')
 stopFilm();clearInterval(timer);stop();say(j);tone(j)
 if(current)stack.push(current)
 current={j,title,html,init}
 $('role').textContent=guild[j].slice(0,2).join(' · ');portrait('face',j);$('title').textContent=title
-body.innerHTML='<div class=voice style="border-color:'+guild[j][2]+'">'+esc(handover(j))+'</div>'+html
+body.innerHTML='<div class=voice style="border-color:'+guild[j][2]+'">'+esc(openers[title]||handover(j))+'</div>'+html
 $('steps').innerHTML=(stack.length?btn('← Back','back()'):'')+(tour?btn(j===6?'See sunrise →':'Next · '+guild[j+1][0]+' →',j===6?'finish()':'visit('+(j+1)+')','primary'):'');$('steps').hidden=!$('steps').children.length
 if(!box.open)box.showModal();box.scrollTop=0;init?.();decorate(j,title)
 }
@@ -59,7 +60,7 @@ function plainReason(r){let x=r.reason||'';if(r.status==='proven')return 'Tests 
 function plainStatus(r){return r.status==='proven'?'Proven':r.status==='refused'?'Turned down':'Unfinished'}
 function plainEvent(e){let n=e[1];if(n==='scout.picked')return 'Picked an issue';if(n==='surgeon.started')return 'Started an edit';if(n==='surgeon.fixed')return 'Finished an edit';if(n==='surgeon.failed')return 'Could not finish an edit';if(n==='prover.tests')return 'Ran the tests';if(n==='prover.mutation')return 'Planted bugs to check the tests';if(n==='prover.sonar')return 'Checked with SonarQube';if(n==='prover.verdict')return 'Made a decision';if(n==='land.landed')return 'Saved a proven fix for review';if(n==='land.confirmed')return 'SonarQube confirmed the fix';if(n==='land.refused')return 'Turned a fix down';if(n==='shift.stopped'||n==='shift.clocked_out')return 'Clocked out';if(/kill|crash/.test(n))return 'The crew was stopped';if(/restart|resum/.test(n))return 'The crew picked up where it left off';if(/error|fail/.test(n))return 'Something went wrong';if(/^drill/.test(n))return 'Fire drill';if(/^report|chronicler/.test(n))return 'Wrote the report';return 'Working'}
 function tech(html){return info('Technical details',html)}
-function stats(){const s=summary(run);$('stats').innerHTML=[[rows.length,'Fixes tried'+(s.u?' · '+s.u+' unfinished':''),'vault()'],[s.p,'Proven','vault(1)'],[s.h,'Turned down','vault(2)'],[s.rate,'Success','compare()'],[s.duration,'Time worked','tower()']].map(([v,l,a])=>btn('<em>'+v+'</em>'+l,a)).join('')}
+function stats(){const s=summary(run);$('stats').innerHTML=[[rows.length,'Fixes tried'+(s.u?' · '+s.u+' unfinished':''),'vault()'],[s.p,'Proven','vault(1)'],[s.h,'Turned down','vault(2)'],[s.rate,'Success',DATA.shifts.length>1?'compare()':'constellation()'],[s.duration,'Time worked','tower()']].map(([v,l,a])=>btn('<em>'+v+'</em>'+l,a)).join('')}
 function load(){
 run=DATA.shifts.find(r=>r.id===$('shift').value);rows=run.rows;projects=[...new Set(rows.map(r=>r.repo))];start=Date.parse(run.start);end=Date.parse(run.finish)||run.events.at(-1)?.[0]||start
 let date=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date(start));$('stamp').textContent=date+' · '+clock(start).slice(0,5)+' – '+(run.finish?clock(end).slice(0,5)+' IST':'not finished yet')
@@ -131,7 +132,7 @@ function groups(){
 let g=new Map;for(let r of rows)if(r.status==='refused'&&r.stage==='mutation'&&r.proof.mutation?.mutate){let k=r.repo+' / '+r.proof.mutation.mutate;if(!g.has(k))g.set(k,[]);g.get(k).push(r)}
 return [...g].sort((a,b)=>b[1].length-a[1].length)}
 function memory(){
-show(4,'The wisdom tree','<p>Places where more than one fix was turned down. They’re good places to look, but the causes may differ.</p>'+btn('OpenType · the alpha experiment','cpal()','primary')+'<div class=branch>'+groups().filter(x=>x[1].length>1).map(([k,a],i)=>btn(a.length+' turned down · '+esc(k),'cluster('+i+')','receipt')).join('')+'</div>'+tech(info('Memory events',json(run.events.filter(e=>/memory|adaptive/.test(e[1]))))))}
+show(4,'The wisdom tree','<p>Places where more than one fix was turned down. They’re good places to look, but the causes may differ.</p>'+btn('See one example in opentype.js','cpal()','primary')+'<div class=branch>'+groups().filter(x=>x[1].length>1).map(([k,a],i)=>btn(a.length+' turned down · '+esc(k),'cluster('+i+')','receipt')).join('')+'</div>'+tech(info('Memory events',json(run.events.filter(e=>/memory|adaptive/.test(e[1]))))))}
 function cluster(i){let [k,a]=groups()[i];show(4,a.length+' turned down at the same spot','<p>'+esc(k)+'</p>'+a.map(link).join(''))}
 function cpal(){show(4,'What does 50% mean?','<small>A SMALL EXPERIMENT · DEC 21</small><p>We planted one bug: multiply instead of divide. See what it does to a colour that should be 50% see-through. The night’s results don’t change.</p>'+[25,50,80].map(v=>btn(v+'%','alpha('+v+')')).join('')+'<div id=alpha></div>'+(DATA.cpal.rawPointers||[]).map(p=>card('The project’s own tests missed the bug: '+(p.survivorExperiment?.nativeMissesFault?'yes':'no')+'<br>Our added test caught it: '+(p.survivorExperiment?.addedContractCatchesFault?'yes':'no')+tech(json([p.sha,p.survivorExperiment])))).join(''),()=>alpha(50))}
 function alpha(n){$('alpha').innerHTML=card('Should be '+n+'% · with the bug '+n*100*100+'%'+'<div style="height:20px;background:rgba(148,235,218,'+n/100+')"></div>')}
@@ -157,10 +158,10 @@ notes()+(run.warnings.length?info('⚠ '+count(run.warnings.length,'small note')
 info('Work by project',counts.map(([p,k],i)=>btn(esc(p)+' · '+k+' tried','vault(0,'+i+')')).join(''))+
 tech(json({errors:s.errors,policy:run.policy,refusalReasons:rows.filter(r=>r.status==='refused').map(r=>[r.id,r.reason])})))}
 function compare(){
-show(0,'Compare nights','<p>Pick another night. Different projects or rules make a direct comparison unfair.</p><select id=other aria-label="Comparison shift">'+DATA.shifts.map((r,i)=>'<option value='+i+'>'+nightName(r)+'</option>').join('')+'</select><div id=comparison></div>',()=>{$('other').selectedIndex=run===archive?DATA.shifts.length-1:0;$('other').onchange=updateCompare;updateCompare()})}
+show(0,'Compare nights','<p>Pick another night. It’s only a fair match when the projects and rules are the same.</p><select id=other aria-label="Comparison shift">'+DATA.shifts.map((r,i)=>'<option value='+i+'>'+nightName(r)+'</option>').join('')+'</select><div id=comparison></div>',()=>{$('other').selectedIndex=Math.max(0,DATA.shifts.findIndex(r=>r.id!==run.id));$('other').onchange=updateCompare;updateCompare()})}
 function updateCompare(){
 let r=DATA.shifts[$('other').value],metrics=x=>{let m=summary(x);return [nightName(x),m.duration,m.rate,m.p,m.h,m.u,m.hour,m.errors,x.events.filter(recovery).length,x.policy||'unknown',[...new Set(x.rows.map(r=>r.repo))].join(', ')]},a=metrics(run),b=metrics(r)
-$('comparison').innerHTML='<table><tr><th></th><th>This night</th><th>Other night</th></tr>'+['Night','Time worked','Success','Proven','Turned down','Unfinished','Proven per hour','Crew errors','Interruptions','Rules version','Projects'].map((s,i)=>'<tr><td>'+s+'</td><td>'+esc(a[i])+'</td><td>'+esc(b[i])+'</td></tr>').join('')+'</table>'}
+$('comparison').innerHTML='<table><tr><th></th><th>This night</th><th>Other night</th></tr>'+['Night','Time worked','Success','Proven','Turned down','Unfinished','Proven per hour','Crew errors','Interruptions','Rules version','Projects'].map((s,i)=>a[i]==='unknown'&&b[i]==='unknown'?'':'<tr><td>'+s+'</td><td>'+esc(a[i])+'</td><td>'+esc(b[i])+'</td></tr>').join('')+'</table>'}
 function claim(){return {proven:summary(run).p,held:rows.filter(r=>r.status==='refused').map(r=>r.id),commits:rows.map(r=>r.sha).filter(Boolean),recoveries:run.events.filter(recovery).map(e=>e[0]),scans:rows.filter(r=>r.proof.sonar).map(r=>r.id)}}
 function challenge(){show(0,'Test this report','<p>Change a copy of the numbers and see if the check notices. Your real records stay the same.</p>'+['Add 27 successes','Hide a turned-down fix','Replace a commit','Hide a recovery','Invent a scan','Leave it alone'].map((s,i)=>btn(s,'tamper('+i+')')).join('')+'<div id=check></div>')}
 let copy
@@ -170,11 +171,11 @@ if(a&&!a.length){$('check').textContent='Nothing like that in this night.';retur
 if(i===0)copy.proven+=27;if(i===1||i===3)a.pop();if(i===2)a[0]='changed';if(i===4)copy.scans.push('invented')
 $('check').innerHTML=card('Your changed copy is ready. '+btn('Verify','verify()','primary'))}
 function verify(){let original=claim(),bad=Object.keys(original).filter(k=>JSON.stringify(original[k])!==JSON.stringify(copy[k]));$('check').innerHTML=bad.length?card('<b class=bad>Mismatch · '+bad.join(', ')+'</b>'+tech(bad.map(k=>json({claimed:copy[k],recorded:original[k]})).join(''))):card('Everything matches.')}
-function ask(j=0){show(j,'Ask the Guild','Pick a question.<div class=grid>'+['Why was a fix turned down?','Which project had the most turned down?','What happened at 2 AM?','Show me the proof','What should I look at first?','What happened more than once?','Any interruptions?'].map((s,i)=>btn(s,'answer('+i+')')).join('')+'</div><div id=answer></div>')}
+function ask(j=0){show(j,'Ask the Guild','<div class=grid>'+['Why was a fix turned down?','Which project had the most turned down?','What happened at 2 AM?','Show me the proof','What should I look at first?','What happened more than once?','Any interruptions?'].map((s,i)=>btn(s,'answer('+i+')')).join('')+'</div><div id=answer></div>')}
 function answer(i){
 if(i===0)return vault(2);if(i===3)return vault();if(i===4)return brief(1);if(i===5)return memory();if(i===6)return tower()
 const a=projects.map((p,j)=>[p,rows.filter(r=>r.status==='refused'&&r.repo===p).length,j]).sort((a,b)=>b[1]-a[1]),ev=run.events.filter(e=>clock(e[0]).startsWith('02:'))
 $('answer').innerHTML=i===1?a.map(([p,n,j])=>btn(esc(p)+' · '+n+' turned down','vault(2,'+j+')')).join('')||'No projects':ev.length?'<p>'+ev.slice(0,40).map(e=>clock(e[0]).slice(0,5)+' '+plainEvent(e)).join('<br>')+'</p>'+tech(json(ev)):'Nothing was logged between 2 and 3 AM.'}
-$('nav').innerHTML=['Project map','See an edit','Planted bugs','What we learned','Crash recovery','All the proof','Ask the guild','Guild chat','Group photo','Compare nights','Test this report','Download'].map((s,i)=>btn(s,['mapView()','forge()','trial()','memory()','tower()','vault()','ask()','chatAt()','photo()','compare()','challenge()','save(run,&quot;report&quot;)'][i])).join('')
+$('nav').innerHTML=['Project map','See an edit','Planted bugs','What we learned','Crash recovery','All the proof','Ask the guild','Guild chat','Group photo','Compare nights','Test this report','Download'].map((s,i)=>btn(s,['mapView()','forge()','trial()','memory()','tower()','vault()','ask()','chatAt()','photo()','compare()','challenge()','save(run,&quot;report&quot;)'][i])).filter(b=>DATA.shifts.length>1||!b.includes('compare()')).join('')
 load();motion()
 if(innerWidth<720)$('scene').scrollLeft=(740-$('scene').clientWidth)/2

@@ -87,6 +87,10 @@ button.reason{width:100%;text-align:left;display:flex;align-items:center;justify
 #adventures{grid-template-columns:repeat(4,1fr)}.panel{margin-top:14px}#steps[hidden]{display:none}@media(max-width:720px){#adventures{grid-template-columns:repeat(2,1fr)}}
 #sign{position:absolute;transform:translate(-50%,-100%);font:clamp(16px,2vw,22px) pixel;color:#ffda8a;background:#221c38f2;border:1px solid #ffda8a;border-radius:5px;box-shadow:0 0 18px #ffb35c66;padding:2px 10px;white-space:nowrap;pointer-events:none}
 #sign[hidden]{display:none}
+.person{cursor:grab;touch-action:none}.person.carried{cursor:grabbing;z-index:3}
+#yelp{position:absolute;transform:translate(-50%,-100%);font:clamp(16px,2vw,22px) pixel;color:#2a2040;background:#fff3cf;border-radius:8px;padding:3px 11px;white-space:nowrap;pointer-events:none;box-shadow:0 3px 0 #0000004d;z-index:4}
+#yelp:after{content:'';position:absolute;left:50%;top:100%;margin-left:-5px;border:5px solid transparent;border-top-color:#fff3cf}
+#yelp[hidden]{display:none}
 </style>
 <header><b><i>☾</i> Graveyard Shift</b><button onclick="journal()" id=book>My review</button><select id=shift aria-label="Recorded shift"></select><button id=sound>♫ Off</button><button id=motion>Ⅱ Motion</button></header>
 <main><div class="row hero"><div><div class=eyebrow>✦　NISHA & THE MIDNIGHT GUILD　✦</div><h1>Morning Gathering</h1><span id=stamp></span></div><span class=spacer></span><button class=primary onclick="recap()">▶ Watch 42s recap</button><button onclick="brief(1)">1-minute summary</button></div>
@@ -114,19 +118,19 @@ function rect(x,y,w,h,col){c.fillStyle=col;c.fillRect(Math.round(x),Math.round(y
 function oval(x,y,w,h,col){for(let i=-h;i<=h;i+=2){let a=Math.round(w*Math.sqrt(1-i*i/h/h));rect(x-a,y+i,2*a,2,col)}}
 function star(x,y,col){rect(x-2,y,5,1,col);rect(x,y-2,1,5,col)}
 function pine(x,y,h){rect(x-2,y-h,4,h,'#533449');for(let j=0;j<3;j++)for(let i=0;i<9;i++){const w=i*(1+j*.21);let yy=y-h-10+j*9+i*2;rect(x-w,yy,Math.ceil(w*2+2),2,'#24465a');rect(x-w+2,yy,Math.ceil(w),2,j?'#408279':'#68a689')}}
-function person(j,x,y,t,walk=false){
+function person(j,x,y,t,walk=false,air=false){
 let col=guild[j][2],hair=['#392852','#653647','#873c34','#3d355b','#68357c','#30325f','#a24657'][j],skin=['#efad80','#b96e51','#e59561','#f1b27d','#a76149','#c17a56','#ffbe8e'][j]
 const step=walk?Math.sin(t*10+j)*2:0,b=Math.round(Math.sin(t*(2+j*.25)+j)),blink=(t+j*.83)%3.7<.14||ended&&j===4
 function r(a,d,w,h,k){rect(x+a,y+d,w,h,k)}
-oval(x,y,11,2,'#32244077')
+if(!air)oval(x,y,11,2,'#32244077')
 r(-6,-5+step,5,6,ink);r(1,-5-step,5,6,ink);y+=b
 if([0,1,4,6].includes(j))r(-10,-18,20,14,hair)
 r(-8,-13,16,10,ink);r(-7,-12,14,8,col);r(-4,-9,8,5,'#ffffff60');r(-1,-10,2,3,cream)
-let wave=selected===j||j===0&&!ended
+let wave=air||selected===j||village.hover===j&&c===ctx||j===0&&!ended
 r(7,-9-(wave?4+b:0),4,5,skin);r(-10,-9,4,4,skin)
 r(-10,-22,20,11,ink);r(-8,-25,16,16,ink);r(-8,-22,16,11,skin);r(-10,-22,3,7,hair);r(7,-22,3,7,hair)
 r(-9,-24,18,6,hair);r(-7,-26,14,3,hair);r(-7,-20,5,4,hair);r(-3,-20,4,2,hair)
-for(let k of [-5,3]){r(k,-16+(blink?2:0),3,blink?1:4,ink);if(!blink)r(k,-16,1,1,'white');r(k-1,-12,4,1,'#ef7779')}
+for(let k of [-5,3]){r(k,-16+(blink?2:0),3,blink?1:4,ink);if(!blink)r(k+gaze(x),-16,1,1,'white');r(k-1,-12,4,1,'#ef7779')}
 r(-1,-12,2,1,ink)
 if(j===0){r(-11,-23,22,3,col);r(-9,-26,18,4,col);r(-7,-29,14,4,col);r(-4,-30,10,2,col);star(x+4,y-24,cream)}
 if(j===1){r(-10,-25,20,4,col);r(5,-29,3,7,cream);r(8,-30,2,4,cream)}
@@ -141,7 +145,7 @@ if(ended&&j===4){c.font='9px monospace';c.fillStyle=cream;c.fillText('zZ',x+10,y
 const spots=[300,64,145,224,377,455,535]
 function portrait(id,j){c=$(id).getContext('2d');c.clearRect(0,0,32,32);person(j,16,31,1);c=ctx}
 function draw(t){
-seed=82;c=ctx
+seed=82;c=ctx;village.tick()
 let dawn=quiet?1:Math.min(1,(performance.now()-begin)/3600)
 $('skip').hidden=dawn>=1
 landscape(t,dawn)
@@ -152,10 +156,12 @@ if(focusRole===j)y-=9
 if(village.hover===j&&!quiet)y-=8*Math.abs(Math.sin(t*5))
 if(ended){x+=j%2?7:-7;y+=j===4?7:2}
 else if(focusRole===j&&$('time').value<10000){x+=Math.sin(t*2)*9;y-=6*Math.abs(Math.sin(t*2))}
-person(j,x,y,t+j,k<1||focusRole===j&&$('time').value<10000)
-if(j===selected||j===focusRole)star(x,y-36+Math.sin(t*3)*2,cream)
+if(carried(j,x,y)){x=village.toys[j].x;y=village.toys[j].y}
+else person(j,x,y,t+j,k<1||focusRole===j&&$('time').value<10000)
+if(!village.toys[j].mode&&(j===selected||j===focusRole))star(x,y-36+Math.sin(t*3)*2,cream)
 const el=$('p'+j);el.style.left=x/6+'%';el.style.top=(y+3)/2.2+'%'
 })
+playtime(t)
 lively(t)
 }
 let prev=0
@@ -199,7 +205,7 @@ function dawnSky(t,dawn){
 breeze+=((quiet?0:aim)-breeze)*.05
 rect(0,0,600,150,grad(0,93,'#625594','#bd719f','#fa958f','#ffbd88','#fff3b1'))
 c.save();c.translate(Math.round(breeze*7),0)
-let y=46+(1-dawn)*38
+let y=46+(1-dawn)*38+sunDrop()
 for(let i=5;i>0;i--)oval(300,y,i*15,i*15,'#ffdf7a29')
 oval(300,y,28,28,'#fffbd0')
 for(let i=0;i<80;i++){let a=rand(600),b=rand(43);if(i%9===0)star(a,b,cream);else rect(a,b,1,1,'#fff1d7')}
@@ -291,6 +297,7 @@ if(v.house){if(!v.sign.isConnected)$('cast').append(v.sign);v.sign.textContent=r
 $('scene').addEventListener('pointerleave',()=>{village.x=-1;village.house=0;village.sign.hidden=true})
 sky.addEventListener('click',e=>{
 const [x,y]=track(e),j=houseAt(x,y)
+if(overSun(x,y))return
 if(j){village.sign.hidden=true;village.house=0;visit(j);return}
 if(quiet)return
 if(onWater(x,y))splash(x,y)
@@ -301,11 +308,12 @@ for(const [name,on] of [['pointerover',1],['focusin',1],['pointerout',0],['focus
 function duckHop(){return c===ctx&&village.duck>0?9*Math.sin(Math.PI*village.duck):0}
 function lively(t){
 if(quiet||c!==ctx)return
-const v=village,now=performance.now(),dt=Math.min(3,(now-(v.time||now))/40);v.time=now;v.duck=Math.max(0,v.duck-.07*dt)
+const v=village,dt=v.dt,day=1-v.dusk;v.duck=Math.max(0,v.duck-.07*dt)
+nightfall(t)
 c.save();c.globalCompositeOperation='lighter'
 if(!watching){
-lamp(300,46,165+7*Math.sin(t*.8),'255,196,110',.2)
-for(let i=0;i<6;i++){const a=150+i*60+Math.sin(t*.22+i*1.9)*16;c.fillStyle='rgba(255,226,160,'+(.028+.02*Math.sin(t*.6+i*2))+')';c.beginPath();c.moveTo(297,50);c.lineTo(303,50);c.lineTo(a+18,220);c.lineTo(a-18,220);c.fill()}
+lamp(300,46+62*v.dusk,165+7*Math.sin(t*.8),'255,196,110',.2*day+.04)
+for(let i=0;i<6;i++){const a=150+i*60+Math.sin(t*.22+i*1.9)*16;c.fillStyle='rgba(255,226,160,'+(.028+.02*Math.sin(t*.6+i*2))*day+')';c.beginPath();c.moveTo(297,50);c.lineTo(303,50);c.lineTo(a+18,220);c.lineTo(a-18,220);c.fill()}
 for(let i=0;i<22;i++){const k=Math.sin(t*1.7+i*2.3);if(k>.8)star(184+i*83%226,90+i*47%30,k>.93?'#fffbe6':'#ffe3a477')}}
 for(let j=1;j<7;j++){
 v.glow[j]+=((v.house===j?1:0)-v.glow[j])*Math.min(1,.3*dt);const g=v.glow[j];if(g<.03)continue
@@ -313,7 +321,7 @@ const x=spots[j],y=step(j);lamp(x,y-14,56,'255,160,70',.4*g);lamp(x,y-8,16,'255,
 c.fillStyle='rgba(255,200,110,'+.2*g+')';c.beginPath();c.moveTo(x-5,y);c.lineTo(x+5,y);c.lineTo(x+20,y+34);c.lineTo(x-20,y+34);c.fill()
 for(const k of [-1,1])rect(x+k*(v.wide[j]-7)-4,y-19,8,10,'rgba(255,214,120,'+.45*g+')')
 if(dice()<.35)toss(x+dice(12,-12),y-v.tall[j]-6,dice(.2,-.2),dice(-.3,-.8),22,'#ffd36e',{fall:-.004,size:1})}
-if(watching){
+if(watching||v.dusk>.5){
 if(v.x>=0)lamp(v.x,v.y,70,'255,170,84',.34)
 while(v.flies.length<14)v.flies.push({x:dice(600),y:dice(190,100),a:dice(6.28)})
 v.flies.forEach((f,i)=>{const tx=v.x>=0?v.x+Math.cos(t*.5+f.a)*(20+i*5):40+i*41+Math.sin(t*.4+i)*18,ty=v.x>=0?v.y+Math.sin(t*.8+f.a*2)*(12+i*2.4):148+Math.sin(t*.7+i*2)*24;f.x+=(tx-f.x)*.07*dt;f.y+=(ty-f.y)*.07*dt;const k=.5+.5*Math.sin(t*3+i*1.7);lamp(f.x,f.y,6,'255,214,90',.12+.3*k);rect(f.x,f.y,2,2,'#fff6b8')})}
@@ -325,11 +333,95 @@ v.bits=v.bits.filter(b=>{
 b.age+=dt;const k=1-b.age/b.life
 if(k<=0){if(b.rocket)burst(b.x,b.y);return false}
 b.vy+=b.fall*dt;b.x+=(b.vx+(b.sway?Math.sin(t*4+b.life+b.x*.05)*.4:0))*dt;b.y+=b.vy*dt;if(b.trail){b.vx*=1-.03*dt;b.vy*=1-.02*dt}
-c.globalAlpha=Math.min(1,k*1.6);rect(b.x,b.y,b.size,b.size,b.color)
+c.globalAlpha=Math.min(1,k*1.6)
+if(b.heart){rect(b.x-3,b.y-2,3,2,b.color);rect(b.x+1,b.y-2,3,2,b.color);rect(b.x-3,b.y,7,2,b.color);rect(b.x-2,b.y+2,5,1,b.color);rect(b.x-1,b.y+3,3,1,b.color);rect(b.x,b.y+4,1,1,b.color)}
+else rect(b.x,b.y,b.size,b.size,b.color)
 if(b.trail){c.globalAlpha*=.4;rect(b.x-b.vx*2.4,b.y-b.vy*2.4,b.size,b.size,b.color);c.globalAlpha*=.5;rect(b.x-b.vx*4.6,b.y-b.vy*4.6,1,1,b.color)}
 if(b.rocket){c.globalAlpha=.5;rect(b.x,b.y+3,2,7,'#ffb35c')}
 c.globalAlpha=1;return true})}
-function awake(){return !quiet&&(watching||village.x>=0||village.bits.length+village.rings.length>0)}
+function awake(){return !quiet&&(watching||village.x>=0||village.bits.length+village.rings.length>0||village.toys.some(p=>p.mode)||Math.abs(village.dusk-village.duskTo)>.01)}
+// Playtime: carry a guide, throw them, and they walk home. Pull the sun down for night.
+Object.assign(village,{dt:1,clock:0,dusk:0,duskTo:0,grab:null,dragged:false,rub:0,invited:false,yelp:document.createElement('div'),yelpFor:-1,yelpLeft:0,
+toys:guild.map(()=>({mode:'',x:0,y:0,vx:0,vy:0,turn:0,spin:0,wait:0,floor:0,hx:0,hy:0,dizzy:0,cool:0}))})
+village.yelp.id='yelp';village.yelp.hidden=true
+const landing=['Back to the night shift!','I scouted the sky!','That needs stitches.','Gravity: proven.','I’ll remember that.','I saw that coming.','That’s going in the report.']
+const lifted=['Whoa! Who’s on watch?','I can see the castle!','Careful, I’m holding a hammer!','Is this a test?','My notes are falling!','Put me down, please!','Hold on, my letters!']
+const puppet=document.createElement('canvas');puppet.width=puppet.height=72
+const puppetPen=puppet.getContext('2d')
+const lampPosts=[16,102,180,254,347,414,497,584]
+village.tick=function(){const now=performance.now();this.dt=Math.min(2.5,(now-(this.clock||now))/40);this.clock=now;this.dusk+=(this.duskTo-this.dusk)*Math.min(1,.11*this.dt);if(watching||quiet)for(const p of this.toys)p.mode=''}
+function shout(j,line,time=48){const v=village;if(!v.yelp.isConnected)$('cast').append(v.yelp);v.yelp.textContent=line;v.yelp.hidden=false;v.yelpFor=j;v.yelpLeft=time}
+function sunDrop(){return c===ctx?village.dusk*62:0}
+function gaze(x){return c===ctx&&village.x>=0?village.x>x+7?2:village.x<x-7?0:1:0}
+function dust(x,y,n){for(let i=0;i<n;i++)toss(x+dice(8,-8),y,dice(1.5,-1.5),dice(-.2,-1),15,'#f7dcae',{fall:.05})}
+function hearts(x,y){toss(x+dice(9,-9),y-30,dice(.3,-.3),-.9,32,'#ff7f9f',{fall:-.004,heart:true})}
+function launch(j,x,y,vx,vy){const p=village.toys[j];Object.assign(p,{mode:'fly',x,y,vx:Math.max(-13,Math.min(13,vx)),vy:Math.max(-13,Math.min(13,vy)),spin:Math.max(-.32,Math.min(.32,vx*.035)),cool:6,dizzy:Math.hypot(vx,vy)>5?1:0});p.floor=Math.min(210,Math.max(p.hy,y))}
+function bump(j,p){
+if(Math.hypot(p.vx,p.vy)<2.4)return
+village.toys.forEach((q,k)=>{if(k===j||q.mode==='held'||q.cool>0)return
+const x=q.mode?q.x:q.hx,y=q.mode?q.y:q.hy
+if(Math.abs(x-p.x)<16&&Math.abs(y-p.y)<25){launch(k,x,y,p.vx*.65,-2.6-Math.abs(p.vx)*.18);p.vx*=.6;p.cool=4;shout(k,'Oof!',26);dust(x,y-8,5);fx('tick')}})}
+function touchdown(j,p){
+if(onWater(p.x,p.y)){splash(p.x,p.y);p.mode='rest';p.wait=26;p.turn=0;p.dizzy=0;shout(j,'Splash! Hello, Byte.');return}
+const hard=p.vy
+if(hard>1.9){p.vy=-hard*.46;p.vx*=.72;p.spin*=.55;dust(p.x,p.floor,Math.min(9,Math.round(hard*1.5)));fx('tick');return}
+Object.assign(p,{mode:'rest',vx:0,vy:0,turn:0,wait:p.dizzy?52:18});dust(p.x,p.floor,3);if(p.dizzy)shout(j,landing[j],56)}
+function carried(j,hx,hy){
+const p=village.toys[j],dt=village.dt;p.hx=hx;p.hy=hy;p.cool=Math.max(0,p.cool-dt)
+if(!p.mode||quiet)return false
+if(p.mode==='held'){const x=village.x,y=Math.min(212,village.y+25),pull=(x-p.x)/Math.max(.4,dt);p.x=x;p.y=y;p.turn+=(Math.max(-1,Math.min(1,pull*.13))-p.turn)*.3}
+if(p.mode==='fly'){
+p.vy+=.44*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.turn+=p.spin*dt
+if(p.x<14||p.x>586){p.x=Math.max(14,Math.min(586,p.x));p.vx*=-.62;p.spin*=-1;fx('tick')}
+if(p.y<34){p.y=34;p.vy=Math.abs(p.vy)*.3}
+bump(j,p);if(p.y>=p.floor&&p.vy>0){p.y=p.floor;touchdown(j,p)}}
+else if(p.mode==='rest'){p.wait-=dt;if(p.wait<=0)p.mode='home'}
+else if(p.mode==='home'){const a=hx-p.x,b=hy-p.y,d=Math.hypot(a,b),s=1.9*dt;if(d<=s+1){p.mode='';p.dizzy=0}else{p.x+=a/d*s;p.y+=b/d*s}}
+return Boolean(p.mode)}
+function playtime(t){
+if(quiet)return
+village.toys.forEach((p,j)=>{if(!p.mode)return
+const x=Math.round(p.x),y=Math.round(p.y),air=p.mode==='held'||p.mode==='fly'
+if(!air){person(j,x,y,t+j,p.mode==='home');if(p.mode==='rest'&&p.dizzy)for(let i=0;i<3;i++)star(x+Math.cos(t*5+i*2.1)*13,y-32+Math.sin(t*5+i*2.1)*4,'#ffe27a');return}
+const floor=p.mode==='held'?Math.max(p.hy,y):p.floor,w=Math.max(4,11-Math.round((floor-y)/18));oval(x,floor,w,2,'#32244066')
+const pen=c;c=puppetPen;c.clearRect(0,0,72,72);person(j,36,52,t*1.6,true,true);c=pen
+c.save();c.imageSmoothingEnabled=false;c.translate(x,y-16);c.rotate(p.turn);c.drawImage(puppet,-36,-36);c.restore()})
+const v=village;v.yelpLeft-=v.dt
+if(v.yelpLeft<=0||v.yelpFor<0)v.yelp.hidden=true
+else{const p=v.toys[v.yelpFor],x=p.mode?p.x:p.hx,y=p.mode?p.y:p.hy;v.yelp.style.left=Math.max(12,Math.min(88,x/6))+'%';v.yelp.style.top=Math.max(14,(y-37)/2.2)+'%'}}
+function nightfall(t){
+const k=village.dusk;if(k<.02||watching)return
+c.save();c.globalCompositeOperation='multiply';c.fillStyle='rgba(66,58,150,'+.84*k+')';c.fillRect(0,0,600,220);c.restore()
+c.save();c.globalAlpha=k
+for(let i=0;i<54;i++){const x=(i*137+31)%600,y=(i*53+7)%66,on=Math.sin(t*1.3+i*2.1);if(i%9===0&&on>-.2)star(x,y,'#fff6d8');else rect(x,y,1,1,on>0?'#fff3d6':'#b9b2e6')}
+const up=34+(1-k)*44;oval(262,up,17,17,'#fff6cf');oval(269,up-4,14,14,'#3b356e')
+c.globalCompositeOperation='lighter';lamp(262,up,64,'150,150,255',.26)
+for(const x of lampPosts){const f=1+.08*Math.sin(t*7+x);lamp(x,118,34*f,'255,176,84',.62);rect(x-2,115,5,6,'#fff3c4')}
+for(let j=1;j<7;j++)lamp(spots[j],step(j)-12,40,'255,160,76',.36)
+for(let i=0;i<26;i++)rect(250+i*47%22+Math.sin(t+i)*4,90+i*5%30,3+i%6,1,'#8f95ff88')
+c.restore()}
+function overSun(x,y){return village.duskTo<.5?Math.hypot(x-300,y-46-village.dusk*62)<30:Math.hypot(x-262,y-34)<21}
+function hint(e,x,y){const v=village;if(v.grab||e.target!==sky||!overSun(x,y))return false;if(!v.sign.isConnected)$('cast').append(v.sign);v.sign.hidden=false;v.sign.textContent=v.duskTo<.5?'Pull me down ↓':'Bring back the sun ↑';v.sign.style.left=(v.duskTo<.5?300:262)/6+'%';v.sign.style.top=(v.duskTo<.5?94:74)/2.2+'%';sky.style.cursor='grab';return true}
+$('scene').addEventListener('pointermove',e=>{
+if(quiet||watching)return
+const v=village,[x,y]=track(e),b=e.target.closest?.('.person');hint(e,x,y)
+if(b&&!v.grab){v.rub+=Math.abs(e.movementX||0);if(!v.invited){v.invited=true;shout(+b.id.slice(1),'Pick me up!',60)}if(v.rub>150){v.rub=0;const p=v.toys[+b.id.slice(1)];hearts(p.hx,p.hy);tone(6)}}})
+$('cast').addEventListener('pointerdown',e=>{const b=e.target.closest('.person');village.dragged=false;if(!b||quiet||watching||e.button)return;village.grab={j:+b.id.slice(1),x:e.clientX,y:e.clientY,button:b,id:e.pointerId,trail:[]}})
+sky.addEventListener('pointerdown',e=>{const [x,y]=track(e);village.dragged=false;if(quiet||watching||e.button||!overSun(x,y))return;village.grab={sun:true,x:e.clientX,y:e.clientY,from:village.duskTo,button:sky,id:e.pointerId,trail:[]}})
+addEventListener('pointermove',e=>{
+const v=village,g=v.grab;if(!g||e.pointerId!==g.id)return
+const [x,y]=track(e);v.x=x;v.y=y;g.trail.push([performance.now(),x,y]);if(g.trail.length>12)g.trail.shift()
+if(!v.dragged&&Math.hypot(e.clientX-g.x,e.clientY-g.y)>6){v.dragged=true;v.sign.hidden=true;g.button.setPointerCapture(g.id);if(!g.sun){const p=v.toys[g.j];Object.assign(p,{mode:'held',x:p.mode?p.x:p.hx,y:p.mode?p.y:p.hy,turn:0});g.button.classList.add('carried');shout(g.j,lifted[g.j],60);fx('paper')}}
+if(v.dragged&&g.sun)v.duskTo=Math.max(0,Math.min(1,g.from?1-(108-y)/62:(y-46)/52))})
+function letGo(e){
+const v=village,g=v.grab;if(!g||e.pointerId!==g.id)return
+v.grab=null;setTimeout(()=>{v.dragged=false},0)
+if(g.sun){v.duskTo=v.dragged?v.duskTo>.45?1:0:g.from?0:1;v.dragged=true;tone(v.duskTo?1:6);return}
+g.button.classList.remove('carried');if(!v.dragged)return
+const last=g.trail.at(-1),old=g.trail.find(a=>last[0]-a[0]<110)||last,ms=Math.max(16,last[0]-old[0]),p=v.toys[g.j]
+launch(g.j,p.x,p.y,(last[1]-old[1])/ms*40,(last[2]-old[2])/ms*40);if(p.dizzy)shout(g.j,'Wheee!',30)}
+addEventListener('pointerup',letGo);addEventListener('pointercancel',letGo)
+$('scene').addEventListener('click',e=>{if(village.dragged){village.dragged=false;e.stopPropagation();e.preventDefault()}},true)
 
 // Session-only interactions. The ledger and exported evidence are read-only.
 const pins=new Map(),visited=new Map()
@@ -862,7 +954,7 @@ rect(x-21,191,42,13,'#241d3df2');c.font='13px pixel';c.fillStyle=cream;c.textAli
 }finally{c=old;focusRole=f;selected=sel;ended=oldEnd;breeze=m;aim=a}
 return el}
 function photo(){
-show(6,'The guild portrait','<div class=row><select id=light aria-label="Photo lighting"><option>Sunrise</option><option>Moonlight</option><option>Festival</option></select><button id=pose>Change pose</button><button id=shutter class=primary>Take photo</button></div><div class=studio><canvas width=1800 height=1060 class=keepsake id=portraitCard></canvas><div id=countdown aria-live=polite></div></div>'+btn('Save portrait PNG ↓','downloadCanvas(&quot;portraitCard&quot;)')+'<small>Illustrated snapshot · numbers from the selected shift</small>',()=>{
+show(6,'The guild portrait','<div class=row><select id=light aria-label="Photo lighting"><option>Sunrise</option><option>Moonlight</option><option>Festival</option></select><button id=pose>Change pose</button><button id=shutter class=primary>Take photo</button></div><div class=studio><canvas width=1800 height=1060 class=keepsake id=portraitCard></canvas><div id=countdown aria-live=polite></div></div>'+btn('Save portrait PNG ↓','downloadCanvas(&quot;portraitCard&quot;)')+'<small> Drawn picture, real numbers from this night.</small>',()=>{
 let pose=0
 function render(){
 let g=$('portraitCard').getContext('2d'),s=summary(run)
@@ -960,13 +1052,14 @@ function stop(){playing=false;$('play').textContent='▶ Replay';$('resume').tex
 function closeBox(){box.classList.remove('galaxyView');stopFilm();clearInterval(timer);box.close();if(watching)$('resume').textContent='▶ Continue';$('stage').replaceChildren();stack=[];current=null;tour=false}
 box.oncancel=e=>{e.preventDefault();closeBox()}
 box.onclick=e=>{if(e.target===box&&e.clientX<box.getBoundingClientRect().left)closeBox()}
+const openers={'Compare nights':'How did this night do next to another one?','Ask the Guild':'Ask us anything about the night.','Around the guild table':'Pick a fix and hear what each of us did.','Test this report':'Try to fool this report. It should catch you.','The guild portrait':'Say cheese! The numbers below are real.'}
 function show(j,title,html,init){
 box.classList.remove('galaxyView')
 stopFilm();clearInterval(timer);stop();say(j);tone(j)
 if(current)stack.push(current)
 current={j,title,html,init}
 $('role').textContent=guild[j].slice(0,2).join(' · ');portrait('face',j);$('title').textContent=title
-body.innerHTML='<div class=voice style="border-color:'+guild[j][2]+'">'+esc(handover(j))+'</div>'+html
+body.innerHTML='<div class=voice style="border-color:'+guild[j][2]+'">'+esc(openers[title]||handover(j))+'</div>'+html
 $('steps').innerHTML=(stack.length?btn('← Back','back()'):'')+(tour?btn(j===6?'See sunrise →':'Next · '+guild[j+1][0]+' →',j===6?'finish()':'visit('+(j+1)+')','primary'):'');$('steps').hidden=!$('steps').children.length
 if(!box.open)box.showModal();box.scrollTop=0;init?.();decorate(j,title)
 }
@@ -997,7 +1090,7 @@ function plainReason(r){let x=r.reason||'';if(r.status==='proven')return 'Tests 
 function plainStatus(r){return r.status==='proven'?'Proven':r.status==='refused'?'Turned down':'Unfinished'}
 function plainEvent(e){let n=e[1];if(n==='scout.picked')return 'Picked an issue';if(n==='surgeon.started')return 'Started an edit';if(n==='surgeon.fixed')return 'Finished an edit';if(n==='surgeon.failed')return 'Could not finish an edit';if(n==='prover.tests')return 'Ran the tests';if(n==='prover.mutation')return 'Planted bugs to check the tests';if(n==='prover.sonar')return 'Checked with SonarQube';if(n==='prover.verdict')return 'Made a decision';if(n==='land.landed')return 'Saved a proven fix for review';if(n==='land.confirmed')return 'SonarQube confirmed the fix';if(n==='land.refused')return 'Turned a fix down';if(n==='shift.stopped'||n==='shift.clocked_out')return 'Clocked out';if(/kill|crash/.test(n))return 'The crew was stopped';if(/restart|resum/.test(n))return 'The crew picked up where it left off';if(/error|fail/.test(n))return 'Something went wrong';if(/^drill/.test(n))return 'Fire drill';if(/^report|chronicler/.test(n))return 'Wrote the report';return 'Working'}
 function tech(html){return info('Technical details',html)}
-function stats(){const s=summary(run);$('stats').innerHTML=[[rows.length,'Fixes tried'+(s.u?' · '+s.u+' unfinished':''),'vault()'],[s.p,'Proven','vault(1)'],[s.h,'Turned down','vault(2)'],[s.rate,'Success','compare()'],[s.duration,'Time worked','tower()']].map(([v,l,a])=>btn('<em>'+v+'</em>'+l,a)).join('')}
+function stats(){const s=summary(run);$('stats').innerHTML=[[rows.length,'Fixes tried'+(s.u?' · '+s.u+' unfinished':''),'vault()'],[s.p,'Proven','vault(1)'],[s.h,'Turned down','vault(2)'],[s.rate,'Success',DATA.shifts.length>1?'compare()':'constellation()'],[s.duration,'Time worked','tower()']].map(([v,l,a])=>btn('<em>'+v+'</em>'+l,a)).join('')}
 function load(){
 run=DATA.shifts.find(r=>r.id===$('shift').value);rows=run.rows;projects=[...new Set(rows.map(r=>r.repo))];start=Date.parse(run.start);end=Date.parse(run.finish)||run.events.at(-1)?.[0]||start
 let date=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date(start));$('stamp').textContent=date+' · '+clock(start).slice(0,5)+' – '+(run.finish?clock(end).slice(0,5)+' IST':'not finished yet')
@@ -1069,7 +1162,7 @@ function groups(){
 let g=new Map;for(let r of rows)if(r.status==='refused'&&r.stage==='mutation'&&r.proof.mutation?.mutate){let k=r.repo+' / '+r.proof.mutation.mutate;if(!g.has(k))g.set(k,[]);g.get(k).push(r)}
 return [...g].sort((a,b)=>b[1].length-a[1].length)}
 function memory(){
-show(4,'The wisdom tree','<p>Places where more than one fix was turned down. They’re good places to look, but the causes may differ.</p>'+btn('OpenType · the alpha experiment','cpal()','primary')+'<div class=branch>'+groups().filter(x=>x[1].length>1).map(([k,a],i)=>btn(a.length+' turned down · '+esc(k),'cluster('+i+')','receipt')).join('')+'</div>'+tech(info('Memory events',json(run.events.filter(e=>/memory|adaptive/.test(e[1]))))))}
+show(4,'The wisdom tree','<p>Places where more than one fix was turned down. They’re good places to look, but the causes may differ.</p>'+btn('See one example in opentype.js','cpal()','primary')+'<div class=branch>'+groups().filter(x=>x[1].length>1).map(([k,a],i)=>btn(a.length+' turned down · '+esc(k),'cluster('+i+')','receipt')).join('')+'</div>'+tech(info('Memory events',json(run.events.filter(e=>/memory|adaptive/.test(e[1]))))))}
 function cluster(i){let [k,a]=groups()[i];show(4,a.length+' turned down at the same spot','<p>'+esc(k)+'</p>'+a.map(link).join(''))}
 function cpal(){show(4,'What does 50% mean?','<small>A SMALL EXPERIMENT · DEC 21</small><p>We planted one bug: multiply instead of divide. See what it does to a colour that should be 50% see-through. The night’s results don’t change.</p>'+[25,50,80].map(v=>btn(v+'%','alpha('+v+')')).join('')+'<div id=alpha></div>'+(DATA.cpal.rawPointers||[]).map(p=>card('The project’s own tests missed the bug: '+(p.survivorExperiment?.nativeMissesFault?'yes':'no')+'<br>Our added test caught it: '+(p.survivorExperiment?.addedContractCatchesFault?'yes':'no')+tech(json([p.sha,p.survivorExperiment])))).join(''),()=>alpha(50))}
 function alpha(n){$('alpha').innerHTML=card('Should be '+n+'% · with the bug '+n*100*100+'%'+'<div style="height:20px;background:rgba(148,235,218,'+n/100+')"></div>')}
@@ -1095,10 +1188,10 @@ notes()+(run.warnings.length?info('⚠ '+count(run.warnings.length,'small note')
 info('Work by project',counts.map(([p,k],i)=>btn(esc(p)+' · '+k+' tried','vault(0,'+i+')')).join(''))+
 tech(json({errors:s.errors,policy:run.policy,refusalReasons:rows.filter(r=>r.status==='refused').map(r=>[r.id,r.reason])})))}
 function compare(){
-show(0,'Compare nights','<p>Pick another night. Different projects or rules make a direct comparison unfair.</p><select id=other aria-label="Comparison shift">'+DATA.shifts.map((r,i)=>'<option value='+i+'>'+nightName(r)+'</option>').join('')+'</select><div id=comparison></div>',()=>{$('other').selectedIndex=run===archive?DATA.shifts.length-1:0;$('other').onchange=updateCompare;updateCompare()})}
+show(0,'Compare nights','<p>Pick another night. It’s only a fair match when the projects and rules are the same.</p><select id=other aria-label="Comparison shift">'+DATA.shifts.map((r,i)=>'<option value='+i+'>'+nightName(r)+'</option>').join('')+'</select><div id=comparison></div>',()=>{$('other').selectedIndex=Math.max(0,DATA.shifts.findIndex(r=>r.id!==run.id));$('other').onchange=updateCompare;updateCompare()})}
 function updateCompare(){
 let r=DATA.shifts[$('other').value],metrics=x=>{let m=summary(x);return [nightName(x),m.duration,m.rate,m.p,m.h,m.u,m.hour,m.errors,x.events.filter(recovery).length,x.policy||'unknown',[...new Set(x.rows.map(r=>r.repo))].join(', ')]},a=metrics(run),b=metrics(r)
-$('comparison').innerHTML='<table><tr><th></th><th>This night</th><th>Other night</th></tr>'+['Night','Time worked','Success','Proven','Turned down','Unfinished','Proven per hour','Crew errors','Interruptions','Rules version','Projects'].map((s,i)=>'<tr><td>'+s+'</td><td>'+esc(a[i])+'</td><td>'+esc(b[i])+'</td></tr>').join('')+'</table>'}
+$('comparison').innerHTML='<table><tr><th></th><th>This night</th><th>Other night</th></tr>'+['Night','Time worked','Success','Proven','Turned down','Unfinished','Proven per hour','Crew errors','Interruptions','Rules version','Projects'].map((s,i)=>a[i]==='unknown'&&b[i]==='unknown'?'':'<tr><td>'+s+'</td><td>'+esc(a[i])+'</td><td>'+esc(b[i])+'</td></tr>').join('')+'</table>'}
 function claim(){return {proven:summary(run).p,held:rows.filter(r=>r.status==='refused').map(r=>r.id),commits:rows.map(r=>r.sha).filter(Boolean),recoveries:run.events.filter(recovery).map(e=>e[0]),scans:rows.filter(r=>r.proof.sonar).map(r=>r.id)}}
 function challenge(){show(0,'Test this report','<p>Change a copy of the numbers and see if the check notices. Your real records stay the same.</p>'+['Add 27 successes','Hide a turned-down fix','Replace a commit','Hide a recovery','Invent a scan','Leave it alone'].map((s,i)=>btn(s,'tamper('+i+')')).join('')+'<div id=check></div>')}
 let copy
@@ -1108,12 +1201,12 @@ if(a&&!a.length){$('check').textContent='Nothing like that in this night.';retur
 if(i===0)copy.proven+=27;if(i===1||i===3)a.pop();if(i===2)a[0]='changed';if(i===4)copy.scans.push('invented')
 $('check').innerHTML=card('Your changed copy is ready. '+btn('Verify','verify()','primary'))}
 function verify(){let original=claim(),bad=Object.keys(original).filter(k=>JSON.stringify(original[k])!==JSON.stringify(copy[k]));$('check').innerHTML=bad.length?card('<b class=bad>Mismatch · '+bad.join(', ')+'</b>'+tech(bad.map(k=>json({claimed:copy[k],recorded:original[k]})).join(''))):card('Everything matches.')}
-function ask(j=0){show(j,'Ask the Guild','Pick a question.<div class=grid>'+['Why was a fix turned down?','Which project had the most turned down?','What happened at 2 AM?','Show me the proof','What should I look at first?','What happened more than once?','Any interruptions?'].map((s,i)=>btn(s,'answer('+i+')')).join('')+'</div><div id=answer></div>')}
+function ask(j=0){show(j,'Ask the Guild','<div class=grid>'+['Why was a fix turned down?','Which project had the most turned down?','What happened at 2 AM?','Show me the proof','What should I look at first?','What happened more than once?','Any interruptions?'].map((s,i)=>btn(s,'answer('+i+')')).join('')+'</div><div id=answer></div>')}
 function answer(i){
 if(i===0)return vault(2);if(i===3)return vault();if(i===4)return brief(1);if(i===5)return memory();if(i===6)return tower()
 const a=projects.map((p,j)=>[p,rows.filter(r=>r.status==='refused'&&r.repo===p).length,j]).sort((a,b)=>b[1]-a[1]),ev=run.events.filter(e=>clock(e[0]).startsWith('02:'))
 $('answer').innerHTML=i===1?a.map(([p,n,j])=>btn(esc(p)+' · '+n+' turned down','vault(2,'+j+')')).join('')||'No projects':ev.length?'<p>'+ev.slice(0,40).map(e=>clock(e[0]).slice(0,5)+' '+plainEvent(e)).join('<br>')+'</p>'+tech(json(ev)):'Nothing was logged between 2 and 3 AM.'}
-$('nav').innerHTML=['Project map','See an edit','Planted bugs','What we learned','Crash recovery','All the proof','Ask the guild','Guild chat','Group photo','Compare nights','Test this report','Download'].map((s,i)=>btn(s,['mapView()','forge()','trial()','memory()','tower()','vault()','ask()','chatAt()','photo()','compare()','challenge()','save(run,&quot;report&quot;)'][i])).join('')
+$('nav').innerHTML=['Project map','See an edit','Planted bugs','What we learned','Crash recovery','All the proof','Ask the guild','Guild chat','Group photo','Compare nights','Test this report','Download'].map((s,i)=>btn(s,['mapView()','forge()','trial()','memory()','tower()','vault()','ask()','chatAt()','photo()','compare()','challenge()','save(run,&quot;report&quot;)'][i])).filter(b=>DATA.shifts.length>1||!b.includes('compare()')).join('')
 load();motion()
 if(innerWidth<720)$('scene').scrollLeft=(740-$('scene').clientWidth)/2
 </script></html>

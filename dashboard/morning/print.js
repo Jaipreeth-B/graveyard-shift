@@ -16,7 +16,7 @@ rect(x-21,191,42,13,'#241d3df2');c.font='13px pixel';c.fillStyle=cream;c.textAli
 }finally{c=old;focusRole=f;selected=sel;ended=oldEnd;breeze=m;aim=a}
 return el}
 function photo(){
-show(6,'The guild portrait','<div class=row><select id=light aria-label="Photo lighting"><option>Sunrise</option><option>Moonlight</option><option>Festival</option></select><button id=pose>Change pose</button><button id=shutter class=primary>Take photo</button></div><div class=studio><canvas width=1800 height=1060 class=keepsake id=portraitCard></canvas><div id=countdown aria-live=polite></div></div>'+btn('Save portrait PNG ↓','downloadCanvas(&quot;portraitCard&quot;)')+'<small>Illustrated snapshot · numbers from the selected shift</small>',()=>{
+show(6,'The guild portrait','<div class=row><select id=light aria-label="Photo lighting"><option>Sunrise</option><option>Moonlight</option><option>Festival</option></select><button id=pose>Change pose</button><button id=shutter class=primary>Take photo</button></div><div class=studio><canvas width=1800 height=1060 class=keepsake id=portraitCard></canvas><div id=countdown aria-live=polite></div></div>'+btn('Save portrait PNG ↓','downloadCanvas(&quot;portraitCard&quot;)')+'<small> Drawn picture, real numbers from this night.</small>',()=>{
 let pose=0
 function render(){
 let g=$('portraitCard').getContext('2d'),s=summary(run)
