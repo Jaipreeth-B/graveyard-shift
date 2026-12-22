@@ -1,5 +1,5 @@
-import { spawn as realSpawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFile as realExecFile, spawn as realSpawn } from 'node:child_process';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openRunDir } from '../run/run-dir.js';
 
@@ -8,9 +8,17 @@ export const MAX_RESTARTS = 20;
 /** bin/shift.js exits with this code when a live crew holds the shift lock; the supervisor does not restart then. */
 export const LOCKED_EXIT_CODE = 3;
 export const MAX_DUPLICATE_FAILURES = 3;
+export const SYSTEMCTL_PATH = '/usr/bin/systemctl';
 const SIGNAL_EXIT_CODES = Object.freeze({ SIGINT: 130, SIGTERM: 143 });
 
 const defaultKillGroup = (pgid, signal) => { process.kill(-pgid, signal); };
+export const defaultSystemctl = (command = SYSTEMCTL_PATH) => new Promise((resolve, reject) => {
+  realExecFile(command, ['is-system-running'], { timeout: 1500 }, (error, stdout) => {
+    const status = String(stdout ?? '').trim();
+    if (status) resolve(status);
+    else reject(error ?? new Error('systemctl returned no status'));
+  });
+});
 const seconds = (ms) => `${Math.round(ms / 10) / 100}s`;
 
 export function classifySupervisorFailure(code, signal) {
@@ -28,20 +36,29 @@ export function classifySupervisorFailure(code, signal) {
  * stop(signal) forwards the signal to the crew's whole group and ends without restarting.
  * @param {{runsDir: string, shiftId: string, childArgv: string[], delaysMs?: number[], maxRestarts?: number,
  *   now?: () => Date, onLog?: Function, spawn?: Function, env?: object,
- *   killGroup?: (pgid: number, signal: string) => void}} options
+ *   killGroup?: (pgid: number, signal: string) => void, systemctl?: () => Promise<string>|string}} options
  * @returns {{done: Promise<number>, stop: (signal: 'SIGINT'|'SIGTERM') => void, readonly child: object|null}}
  */
 export function superviseShift({
   runsDir, shiftId, childArgv, delaysMs = DEFAULT_RESTART_DELAYS_MS, maxRestarts = MAX_RESTARTS,
   maxDuplicateFailures = MAX_DUPLICATE_FAILURES,
   now = () => new Date(), onLog, spawn = realSpawn, env = process.env, killGroup = defaultKillGroup,
+  systemctl = defaultSystemctl,
 }) {
   const shift = openRunDir({ runsDir, runId: shiftId, now, onLog });
   mkdirSync(shift.paths.dir, { recursive: true });
   writeFileSync(join(shift.paths.dir, 'supervisor.pid'), `${process.pid}\n`);
 
+  const stoppedPath = join(shift.paths.dir, 'stopped.json');
+  const writeStopped = (marker) => {
+    const temporary = `${stoppedPath}.${process.pid}.tmp`;
+    writeFileSync(temporary, `${JSON.stringify(marker)}\n`);
+    renameSync(temporary, stoppedPath);
+  };
+
   let child = null;
   let stopped = null;
+  let stopDecision = null;
   let restarts = 0;
   let lastCrashFixCount = null;
   const duplicateFailures = new Map();
@@ -93,7 +110,10 @@ export function superviseShift({
 
   async function onExit(crewPid, code, signal) {
     child = null;
-    if (stopped) return finish(SIGNAL_EXIT_CODES[stopped] ?? 1);
+    if (stopped) {
+      await stopDecision;
+      return finish(SIGNAL_EXIT_CODES[stopped] ?? 1);
+    }
     if (shift.isDone()) return finish(0);
     sweep(crewPid);
     const how = signal ? `signal ${signal}` : `exit code ${code}`;
@@ -114,15 +134,19 @@ export function superviseShift({
       return finish(1);
     }
     if (restarts >= maxRestarts) {
-      shift.log('supervisor', 'supervisor.gave_up', `Crew stopped unexpectedly (${how}) after ${maxRestarts} restarts; giving up`, {
+      const reason = `Crew stopped unexpectedly (${how}) after ${maxRestarts} restarts; giving up`;
+      shift.log('supervisor', 'supervisor.gave_up', reason, {
         code, signal, restarts, failureClass: failure.kind, failureFingerprint: failure.fingerprint, duplicateFailures: duplicateCount,
       });
+      writeStopped({ at: now().toISOString(), kind: 'gave_up', reason, supervisorPid: process.pid });
       return finish(1);
     }
     if (duplicateCount >= maxDuplicateFailures) {
-      shift.log('supervisor', 'supervisor.gave_up', `Crew stopped unexpectedly (${how}) ${duplicateCount} times with the same failure; not retrying`, {
+      const reason = `Crew stopped unexpectedly (${how}) ${duplicateCount} times with the same failure; not retrying`;
+      shift.log('supervisor', 'supervisor.gave_up', reason, {
         code, signal, restarts, failureClass: failure.kind, failureFingerprint: failure.fingerprint, duplicateFailures: duplicateCount,
       });
+      writeStopped({ at: now().toISOString(), kind: 'gave_up', reason, supervisorPid: process.pid });
       return finish(1);
     }
     restarts += 1;
@@ -135,7 +159,14 @@ export function superviseShift({
       wake = () => { clearTimeout(timer); resolve(); };
     });
     wake = null;
-    if (stopped) return finish(SIGNAL_EXIT_CODES[stopped] ?? 1);
+    if (stopped) {
+      try {
+        await stopDecision;
+        return finish(SIGNAL_EXIT_CODES[stopped] ?? 1);
+      } catch (err) {
+        return onExitFailed(err);
+      }
+    }
     start();
     return undefined;
   }
@@ -143,7 +174,6 @@ export function superviseShift({
   function stop(signal) {
     if (stopped) return;
     stopped = signal;
-    shift.log('supervisor', 'supervisor.stopped', 'Stopped by a human; not restarting', { signal });
     if (child) {
       try {
         killGroup(child.pid, signal);
@@ -151,6 +181,30 @@ export function superviseShift({
         child.kill(signal);
       }
     } else wake?.();
+    stopDecision = (async () => {
+      let shuttingDown = false;
+      if (signal === 'SIGTERM') {
+        let timer;
+        try {
+          const timeout = new Promise((resolve) => {
+            timer = setTimeout(() => resolve(''), 1800);
+          });
+          const status = await Promise.race([Promise.resolve().then(() => systemctl()), timeout]);
+          shuttingDown = String(status).trim() === 'stopping';
+        } catch {
+          shuttingDown = false;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      if (shuttingDown) {
+        shift.log('supervisor', 'supervisor.stopped', 'System is shutting down; not restarting', { signal });
+      } else {
+        const message = 'Stopped by a human; not restarting';
+        shift.log('supervisor', 'supervisor.stopped', message, { signal });
+        writeStopped({ at: now().toISOString(), kind: 'human', signal, supervisorPid: process.pid });
+      }
+    })();
   }
 
   start();

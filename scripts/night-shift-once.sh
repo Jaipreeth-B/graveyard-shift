@@ -2,10 +2,14 @@
 set -e
 
 SHIFT_ID=""
+RESUME=false
 for arg in "$@"; do
   case "$arg" in
     --shift-id=*)
       SHIFT_ID="${arg#*=}"
+      ;;
+    --resume)
+      RESUME=true
       ;;
   esac
 done
@@ -39,6 +43,17 @@ mkdir -p "$RUN_DIR"
 
 if [ -f "$RUN_DIR/done.json" ]; then
   exit 0
+fi
+
+if [ -f "$RUN_DIR/stopped.json" ] && [ "$RESUME" = false ]; then
+  reason="stopped"
+  reason="$(sed -n 's/.*"reason":"\([^"]*\)".*/\1/p' "$RUN_DIR/stopped.json")"
+  [ -n "$reason" ] || reason="stopped"
+  echo "[keep-alive] Shift $SHIFT_ID is $reason. Nothing started; use --resume to resume."
+  exit 0
+fi
+if [ "$RESUME" = true ]; then
+  rm -f "$RUN_DIR/stopped.json"
 fi
 
 crew_pid_matches() {
@@ -130,7 +145,11 @@ fi
 
 echo "[keep-alive] $(date +'%H:%M:%S') Starting crew for shift $SHIFT_ID"
 
-setsid nohup node bin/night-shift.js "$@" </dev/null >> "$RUN_DIR/console.log" 2>&1 &
+START_ARGS=()
+for arg in "$@"; do
+  [ "$arg" = "--resume" ] || START_ARGS+=("$arg")
+done
+setsid nohup node bin/night-shift.js "${START_ARGS[@]}" </dev/null >> "$RUN_DIR/console.log" 2>&1 &
 
 TIMEOUT="${KEEPALIVE_START_TIMEOUT:-20}"
 MAX_LOOPS=$(awk -v t="$TIMEOUT" 'BEGIN { count = int(t / 0.5); if (count < 1) count = 1; print count }')

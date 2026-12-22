@@ -499,6 +499,21 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
   };
 
+  let stopReason = null;
+  const recordDeadlineCrewError = ({ n, runId, target, issue, reason }) => {
+    const attempt = (attempts.get(runId) ?? 0) + 1;
+    attempts.set(runId, attempt);
+    ledger.attempts[runId] = attempt;
+    ledger.crewErrors += 1;
+    ledger.crewErrorStreak += 1;
+    saveLedger();
+    if (!inLedger(runId)) record({ n, runId, target, issueKey: issue?.key ?? null, outcome: 'crew_error', reason, failedAt: 'deadline', crewError: true }, issue);
+    openRunDir({ runsDir: dir, runId }).writeDone({ outcome: 'crew_error', reason });
+    ledger.stopped = { reason: 'deadline passed', at: istIso(now()) };
+    saveLedger();
+    stopReason = 'deadline passed';
+  };
+
   const stopCheck = () => {
     if (ledger.stopped?.reason) return ledger.stopped.reason;
     const last = ledger.fixes.at(-1);
@@ -515,7 +530,6 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     return null;
   };
 
-  let stopReason = null;
   const shiftLogForResume = existsSync(join(dir, 'log.jsonl'))
     ? readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.trim()).flatMap((l) => {
         try { return [JSON.parse(l)]; } catch { return []; }
@@ -592,6 +606,15 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       resetWorkspace(git, activeTargetConfig);
     }
     const runId = fixId(n);
+    const resumedState = lastFolder !== undefined && !inLedger(runId)
+      ? openRunDir({ runsDir: dir, runId }).readState()
+      : null;
+    if (resumedState && Date.parse(ledger.deadline) - now().getTime() <= 0 && !resumedState.steps?.prover_prove) {
+      const issue = resumedState.steps?.scout_pick?.issue ?? null;
+      const reason = 'crew error: deadline passed before unfinished fix could complete';
+      recordDeadlineCrewError({ n, runId, target: activeTarget.name, issue, reason });
+      break;
+    }
     const exclude = [...new Set([
       ...(opts.retryRefused ? [] : refusedKeys(config.runsDir)),
       ...(opts.retryRefused ? [] : (activeTarget.priorRefusalKeys ?? [])),
@@ -616,6 +639,8 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       onMutationClose: (event) => deps.onMutationClose?.({ ...event, runId }),
       useFallback: ledger.provider === 'fallback',
       shiftAttempt: (attempts.get(runId) ?? 0) + 1,
+      deadline: ledger.deadline,
+      now,
     };
     const adaptiveOrder = opts.adaptiveScout ? (candidates) => {
       if (!Array.isArray(candidates) || candidates.length < 2) return candidates;
@@ -701,6 +726,15 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
 
     if (isInfraError) {
+      const state = openRunDir({ runsDir: dir, runId }).readState();
+      const proofFinished = Boolean(state.steps?.prover_prove);
+      const deadlineExpired = Date.parse(ledger.deadline) - now().getTime() <= 0;
+      if (deadlineExpired && !proofFinished) {
+        const issue = state.steps?.scout_pick?.issue ?? null;
+        const reason = `crew error: deadline passed (${error || fixStep?.reason || 'command did not finish'})`;
+        recordDeadlineCrewError({ n, runId, target: activeTarget.name, issue, reason });
+        break;
+      }
       const diagnostic = fixStep?.evidence?.diagnostic;
       const errMessage = error || fixStep?.reason || 'Surgeon infrastructure error';
       const loggedErrMessage = diagnostic && !String(errMessage).includes(diagnostic) ? `${errMessage} (diagnostic: ${diagnostic})` : errMessage;
@@ -713,7 +747,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       const issue = openRunDir({ runsDir: dir, runId }).readState().steps.scout_pick?.issue ?? null;
       if (attempt < 2) {
         const capReason = stopCheck();
-        if (['Tirion call cap reached', 'fallback budget reached', 'spend cap reached'].includes(capReason)) {
+        if (!proofFinished && ['Tirion call cap reached', 'fallback budget reached', 'spend cap reached', 'deadline passed', 'report reserve reached'].includes(capReason)) {
           log('shift.crew_error', `Crew error on ${runId}: ${loggedErrMessage}; cap reached before retry`, { fix: runId, target: activeTarget.name, attempt, cap: capReason });
           record({ n, runId, target: activeTarget.name, issueKey: issue?.key ?? null, outcome: 'crew_error', reason: `crew error: ${loggedErrMessage}`, failedAt: fixStep?.infra ? 'surgeon' : 'crew', crewError: true }, issue);
           targetIndex = nextAvailableTargetIndex((targetIndex + 1) % targets.length);

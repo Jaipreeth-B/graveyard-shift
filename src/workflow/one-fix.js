@@ -334,7 +334,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       return skipped;
     }
     if (rerunProof) rd.log('prover', 'prover.rerun', 'Re-running the proof only', { commit: fix.commit });
-    const verdict = await prove({ fix, issue, config, sonarClient, ...(token ? { token } : {}) });
+    const verdict = await prove({ fix, issue, config, sonarClient, now: config.now ?? now, ...(token ? { token } : {}) });
     if (verdict.infra) {
       rd.log('prover', 'prover.infra_error', `Prover infra error (${verdict.failedAt}: ${verdict.reason})`, {
         failedAt: verdict.failedAt, reason: verdict.reason,

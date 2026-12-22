@@ -5,6 +5,7 @@ import { CommandSubagentRunner, createShellSubagentProfile, LocalSandbox } from 
 import { isPathAllowed } from '../config.js';
 import { openCrewMemory } from './memory.js';
 import { changedRanges, changedRangeFromRanges, validateCommitDiff } from './fix-validation.js';
+import { deadlineTimeoutMs } from '../shift/proof-timing.js';
 
 /**
  * Returns true only when provider-limit wording or a structured HTTP 429 is present.
@@ -200,7 +201,7 @@ export function tirionProfile(config, repoDir, options = {}) {
       '--prompt', '-',
     ],
     env: { TIRION_BUILD_PROVIDER_PROFILE: providerProfile },
-    timeoutMs: config.tirionTimeoutMs,
+    timeoutMs: deadlineTimeoutMs({ ...config, commandTimeoutMs: config.tirionTimeoutMs }, config.now) ?? config.tirionTimeoutMs,
   });
 }
 
@@ -430,6 +431,11 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     : null;
 
   const executeRun = async (prof, mod, repairInstruction = '') => {
+    if (config.deadline !== undefined && deadlineTimeoutMs({ ...config, commandTimeoutMs: config.tirionTimeoutMs }, config.now) === null) {
+      const err = new Error('deadline passed before Tirion call could start');
+      err.deadline = true;
+      return { res: null, parsed: null, err };
+    }
     try {
       const res = await agentRunner.run({
         task: buildTirionPrompt(issue, notes, repairInstruction),

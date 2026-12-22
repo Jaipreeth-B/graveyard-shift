@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 
 test("night-shift-once.sh decisions", async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'gs-keepalive-'));
+  const orphanPidFile = join(tmp, 'no_pid_node.pid');
   try {
     const fakeBinDir = join(tmp, 'bin');
     await mkdir(fakeBinDir, { recursive: true });
@@ -76,10 +77,25 @@ exec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"
     assert.equal(existsSync(logFile), true);
     assert.match(res2.stdout.toString(), /ignoring stale supervisor pid/);
     unrelated.kill('SIGTERM');
+    const firstFakePid = Number(readFileSync(join(shiftDir, 'supervisor.pid'), 'utf8'));
+    process.kill(firstFakePid, 'SIGTERM');
+    await new Promise((r) => setTimeout(r, 100));
+
+    // A stopped crew stays stopped until an explicit resume, and resume is not passed to node.
+    await rm(logFile, { force: true });
+    await writeFile(join(shiftDir, 'stopped.json'), JSON.stringify({ kind: 'human', reason: 'Stopped by a human; not restarting' }));
+    const stopped = spawnSync('bash', [scriptPath, '--shift-id', shiftId], { cwd: tmp, env });
+    assert.equal(stopped.status, 0);
+    assert.match(stopped.stdout.toString(), /Nothing started; use --resume to resume/);
+    assert.equal(existsSync(logFile), false);
+    const resumed = spawnSync('bash', [scriptPath, '--shift-id', shiftId, '--resume'], { cwd: tmp, env });
+    assert.equal(resumed.status, 0);
+    assert.doesNotMatch(readFileSync(logFile, 'utf8'), /--resume/);
+    const resumedPid = Number(readFileSync(join(shiftDir, 'supervisor.pid'), 'utf8'));
+    try { process.kill(resumedPid, 'SIGTERM'); } catch {}
+    await new Promise((r) => setTimeout(r, 100));
 
     // 3. An exact live supervisor identity blocks a second launch, while a prefix-sharing ID does not.
-    const fakePid = Number(readFileSync(join(shiftDir, 'supervisor.pid'), 'utf8'));
-    process.kill(fakePid, 'SIGTERM');
     await rm(logFile, { force: true });
     const exactSupervisor = spawn(process.execPath, [
       '-e', 'setInterval(() => {}, 1000)', join(process.cwd(), 'bin/night-shift.js'), '--shift-id', shiftId,
@@ -127,7 +143,7 @@ exec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"
     const fakeNoPidNode = join(fakeBinDir, 'node');
     await writeFile(
       fakeNoPidNode,
-      `#!/usr/bin/env bash\necho "node called without writing pid: $@" >> "${logFile}"\nexec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"\n`,
+      `#!/usr/bin/env bash\necho "node called without writing pid: $@" >> "${logFile}"\necho $$ > "${orphanPidFile}"\nexec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"\n`,
     );
     await rm(join(shiftDir, 'supervisor.pid'), { force: true });
 
@@ -144,6 +160,10 @@ exec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"
     try {
       const pid = Number(readFileSync(join(tmp, 'runs', 'test-shift', 'supervisor.pid'), 'utf8'));
       if (pid) process.kill(pid, 'SIGTERM');
+    } catch {}
+    try {
+      const orphanPid = Number(readFileSync(orphanPidFile, 'utf8'));
+      if (orphanPid) process.kill(orphanPid, 'SIGTERM');
     } catch {}
     await rm(tmp, { recursive: true, force: true });
   }
@@ -259,4 +279,13 @@ SECRET_TOKEN=abc
     } catch {}
     await rm(tmp, { recursive: true, force: true });
   }
+});
+
+test('keep-night-alive.ps1 checks stopped.json through WSL and resumes only once', () => {
+  const ps = readFileSync(join(process.cwd(), 'scripts/keep-night-alive.ps1'), 'utf8');
+  assert.match(ps, /wsl\.exe[^\n]+test -f \$stoppedPath/);
+  assert.doesNotMatch(ps, /Test-Path \$stoppedPath/);
+  assert.match(ps, /\$Resume -and \$firstIteration/);
+  assert.match(ps, /\$resumeArg = if \(\$Resume -and \$firstIteration\)/);
+  assert.match(ps, /\$firstIteration = \$false/);
 });

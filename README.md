@@ -123,6 +123,9 @@ When one target has no issues left, the shift automatically moves to the next ta
      powershell -ExecutionPolicy Bypass -File "\\wsl.localhost\Ubuntu\home\krish\graveyard-shift\scripts\keep-night-alive.ps1" -ShiftId <YYYY-MM-DDTHHMM>-shift -Hours 6.5 -Drill full
      ```
    - `keep-night-alive.ps1` runs `scripts/night-shift-once.sh` inside WSL every 60 seconds.
+   - Stopping the crew stays stopped; run `night-shift-once.sh --shift-id <id> --resume` to resume it.
+   - From Windows, resume with `keep-night-alive.ps1 -ShiftId <id> -Resume`.
+   - A WSL restart still recovers automatically because shutdowns do not leave a stopped marker.
 4. **How to Watch (Ubuntu)**:
    - Monitor the console output in Ubuntu:
      ```sh
