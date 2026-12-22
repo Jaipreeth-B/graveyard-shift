@@ -1,5 +1,5 @@
 import { spawn as realSpawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { openRunDir } from '../run/run-dir.js';
 
@@ -43,6 +43,7 @@ export function superviseShift({
   let child = null;
   let stopped = null;
   let restarts = 0;
+  let lastCrashFixCount = null;
   const duplicateFailures = new Map();
   let wake = null;
   let finish;
@@ -97,6 +98,15 @@ export function superviseShift({
     sweep(crewPid);
     const how = signal ? `signal ${signal}` : `exit code ${code}`;
     const failure = classifySupervisorFailure(code, signal);
+    let fixCount = null;
+    try {
+      const ledger = JSON.parse(readFileSync(join(shift.paths.dir, 'shift.json'), 'utf8'));
+      if (Array.isArray(ledger.fixes)) fixCount = ledger.fixes.length;
+    } catch {
+      // Missing or unreadable ledgers provide no evidence of progress.
+    }
+    if (fixCount !== null && lastCrashFixCount !== null && fixCount > lastCrashFixCount) duplicateFailures.clear();
+    if (fixCount !== null) lastCrashFixCount = fixCount;
     const duplicateCount = (duplicateFailures.get(failure.fingerprint) ?? 0) + 1;
     duplicateFailures.set(failure.fingerprint, duplicateCount);
     if (code === LOCKED_EXIT_CODE) {

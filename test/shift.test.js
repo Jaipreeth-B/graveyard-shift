@@ -502,6 +502,8 @@ test('a live lock refuses to start; isPidAlive tells live from dead', async () =
     assert.equal(existsSync(join(shiftDir, 'shift.json')), false);
     assert.equal(isPidAlive(process.pid), true);
     assert.equal(isPidAlive(spawnSync(process.execPath, ['-e', '0']).pid), false);
+    assert.equal(isPidAlive(0), false);
+    assert.equal(isPidAlive(-1), false);
     assert.equal(isPidAlive(Number.NaN), false);
   } finally {
     await rm(runsDir, { recursive: true, force: true });

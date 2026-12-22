@@ -2,6 +2,8 @@
 
 ## 2026-12-22
 
+Fixed keep-alive and shift-lock PID reuse by checking crew command identity, and reset the supervisor crash-loop duplicate limit after recorded fix progress. (written by Tirion)
+
 Added Luxon as the 8th target (reserve capacity for the qualifying night). Tests and Stryker pin TZ=America/New_York because Luxon's suite assumes that zone. Qualification on crew 636e397: baseline 1222/1222, 50 eligible S7773 findings, about 21 with direct mutants on the flagged line; one Luna fix (src/impl/digits.js:51) proven and landed on fork staging 9a10321. Lines without direct mutants are expected to be refused by the direct-mutant gate.
 
 On 2026-12-22, Surgeon falsely classified ordinary Tirion result JSON containing numbers such as `429` as a provider limit and stopped when the fallback profile matched the main provider. Limit detection now checks only provider-error fields and requires real limit phrasing, preserving matching evidence in the same-profile fallback reason.

@@ -13,6 +13,7 @@ import { openCrewMemory } from '../crew/memory.js';
 import { policyKeyFor, sourceRevisionFor } from '../config.js';
 import { failureSummary, runDrill as realRunDrill } from '../drill/drill.js';
 import { fullProofDuration, projectProofTiming, REPORT_RESERVE_SECONDS } from './proof-timing.js';
+import { isPidAlive } from './process-identity.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true, drill: 'full' });
 export const MAX_CREW_ERRORS_IN_A_ROW = 3;
@@ -54,16 +55,8 @@ export function fixId(n) {
   return `fix-${String(n).padStart(2, '0')}`;
 }
 
-/** True when a process with this pid exists (EPERM means it exists but belongs to someone else). */
-export function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code === 'EPERM';
-  }
-}
+/** True when a process with this pid exists and, when requested, is this shift's worker. */
+export { isPidAlive };
 
 function fixFolders(dir) {
   if (!existsSync(dir)) return [];
@@ -292,7 +285,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
   const lockPath = join(dir, 'lock');
   if (existsSync(lockPath)) {
     const holder = Number.parseInt(readFileSync(lockPath, 'utf8').trim(), 10);
-    if (holder !== pid && alive(holder)) throw new ShiftLockedError(holder);
+    if (holder !== pid && alive(holder, 'bin/shift.js', shiftId)) throw new ShiftLockedError(holder);
     if (holder !== pid) {
       log('shift.stale_lock', `Previous crew (pid ${Number.isNaN(holder) ? '?' : holder}) stopped without clocking out; taking over`, {
         stalePid: Number.isNaN(holder) ? null : holder,
