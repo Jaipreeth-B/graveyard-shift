@@ -152,6 +152,35 @@ test('nine minutes left starts no fix, while eleven minutes left starts exactly 
   } finally { long.cleanup(); }
 });
 
+test('a crash after proof resumes late landing once without repeating Tirion or proof', async () => {
+  const h = world(['deadline-crash-land']);
+  const shiftId = '2026-12-19T0009-deadline';
+  const now = clock(new Date('2026-12-19T00:00:00.000Z'));
+  const execs = [];
+  h.runners['deadline-crash-land'] = () => () => ok(h.targets['deadline-crash-land'].dir)({ task: 'File: src/f1.js' });
+  const exec = async (cmd, args, opts) => { if (cmd === 'true' || /stryker/.test(cmd)) execs.push({ cmd, limit: opts.timeoutMs }); return h.exec(cmd, args, opts); };
+  const prove = (args) => realProve({ ...args, exec, scan: h.scan });
+  let firstLand = true;
+  const land = async (args) => {
+    if (firstLand) { firstLand = false; throw new Error('simulated landing crash'); }
+    return h.deps.land(args);
+  };
+  try {
+    await assert.rejects(() => h.runShift({ config: h.config, shiftId, options: { hours: 0.2, stagingScan: false, drill: 'off' }, deps: { ...h.deps, now, prove, land, report: false, onLog: (entry) => { if (entry.event === 'shift.crew_error') throw new Error('simulated supervisor death'); } } }));
+    writeFileSync(join(h.runsDir, shiftId, 'lock'), '999999\n');
+    now.advance(7200);
+    const beforeExecs = execs.length;
+    const out = await h.runShift({ config: h.config, shiftId, deps: { ...h.deps, now, prove, land, report: false } });
+    const ledgerData = JSON.parse(readFileSync(join(h.runsDir, shiftId, 'shift.json')));
+    assert.equal(out.counts.proven, 1);
+    assert.equal(ledgerData.fixes[0].outcome, 'proven');
+    assert.equal(h.calls.length, 1);
+    assert.equal(execs.length, beforeExecs);
+    assert.equal(h.sonar.comments.length, 1);
+    assert.equal(Number(g(h.targets['deadline-crash-land'].dir, 'rev-list', '--count', 'master..origin/night-shift/staging')), 1);
+  } finally { h.cleanup(); }
+});
+
 test('restart after the deadline completes a saved honest refusal without proof or Tirion', async () => {
   const h = world(['deadline-refusal']);
   const shiftId = '2026-12-19T0007-deadline';
