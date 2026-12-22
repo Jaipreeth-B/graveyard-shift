@@ -51,6 +51,16 @@ test('S7773 numeric predicate guidance is added only for isNaN and isFinite mess
   assert.doesNotMatch(buildTirionPrompt({ ...issue, rule: 'javascript:S1234', message: 'Use isNaN.' }), /Global isNaN\(x\)/);
 });
 
+test('the S7773 prompt keeps the fix on the issue line', () => {
+  const prompt = buildTirionPrompt(issue);
+  assert.match(prompt, /Fix the calls on line 3 only\. Other lines of this file with the same problem have their own ticket: leave them exactly as they are\./);
+});
+
+test('other rules do not get the one-line rule', () => {
+  const prompt = buildTirionPrompt({ ...issue, rule: 'javascript:S1234' });
+  assert.doesNotMatch(prompt, /have their own ticket/);
+});
+
 test('surgeon commits a one-file fix on the fix branch', async () => {
   const { dir, git, config } = await makeRepo();
   try {

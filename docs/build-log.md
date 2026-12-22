@@ -4,6 +4,8 @@ Deadline-aware proof limits now stop new work before the handover reserve, prese
 
 ## 2026-12-22
 
+Surgeon now tells Tirion to change only the calls on the flagged line for S7773, leaving identical calls on other lines for their own tickets. (written by Tirion)
+
 Of 148 untried issues, 84 were on lines where no fake bug can be planted, so every try there was wasted. Added the forecast tool, two forecast passes, the forecast-against-result report section, and a clearer `isNaN` rule for Tirion. Tests, the 80% bar, the rule that no fake bug may survive on the changed line, and SonarQube checks did not change. (written by Tirion)
 
 Fixed keep-alive and shift-lock PID reuse by checking crew command identity, and reset the supervisor crash-loop duplicate limit after recorded fix progress. (written by Tirion)
