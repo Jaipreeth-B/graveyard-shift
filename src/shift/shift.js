@@ -499,6 +499,21 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
   };
 
+  let stopReason = null;
+  const recordDeadlineCrewError = ({ n, runId, target, issue, reason }) => {
+    const attempt = (attempts.get(runId) ?? 0) + 1;
+    attempts.set(runId, attempt);
+    ledger.attempts[runId] = attempt;
+    ledger.crewErrors += 1;
+    ledger.crewErrorStreak += 1;
+    saveLedger();
+    if (!inLedger(runId)) record({ n, runId, target, issueKey: issue?.key ?? null, outcome: 'crew_error', reason, failedAt: 'deadline', crewError: true }, issue);
+    openRunDir({ runsDir: dir, runId }).writeDone({ outcome: 'crew_error', reason });
+    ledger.stopped = { reason: 'deadline passed', at: istIso(now()) };
+    saveLedger();
+    stopReason = 'deadline passed';
+  };
+
   const stopCheck = () => {
     if (ledger.stopped?.reason) return ledger.stopped.reason;
     const last = ledger.fixes.at(-1);
@@ -515,7 +530,6 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     return null;
   };
 
-  let stopReason = null;
   const shiftLogForResume = existsSync(join(dir, 'log.jsonl'))
     ? readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.trim()).flatMap((l) => {
         try { return [JSON.parse(l)]; } catch { return []; }
@@ -598,17 +612,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     if (resumedState && Date.parse(ledger.deadline) - now().getTime() <= 0 && !resumedState.steps?.prover_prove) {
       const issue = resumedState.steps?.scout_pick?.issue ?? null;
       const reason = 'crew error: deadline passed before unfinished fix could complete';
-      const attempt = (attempts.get(runId) ?? 0) + 1;
-      attempts.set(runId, attempt);
-      ledger.attempts[runId] = attempt;
-      ledger.crewErrors += 1;
-      ledger.crewErrorStreak += 1;
-      saveLedger();
-      if (!inLedger(runId)) record({ n, runId, target: activeTarget.name, issueKey: issue?.key ?? null, outcome: 'crew_error', reason, failedAt: 'deadline', crewError: true }, issue);
-      openRunDir({ runsDir: dir, runId }).writeDone({ outcome: 'crew_error', reason });
-      ledger.stopped = { reason: 'deadline passed', at: istIso(now()) };
-      saveLedger();
-      stopReason = 'deadline passed';
+      recordDeadlineCrewError({ n, runId, target: activeTarget.name, issue, reason });
       break;
     }
     const exclude = [...new Set([
@@ -728,17 +732,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       if (deadlineExpired && !proofFinished) {
         const issue = state.steps?.scout_pick?.issue ?? null;
         const reason = `crew error: deadline passed (${error || fixStep?.reason || 'command did not finish'})`;
-        const attempt = (attempts.get(runId) ?? 0) + 1;
-        attempts.set(runId, attempt);
-        ledger.attempts[runId] = attempt;
-        ledger.crewErrors += 1;
-        ledger.crewErrorStreak += 1;
-        saveLedger();
-        if (!inLedger(runId)) record({ n, runId, target: activeTarget.name, issueKey: issue?.key ?? null, outcome: 'crew_error', reason, failedAt: 'deadline', crewError: true }, issue);
-        openRunDir({ runsDir: dir, runId }).writeDone({ outcome: 'crew_error', reason });
-        ledger.stopped = { reason: 'deadline passed', at: istIso(now()) };
-        saveLedger();
-        stopReason = 'deadline passed';
+        recordDeadlineCrewError({ n, runId, target: activeTarget.name, issue, reason });
         break;
       }
       const diagnostic = fixStep?.evidence?.diagnostic;

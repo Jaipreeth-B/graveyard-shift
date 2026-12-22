@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, cp, mkdtemp, readFile, readlink, symlink, writeFile, mkdir, rm } from 'node:fs/promises';
+import { chmod, cp, mkdtemp, readFile, symlink, writeFile, mkdir, rm } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -62,10 +62,17 @@ async function prepare(kind) {
   const env = { RUNS_DIR: runsDir, NIGHT_ENV: '/dev/null', KEEPALIVE_START_TIMEOUT: '5' };
   if (kind === 'systemctl') {
     const fake = join(root, 'fake-bin');
+    const fakeSystemctl = join(fake, 'systemctl');
     await mkdir(fake);
-    await writeFile(join(fake, 'systemctl'), '#!/usr/bin/env bash\nprintf stopping\nexit 1\n');
-    await chmod(join(fake, 'systemctl'), 0o755);
+    await writeFile(fakeSystemctl, '#!/usr/bin/env bash\nprintf stopping\nexit 1\n');
+    await chmod(fakeSystemctl, 0o755);
     env.PATH = `${fake}:${process.env.PATH}`;
+    const supervisorPath = join(root, 'src', 'shift', 'supervisor.js');
+    const original = await readFile(supervisorPath, 'utf8');
+    const replacement = original.replace("export const SYSTEMCTL_PATH = '/usr/bin/systemctl';", `export const SYSTEMCTL_PATH = '${fakeSystemctl}';`);
+    assert.notEqual(replacement, original);
+    assert.match(replacement, new RegExp(`SYSTEMCTL_PATH = '${fakeSystemctl.replaceAll('/', '\\/')}'`));
+    await writeFile(supervisorPath, replacement);
   }
   return { root, runsDir, env, started: new Set() };
 }

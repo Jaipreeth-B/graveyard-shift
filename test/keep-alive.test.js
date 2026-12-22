@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 
 test("night-shift-once.sh decisions", async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'gs-keepalive-'));
+  const orphanPidFile = join(tmp, 'no_pid_node.pid');
   try {
     const fakeBinDir = join(tmp, 'bin');
     await mkdir(fakeBinDir, { recursive: true });
@@ -142,7 +143,7 @@ exec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"
     const fakeNoPidNode = join(fakeBinDir, 'node');
     await writeFile(
       fakeNoPidNode,
-      `#!/usr/bin/env bash\necho "node called without writing pid: $@" >> "${logFile}"\nexec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"\n`,
+      `#!/usr/bin/env bash\necho "node called without writing pid: $@" >> "${logFile}"\necho $$ > "${orphanPidFile}"\nexec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"\n`,
     );
     await rm(join(shiftDir, 'supervisor.pid'), { force: true });
 
@@ -159,6 +160,10 @@ exec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"
     try {
       const pid = Number(readFileSync(join(tmp, 'runs', 'test-shift', 'supervisor.pid'), 'utf8'));
       if (pid) process.kill(pid, 'SIGTERM');
+    } catch {}
+    try {
+      const orphanPid = Number(readFileSync(orphanPidFile, 'utf8'));
+      if (orphanPid) process.kill(orphanPid, 'SIGTERM');
     } catch {}
     await rm(tmp, { recursive: true, force: true });
   }

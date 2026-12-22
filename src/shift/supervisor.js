@@ -8,11 +8,12 @@ export const MAX_RESTARTS = 20;
 /** bin/shift.js exits with this code when a live crew holds the shift lock; the supervisor does not restart then. */
 export const LOCKED_EXIT_CODE = 3;
 export const MAX_DUPLICATE_FAILURES = 3;
+export const SYSTEMCTL_PATH = '/usr/bin/systemctl';
 const SIGNAL_EXIT_CODES = Object.freeze({ SIGINT: 130, SIGTERM: 143 });
 
 const defaultKillGroup = (pgid, signal) => { process.kill(-pgid, signal); };
-export const defaultSystemctl = () => new Promise((resolve, reject) => {
-  realExecFile('systemctl', ['is-system-running'], { timeout: 1500 }, (error, stdout) => {
+export const defaultSystemctl = (command = SYSTEMCTL_PATH) => new Promise((resolve, reject) => {
+  realExecFile(command, ['is-system-running'], { timeout: 1500 }, (error, stdout) => {
     const status = String(stdout ?? '').trim();
     if (status) resolve(status);
     else reject(error ?? new Error('systemctl returned no status'));

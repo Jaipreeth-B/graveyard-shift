@@ -248,9 +248,9 @@ test('default systemctl detection uses non-empty stdout even for non-zero status
     process.env.PATH = `${dir}:${originalPath}`;
     process.env.SYSTEMCTL_STATUS = 'stopping';
     process.env.SYSTEMCTL_EXIT = '1';
-    assert.equal(await defaultSystemctl(), 'stopping');
+    assert.equal(await defaultSystemctl(command), 'stopping');
     process.env.SYSTEMCTL_STATUS = 'degraded';
-    assert.equal(await defaultSystemctl(), 'degraded');
+    assert.equal(await defaultSystemctl(command), 'degraded');
   } finally {
     process.env.PATH = originalPath;
     delete process.env.SYSTEMCTL_STATUS;
