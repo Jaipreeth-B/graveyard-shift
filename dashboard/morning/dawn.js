@@ -1,16 +1,16 @@
 // Session-only interactions. The ledger and exported evidence are read-only.
 const pins=new Map(),visited=new Map()
 function marks(store){if(!store.has(run.id))store.set(run.id,new Set);return store.get(run.id)}
-function pinButton(i){return '<button data-pin="'+i+'" onclick="togglePin('+i+')">'+(marks(pins).has(i)?'★ Pinned':'☆ Pin for review')+'</button>'}
+function pinButton(i){return '<button data-pin="'+i+'" onclick="togglePin('+i+')">'+(marks(pins).has(i)?'★ Saved':'☆ Save for later')+'</button>'}
 function togglePin(i){
 let p=marks(pins);if(p.has(i))p.delete(i);else p.add(i)
 document.querySelectorAll('[data-pin="'+i+'"]').forEach(b=>b.outerHTML=pinButton(i))
 tone(6);syncBook()
 }
-function syncBook(){$('book').textContent='★ My review · '+marks(pins).size}
+function syncBook(){$('book').textContent='★ Saved · '+marks(pins).size}
 function factStrip(){
 const m=summary(run)
-return '<div class=paper><div class=eyebrow>THE MORNING EDITION　 /　 '+esc(run.id)+'</div><h2>'+m.p+' proven　·　'+m.h+' refused</h2>'+m.u+' other attempts · '+m.rate+' success · '+m.duration+'<br>'+esc(run.stop||'Partial snapshot')+'<br>'+esc(run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check')+'</div>'
+return '<div class=paper><div class=eyebrow>THE MORNING EDITION　 /　 '+esc(run.id)+'</div><h2>'+m.p+' proven　·　'+m.h+' turned down</h2>'+m.u+' unfinished · '+m.rate+' success · '+m.duration+'<br>'+esc(run.stop||'Partial snapshot')+'<br>'+esc(run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check')+'</div>'
 }
 function journal(){
 let p=[...marks(pins)]
@@ -18,17 +18,17 @@ show(6,'My morning review',factStrip()+'<h3>Your pins · '+p.length+'</h3>'+(p.l
 }
 function saveNote(){
 let m=summary(run)
-let lines=['# Morning Gathering · '+run.id,'','Start '+run.start+' / End '+(run.finish||'No final receipt'),run.stop||'Partial snapshot','Policy '+(run.policy||'version unavailable'),m.p+' proven, '+m.h+' refused, '+m.u+' other attempts. Success '+m.rate+' (proven / decisions).', 'Error events '+m.errors,'',run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check',...run.warnings,'','## Pinned for review']
+let lines=['# Morning Gathering · '+run.id,'','Start '+run.start+' / End '+(run.finish||'No final receipt'),run.stop||'Partial snapshot','Policy '+(run.policy||'version unavailable'),m.p+' proven, '+m.h+' refused, '+m.u+' other fixes tried. Success '+m.rate+' (proven / decisions).', 'Error events '+m.errors,'',run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check',...run.warnings,'','## Pinned for review']
 for(let i of marks(pins)){
 const r=rows[i];lines.push('- [ ] '+r.id+' / '+r.repo+' / '+r.issue.file+'#'+r.issue.line+' · '+r.status,'  '+r.reason,'  '+(r.land.stagingCommit||'No staging commit recorded'),'  '+run.id+'/'+r.id+'/state.json')}
 if(!marks(pins).size)lines.push('No personal pins')
-lines.push('','## Recurring mutation ranges (investigate independently)',...groups().filter(x=>x[1].length>1).slice(0,5).map(([k,a])=>k+' · '+a.length+' holds'),'','## Unresolved',...rows.filter(r=>!['proven','refused'].includes(r.status)).map(r=>r.id+' / '+r.repo+' · '+r.reason))
+lines.push('','## Recurring same spot in REPOs (investigate independently)',...groups().filter(x=>x[1].length>1).slice(0,5).map(([k,a])=>k+' · '+a.length+' turned down'),'','## Unresolved',...rows.filter(r=>!['proven','refused'].includes(r.status)).map(r=>r.id+' / '+r.repo+' · '+r.reason))
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/markdown'}));a.download=run.id+'-handover.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
 function dispatch(){
 syncBook()
 const g=groups()[0],s=summary(run),fail=run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]?.includes('FAIL')
-$('dispatch').innerHTML='<div><div class=eyebrow>✦　FIRST THING THIS MORNING</div><h2>'+esc(fail?'The saved report failed its fact-check':!run.finish?'There’s no closing receipt yet':g&&g[1].length>1?g[1].length+' holds in '+g[1][0].repo+' share a mutation range':s.u?s.u+' attempts need a closer look':s.p?'Review the staged changes':'Look through the shift log')+'</h2></div>'+btn('Inspect evidence →',fail?'logView('+run.events.findLastIndex(e=>e[1]==='report.fact_check')+')':!run.finish?'tower()':g&&g[1].length>1?'cluster(0)':s.u?'vault(3)':s.p?'vault(1)':'logView()')
+$('dispatch').innerHTML='<div><div class=eyebrow>✦　FIRST THING THIS MORNING</div><h2>'+esc(fail?'The saved report failed its fact-check':!run.finish?'There’s no closing receipt yet':g&&g[1].length>1?g[1].length+' turned down in '+g[1][0].repo+' share a same spot in REPO':s.u?s.u+' fixes tried need a closer look':s.p?'Review the staged changes':'Look through the shift log')+'</h2></div>'+btn('See why →',fail?'logView('+run.events.findLastIndex(e=>e[1]==='report.fact_check')+')':!run.finish?'tower()':g&&g[1].length>1?'cluster(0)':s.u?'vault(3)':s.p?'vault(1)':'logView()')
 $('ribbon').onclick=e=>{const r=$('ribbon').getBoundingClientRect();$('time').value=(e.clientX-r.left)*10000/r.width;stop();scrub()}
 }
 function drawRibbon(at){
@@ -128,13 +128,13 @@ held=rows.find(r=>r.status==='refused'&&r.proof.mutation?.changedLine?.survived>
 g=groups()[0],signal=run.events.filter(recovery),check=run.events.filter(e=>e[1]==='report.fact_check').at(-1)
 let proof=held?.proof.mutation?.changedLine
 return [
-['Clock in',clock(start)+' IST',run.finish?'From the first bell to clock-out, the log spans '+s.duration+'. We recorded '+rows.length+' attempts.':'This shift has no closing receipt. The snapshot includes '+rows.length+' attempts so far.','Read the log','logView()'],
-['Where we worked',projects.length+' projects',top?'Our busiest stop was '+top.p+' with '+top.n+' attempts. See which ones reached staging.':'The ledger has no attempted projects yet. The saved forecast is separate.','Open atlas','mapView()'],
+['Clock in',clock(start)+' IST',run.finish?'From the first bell to clock-out, the log spans '+s.duration+'. We recorded '+rows.length+' fixes tried.':'This shift has no closing receipt. The snapshot includes '+rows.length+' fixes tried so far.','Read the log','logView()'],
+['Where we worked',projects.length+' projects',top?'Our busiest stop was '+top.p+' with '+top.n+' fixes tried. See which ones reached staging.':'The ledger has no attempted projects yet. The saved forecast is separate.','Open atlas','mapView()'],
 ['Inside the workshop',candidate?candidate.repo+' / '+candidate.id:'No patch saved',candidate?'I found the local diff for '+candidate.issue.file+' at line '+candidate.issue.line+'. The recorded decision was '+candidate.status+'.':'Local candidate diffs are missing for this snapshot. The ledger still shows the recorded decisions.',candidate?'Reveal the edit':'Inspect the ledger',candidate?'forge('+rows.indexOf(candidate)+')':'vault()'],
-['The line we held',s.h+' refused',held?held.id+' · '+held.repo+' — '+(proof?.survived>0?proof.survived+' changed-line mutants survived the tests.':held.reason.slice(0,135)):'No refusal is recorded. Review unresolved attempts separately before drawing conclusions.',held?'Inspect the refusal':'Open the ledger',held?'receipt('+rows.indexOf(held)+')':'vault()'],
-['A pattern worth checking',g&&g[1].length>1?g[1].length+' holds together':'No repeated range',g&&g[1].length>1?'These attempts share '+g[0]+'. This is a lead for test review.':'I found no repeated mutation range among the recorded refusals. You can still explore the historical experiment.',g&&g[1].length>1?'See the group':'Visit the tree',g&&g[1].length>1?'cluster(0)':'memory()'],
-['The night watch',s.errors+' error events',signal.length?signal.length+' interruption or recovery signals were logged. They may describe the same incident.':'No recovery signals were found in the exported logs. '+(run.stop||'No stop reason saved.'),'Inspect the log','tower()'],
-['Your morning handover',s.p+' proven',s.rate+' success across '+(s.h+s.p)+' decisions. '+s.u+' other attempts. '+(check?.[2]||'No original report check found.'),'Review decisions','brief(1)']
+['The line we held',s.h+' turned down',held?held.id+' · '+held.repo+' — '+(proof?.survived>0?proof.survived+' changed-line mutants survived the tests.':plainReason(held)):'No refusal is recorded. Review unresolved fixes tried separately before drawing conclusions.',held?'Inspect the refusal':'Open the ledger',held?'receipt('+rows.indexOf(held)+')':'vault()'],
+['A pattern worth checking',g&&g[1].length>1?g[1].length+' turned down together':'No repeated range',g&&g[1].length>1?'These fixes tried share '+g[0]+'. This is a lead for test review.':'I found no repeated same spot in REPO among the recorded refusals. You can still explore the historical experiment.',g&&g[1].length>1?'See the group':'Visit the tree',g&&g[1].length>1?'cluster(0)':'memory()'],
+['The night watch',s.errors+' crew errors',signal.length?signal.length+' interruption or recovery signals were logged. They may describe the same incident.':'No recovery signals were found in the exported logs. '+(run.stop||'No stop reason saved.'),'Inspect the log','tower()'],
+['Your morning handover',s.p+' proven',s.rate+' success across '+(s.h+s.p)+' decisions. '+s.u+' unfinished. '+(check?.[2]||'No original report check found.'),'Review decisions','brief(1)']
 ]}
 function recap(index=0,paused=quiet){
 const stories=chapters()

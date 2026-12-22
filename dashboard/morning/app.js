@@ -36,13 +36,13 @@ function back(){const x=stack.pop();current=null;if(x.title==='The night in 42 s
 function handover(j){
 const m=summary(run),g=groups()[0],scored=rows.filter(r=>r.proof.mutation).length
 return [
-'Good morning, Mohana! I counted '+rows.length+' attempts across '+projects.length+' projects. Here’s what needs your attention.',
-'I mapped '+projects.length+' attempted projects. My atlas keeps our saved forecasts separate from what we actually tried.',
+'We tried '+rows.length+' fixes across '+projects.length+' projects. Here’s what needs you.',
+'We worked on '+projects.length+' projects. Pick one to see how it went.',
 'I have '+rows.filter(r=>r.diff).length+' local patches to show you. Tap the anvil to see the change.',
-'I have '+scored+' mutation reports in this shift. First, take my historical challenge.',
-g&&g[1].length>1?'My busiest testing gap has '+g[1].length+' held attempts in '+g[1][0].repo+'. Let’s inspect the evidence.':'I found no repeated recorded ranges to investigate.',
-'I counted '+m.errors+' crew error events. The clock tower has the original log and six separate drills.',
-'I sorted your mail into '+m.p+' proven fixes, '+m.h+' refusals and '+m.u+' other attempts. Your receipts are ready.'
+'I plant small bugs to see if the tests notice. Want to try?',
+g&&g[1].length>1?g[1].length+' fixes in '+g[1][0].repo+' were turned down at the same spot. It’s worth a look.':'Nothing was turned down twice at the same spot.',
+'The crew hit '+m.errors+' errors. The clock tower has the full story.',
+m.p+' proven, '+m.h+' turned down, '+m.u+' unfinished. It’s all sorted for you.'
 ][j]}
 function visit(j){[()=>brief(1),mapView,()=>rows.some(r=>r.diff)?forge():show(2,'Workshop · local copies','No patch available. '+btn('Inspect decisions','vault()')),trial,memory,tower,mail][j]()}
 $('meet').onclick=()=>{ended=false;$('meet').textContent='Meet the Guild →';tour=true;visit(0)}
@@ -52,23 +52,24 @@ function summary(r){
 const n=k=>r.rows.filter(x=>x.status===k).length,p=n('proven'),h=n('refused'),u=r.rows.length-p-h,min=(Date.parse(r.finish)-Date.parse(r.start))/60000
 return {p,h,u,rate:pct(p/(p+h)),duration:isFinite(min)?Math.floor(min/60)+'h '+Math.floor(min%60)+'m':'Partial',hour:min>0?(60*p/min).toFixed(1):'—',errors:r.events.filter(e=>e[1]==='shift.crew_error').length}
 }
-function stats(){
-const s=summary(run)
-$('stats').innerHTML=[[rows.length,'Attempts','vault()'],[s.p,'Proven','vault(1)'],[s.h,'Refused','vault(2)'],[s.u,'Other / unfinished','vault(3)'],[s.rate,'Success','compare()'],[s.duration,'Elapsed','tower()']].map(([v,l,a])=>btn('<em>'+v+'</em>'+l,a)).join('')
-}
+function plainReason(r){let x=r.reason||'';if(/status proven/.test(x))return 'Tests passed, the planted bugs were caught and SonarQube found no problem.';let m=x.match(/^mutation score ([\d.]+) below ([\d.]+)/);if(m)return 'The tests caught only '+Math.floor(+m[1]*100)+'% of the planted bugs. We need '+Math.floor(+m[2]*100)+'%.';if(/on the changed line itself survived/.test(x))return 'The tests missed a planted bug on the changed line.';if(/not run by any test/.test(x))return 'No test runs the changed line.';if(/no (direct )?mutants|0 of \d+ fake bugs/.test(x))return 'No planted bug could be scored on the changed line.';if(/still present/.test(x))return 'SonarQube still saw the issue after the edit.';if(/^tests failed/.test(x))return 'The project’s own tests failed.';if(/touched other files/.test(x))return 'The edit touched files it shouldn’t have.';if(/gave up/.test(x))return 'The crew couldn’t finish the edit.';if(/crew error/.test(x))return 'The crew hit an error and couldn’t finish.';return x}
+function plainStatus(r){return r.status==='proven'?'Proven':r.status==='refused'?'Turned down':'Unfinished'}
+function plainEvent(e){let n=e[1];if(n==='scout.picked')return 'Picked an issue';if(n==='surgeon.started')return 'Started an edit';if(n==='surgeon.fixed')return 'Finished an edit';if(n==='surgeon.failed')return 'Could not finish an edit';if(n==='prover.tests')return 'Ran the tests';if(n==='prover.mutation')return 'Planted bugs to check the tests';if(n==='prover.sonar')return 'Checked with SonarQube';if(n==='prover.verdict')return 'Made a decision';if(n==='land.landed')return 'Saved a proven fix for review';if(n==='land.confirmed')return 'SonarQube confirmed the fix';if(n==='land.refused')return 'Turned a fix down';if(n==='shift.stopped'||n==='shift.clocked_out')return 'Clocked out';if(/kill|crash/.test(n))return 'The crew was stopped';if(/restart|resum/.test(n))return 'The crew picked up where it left off';if(/error|fail/.test(n))return 'Something went wrong';if(/^drill/.test(n))return 'Fire drill';if(/^report|chronicler/.test(n))return 'Wrote the report';return 'Working'}
+function tech(html){return info('Technical details',html)}
+function stats(){const s=summary(run);$('stats').innerHTML=[[rows.length,'Fixes tried'+(s.u?' · '+s.u+' unfinished':''),'vault()'],[s.p,'Proven','vault(1)'],[s.h,'Turned down','vault(2)'],[s.rate,'Success','compare()'],[s.duration,'Time worked','tower()']].map(([v,l,a])=>btn('<em>'+v+'</em>'+l,a)).join('')}
 function load(){
 run=DATA.shifts.find(r=>r.id===$('shift').value);rows=run.rows;projects=[...new Set(rows.map(r=>r.repo))];start=Date.parse(run.start);end=Date.parse(run.finish)||run.events.at(-1)?.[0]||start
-$('stamp').textContent=(run.finish?'Recorded':'Partial')+'  /  '+run.id.slice(0,10)+'  ·  '+clock(start)+' — '+clock(end)+' IST'
-$('warning').innerHTML=(run.warnings.length?info((run.warnings[0].includes('FAIL')?'Report fact-check failed · ':'')+run.warnings.length+' record notes',json(run.warnings)):'')
+let date=new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Kolkata'}).format(new Date(start));$('stamp').textContent=date+' · '+clock(start)+' — '+(run.finish?clock(end)+' IST':'not finished yet')
+$('warning').innerHTML=(run.warnings.length?info((run.warnings[0].includes('FAIL')?'Report fact-check failed · ':'')+run.warnings.length+' small notes about the records',json(run.warnings)):'');if(run.warnings[0]?.includes('FAIL'))$('more').open=true
 stop();resetExtras();stats();dispatch();$('time').value=10000;scrub();ended=false;focusRole=-1
-say(0,'Good morning, Mohana! '+rows.length+' attempts in this shift. Come meet the guild for the handover.')
+let s=summary(run);say(0,'Good morning, Mohana! We tried '+rows.length+' fixes: '+s.p+' proven, '+s.h+' turned down'+(s.u?', '+s.u+' unfinished':'')+'.')
 }
-$('shift').innerHTML=DATA.shifts.slice().reverse().map(r=>'<option>'+esc(r.id)+'</option>').join('');$('shift').value=DATA.selected;$('shift').onchange=load
+$('shift').innerHTML=DATA.shifts.slice().reverse().map(r=>'<option value="'+esc(r.id)+'">'+new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Kolkata'}).format(new Date(r.start))+'</option>').join('');$('shift').value=DATA.selected;$('shift').onchange=load
 function scrub(exact){
 $('scene').style.setProperty('--shade',0)
 let at=start+(end-start)*$('time').value/10000,i=Number.isInteger(exact)?exact:run.events.findLastIndex(e=>e[0]<=at),e=run.events[i];if(Number.isInteger(exact))at=e[0];let sofar=rows.filter(r=>Date.parse(r.end)<=at)
 syncWatch(at,i,e);drawRibbon(at);$('clock').textContent=clock(at)+' IST'
-$('event').innerHTML=(e?btn(esc(e[1]),'logView('+i+')')+' '+esc(e[2]):'Clocking in')+' · '+sofar.filter(r=>r.status==='proven').length+' proven / '+sofar.filter(r=>r.status==='refused').length+' refused with recorded times'
+$('event').innerHTML='<b>'+plainEvent(e||['',''])+'</b> · '+sofar.filter(r=>r.status==='proven').length+' proven, '+sofar.filter(r=>r.status==='refused').length+' turned down so far'
 focusRole=watchRole(e)
 if(e&&($('time').value<10000||playing)){clearInterval(typing);selected=focusRole;portrait('avatar',selected);$('speaker').style.color=guild[selected][2];$('speaker').textContent=guild[selected][0]+' · '+clock(e[0]);$('speech').textContent=e[2];$('speech').scrollTop=0;$('speech').onclick=null}
 if(quiet)draw(1)
@@ -77,22 +78,22 @@ $('time').oninput=()=>{stop();scrub();if(+$('time').value===10000)endWatch()}
 let cursor=0;function tick(t){if(!playing)return;let v=cursor+(t-last)*parseInt($('speed').value)*10000/Math.max(1,end-start);if(t-last>90){last=t;cursor=v;$('time').value=v;scrub()}if(v>=10000){$('time').value=10000;stop();scrub();endWatch()}else requestAnimationFrame(tick)}
 $('play').onclick=()=>{if(playing)return stop();if(+$('time').value===10000)$('time').value=0;cursor=+$('time').value;last=performance.now();playing=true;$('play').textContent='Ⅱ Pause';$('resume').textContent='Ⅱ Pause';requestAnimationFrame(tick)}
 function logView(i=0){show(5,'Night log',run.events.slice(Math.max(0,i-3),i+60).map((e,k)=>card('<small>'+clock(e[0])+' · '+esc(e[1])+'</small><br>'+esc(e[2])+(e[3]?btn(esc(e[3]),'receipt('+rows.findIndex(r=>r.id===e[3])+')'):''))).join('')+(i+60<run.events.length?btn('Later events →','logView('+(i+60)+')'):''))}
-function link(r){return btn('<b class="'+(r.status==='proven'?'good':'bad')+'">'+esc(r.status)+'</b> · '+esc(r.repo)+' / '+esc(r.id)+'<br><small>'+esc(r.issue.file)+' · '+esc(r.issue.line)+'　'+esc(r.stage||'')+'</small>','receipt('+rows.indexOf(r)+')','receipt')}
+function link(r){return btn('<b class="'+(r.status==='proven'?'good':'bad')+'">'+plainStatus(r)+'</b> · '+esc(r.repo)+' / '+esc(r.id)+'<br><small>'+esc(r.issue.file)+' · '+esc(r.issue.line)+'　'+esc(plainReason(r))+'</small>','receipt('+rows.indexOf(r)+')','receipt')}
 function vault(status=0,project=-1){
-show(6,'Evidence vault','<div class=row><input id=search placeholder="Search file, issue, SHA…" aria-label="Search receipts"><select id=filter aria-label="Outcome"><option>All attempts</option><option>Proven</option><option>Refused</option><option>Other</option></select><select id=project aria-label="Project"><option>All projects</option>'+projects.map(x=>'<option>'+esc(x)+'</option>').join('')+'</select></div><p id=found></p><div id=list></div>'+btn('Download report','save(run,"report")')+info('Ledger totals & warnings',json([run.counts,run.warnings])),()=>{
+show(6,'All the proof','<div class=row><input id=search placeholder="Search file or project" aria-label="Search proof"><select id=filter aria-label="Outcome"><option>All fixes</option><option>Proven</option><option>Turned down</option><option>Unfinished</option></select><select id=project aria-label="Project"><option>All projects</option>'+projects.map(x=>'<option>'+esc(x)+'</option>').join('')+'</select></div><p id=found></p><div id=list></div>'+btn('Download report','save(run,"report")')+tech(json([run.counts,run.warnings])),()=>{
 $('filter').selectedIndex=status;$('project').selectedIndex=project+1
 function filter(){const s=$('filter').selectedIndex,p=$('project').selectedIndex-1,match=rows.filter(r=>(p<0||r.repo===projects[p])&&(!s||s===(r.status==='proven'?1:r.status==='refused'?2:3))&&[r.repo,r.id,r.sha,r.issue.key,r.issue.file,r.issue.message,r.reason].join(' ').toLowerCase().includes($('search').value.toLowerCase()))
-$('found').textContent=match.length+' records';$('list').innerHTML=match.map(link).join('')}
+$('found').textContent=match.length+' fixes';$('list').innerHTML=match.map(link).join('')}
 $('filter').onchange=$('project').onchange=$('search').oninput=filter;filter()})}
 function save(obj,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));a.download=run.id+'-'+name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 function receipt(i){
 const r=rows[i];if(!r)return
 const m=r.proof.mutation||{},sha=r.land.stagingCommit
-show(2,r.repo+' · '+r.id,'<strong>'+esc(r.issue.file)+' · line '+esc(r.issue.line)+'</strong><p>'+esc(r.issue.message)+'</p>'+card(esc(r.status)+' · '+esc(r.reason))+
-'<div class=row>'+pinButton(i)+btn('Guild conversation','chatAt('+i+')')+btn('Watch edit','forge('+i+')')+btn('Trial arena','arena('+i+')')+btn('Save receipt','save(rows['+i+'],rows['+i+'].id)')+'</div>'+
-(sha&&/^[a-f0-9]{40}$/.test(sha)&&/^[\w.-]+$/.test(r.repo)?'<p><a target=_blank rel=noopener href="https://github.com/MohanaKrishna090033/'+r.repo+'/commit/'+sha+'">Staging commit ↗ '+sha.slice(0,10)+'</a></p>':'')+
-'<p>Tests passed '+esc(r.proof.tests?.passing)+'　Mutation score '+pct(m.score)+'　Direct survivors '+esc(m.changedLine?.survived)+'</p>'+
-info('Actual commit diff','<pre>'+esc(r.diff||'Unavailable in local clone')+'</pre>')+info('Scout & Tirion',json([r.issue,r.scout,r.surgeon]))+info('Tests, mutations & SonarQube',json(r.proof))+info('Staging & decision',json([r.land,r.decision]))+info('Recorded events',json(run.events.filter(e=>e[3]===r.id)))+'<small>'+run.id+'/'+r.id+'/state.json · done.json · log.jsonl</small>')}
+show(2,r.repo+' · '+r.id,'<strong>'+esc(r.issue.file)+' · line '+esc(r.issue.line)+'</strong><p>'+esc(r.issue.message)+'</p>'+card('<b class='+(r.status==='proven'?'good':'bad')+'>'+plainStatus(r)+'</b> · '+plainReason(r))+
+'<div class=row>'+pinButton(i)+btn('See the edit','forge('+i+')')+btn('Guild chat','chatAt('+i+')')+'</div>'+
+(sha&&/^[a-f0-9]{40}$/.test(sha)&&/^[\w.-]+$/.test(r.repo)?'<p><a target=_blank rel=noopener href="https://github.com/MohanaKrishna090033/'+r.repo+'/commit/'+sha+'">See it on GitHub ↗'+sha.slice(0,10)+'</a></p>':'')+
+'<div class="grid clues">'+card(esc(r.proof.tests?.passing)+'<br><small>tests passed</small>')+card(pct(m.score)+'<br><small>planted bugs caught</small>')+card(esc(r.proof.sonar?.gate||'—')+'<br><small>SonarQube</small>')+'</div>'+
+tech(info('Actual commit diff','<pre>'+esc(r.diff||'Unavailable in local clone')+'</pre>')+info('Scout & Tirion',json([r.issue,r.scout,r.surgeon]))+info('Tests, mutations & SonarQube',json(r.proof))+info('Staging & decision',json([r.land,r.decision]))+info('Recorded events',json(run.events.filter(e=>e[3]===r.id)))+'<small>'+run.id+'/'+r.id+'/state.json · done.json · log.jsonl</small><p>Recorded reason: '+esc(r.reason)+'</p>'+btn('Planted bugs in detail','arena('+i+')')+btn('Save receipt','save(rows['+i+'],rows['+i+'].id)')))}
 function forge(i=rows.findIndex(r=>r.diff)){
 const r=rows[i];if(!r)return show(2,'Workshop','No local patches available. '+btn('Inspect decisions','vault()'))
 let lines=r.diff.split('\n').filter(s=>!/^([+-]{3}|diff |index |@@)/.test(s)),version=k=>esc(lines.filter(s=>!s.startsWith(k)).map(s=>s.slice(1)).join('\n'))
@@ -109,19 +110,19 @@ show(1,p,card(a.length+' attempts · '+a.filter(r=>r.status==='refused').length+
 function trial(){
 let r=archive?.rows.find(x=>x.id==='fix-144')
 if(!r)return show(3,'Trial arena','Historical receipt unavailable.')
-show(3,'Would you approve?','<small>HISTORICAL CHALLENGE · DEC 19 · EXCELJS #144</small>'+card('<center><span class=monster>♞　⚔　♟</span><em>'+esc(r.proof.tests?.passing)+' tests passed</em><h3>'+pct(r.proof.mutation?.score)+' mutation score · 80% required</h3></center>')+['Approve','Hold','Investigate'].map((s,i)=>btn(s,'verdict('+i+')')).join('')+'<div id=verdict></div>')}
+show(3,'Would you approve?','<small>HISTORICAL CHALLENGE · DEC 19 · EXCELJS #144</small>'+card('<center><span class=monster>♞　⚔　♟</span><em>'+esc(r.proof.tests?.passing)+' tests passed</em><h3>'+pct(r.proof.mutation?.score)+' planted bugs caught · 80% required</h3></center>')+['Approve','Hold','Investigate'].map((s,i)=>btn(s,'verdict('+i+')')).join('')+'<div id=verdict></div>')}
 function verdict(choice){
 let r=archive.rows.find(x=>x.id==='fix-144')
-$('verdict').innerHTML=card(['Look closer.','Good call.','Here’s the missing detail.'][choice]+' The crew recorded “'+esc(r.reason)+'”.'+json(r.proof.mutation.changedLine))+
-'<h3>Try the XML example</h3><p>Split 42 across two text nodes. A deliberately faulty reader keeps only the first chunk. This illustration is separate from the recorded mutant.</p>'+btn('Read 42','xml(false)')+btn('Split with a comment','xml(true)')+'<pre id=xml></pre>'+info('Historical mutation record',json(r.proof.mutation))+btn('Explore this shift’s mutations','chooseArena()')
+$('verdict').innerHTML=card(['Look closer.','Good call.','Here’s the missing detail.'][choice]+' The crew recorded “'+esc(r.reason)+'”.'+tech(json(r.proof.mutation.changedLine)))+
+'<h3>Try the XML example</h3><p>Split 42 across two text nodes. A deliberately faulty reader keeps only the first chunk. This illustration is separate from the recorded mutant.</p>'+btn('Read 42','xml(false)')+btn('Split with a comment','xml(true)')+'<pre id=xml></pre>'+tech(json(r.proof.mutation))+btn('Explore this shift’s mutations','chooseArena()')
 xml(false);fx('battle');tone(3)}
 function xml(split){let s=split?'<integer>4<!--split-->2</integer>':'<integer>42</integer>',nodes=Array.from(new DOMParser().parseFromString(s,'application/xml').documentElement.childNodes).filter(n=>n.nodeType===3)
 $('xml').textContent=s+'\nFull text  '+nodes.map(n=>n.data).join('')+'    Injected first-chunk fault  '+nodes[0].data}
 function chooseArena(){show(3,'Choose a trial',rows.map((r,i)=>r.proof.mutation?btn(esc(r.repo+' · '+r.id)+'　'+pct(r.proof.mutation.score),'arena('+i+')'):'').join('')||'No recorded mutations.')}
 function arena(i){const r=rows[i],m=r.proof.mutation
 if(!m)return show(3,r.id,'No mutation report was saved for this attempt.')
-let types=[['✦','Detected',m.testKills??m.killed],['♟','Escaped',m.survived],['♧','Uncovered',m.noCoverage],['◷','Timeout',m.timeouts],['⚠','Errors',m.runtimeErrors??m.errors]]
-show(3,r.repo+' · '+r.id,'<div class=field><canvas width=32 height=32 id=knight></canvas><strong id=impact>Pick a group</strong><span class=imp id=imp></span></div>'+card(esc(r.reason))+'<div class=grid>'+types.map(([s,k,v],n)=>btn('<span class=monster>'+s+'</span><em>'+esc(v)+'</em>'+k,'explain('+n+','+(v??'null')+')')).join('')+'</div><p id=hint>Select a group. A dash means no separate count was saved. Older detection totals can include timeouts.</p>'+info('Changed line',json(m.changedLine))+info('Recorded mutation evidence',json(m))+btn('Next trial','chooseArena()'),()=>portrait('knight',3))}
+let types=[['✦','Caught',m.testKills??m.killed],['♟','Missed',m.survived],['♧','Never tested',m.noCoverage],['◷','Timed out',m.timeouts],['⚠','Crashed',m.runtimeErrors??m.errors]]
+show(3,r.repo+' · '+r.id,'<div class=field><canvas width=32 height=32 id=knight></canvas><strong id=impact>Pick a group</strong><span class=imp id=imp></span></div>'+card(plainReason(r))+'<div class=grid>'+types.map(([s,k,v],n)=>btn('<span class=monster>'+s+'</span><em>'+esc(v)+'</em>'+k,'explain('+n+','+(v??'null')+')')).join('')+'</div><p id=hint>Select a group. A dash means no separate count was saved. Older detection totals can include timeouts.</p>'+info('Changed line',json(m.changedLine))+info('Recorded mutation evidence',json(m))+btn('Next trial','chooseArena()'),()=>portrait('knight',3))}
 function explain(i,count){if(!count){$('hint').textContent=count===0?'No mutations in this group.':'No separate count in this receipt.';return}tone(i);$('impact').textContent=['✦ Detected','Escaped →','Out of reach','Time elapsed','Execution error'][i];$('imp').className='imp';void $('imp').offsetWidth;$('imp').className='imp '+['hit','escape','hide','', 'hide'][i];$('hint').textContent=['The suite detected these changes under the recorded scoring policy.','A changed behavior escaped the tests. A direct survivor can block landing.','No test reached the planted change.','The test exceeded its allotted time. This is separate from an assertion failure.','The mutation run encountered execution errors.'][i]}
 function groups(){
 let g=new Map;for(let r of rows)if(r.status==='refused'&&r.stage==='mutation'&&r.proof.mutation?.mutate){let k=r.repo+' / '+r.proof.mutation.mutate;if(!g.has(k))g.set(k,[]);g.get(k).push(r)}
@@ -146,12 +147,11 @@ return (latest?info('Last saved report check · '+esc(latest[2]),json(checks)):'
 }
 function brief(n){
 const s=summary(run),g=groups()[0],counts=projects.map(p=>[p,rows.filter(x=>x.repo===p).length])
-show(0,'Morning decisions',[1,5,15].map(k=>btn(k+' min','brief('+k+')',n===k?'active':'')).join('')+btn('Full review','vault()')+
-card('<em>'+s.rate+' success</em>'+s.p+' proven / '+(s.p+s.h)+' decisions · '+s.u+' other attempts · '+s.duration+'<br>'+esc(run.stop||'Incomplete snapshot')+' · '+s.errors+' crew error events · policy '+esc(run.policy||'historical, version unavailable'))+
-notes()+(run.warnings.length?info('⚠ Review '+run.warnings.length+' evidence warnings',json(run.warnings)):'')+
-(s.u?btn('1 · Inspect '+s.u+' unresolved','vault(3)','receipt'):'')+(g?btn('Check '+g[1].length+' holds in '+esc(g[0]),'cluster(0)','receipt'):'')+
-btn('Review '+s.p+' proven fixes on staging','vault(1)','receipt')+btn('Understand '+s.h+' refusals','vault(2)','receipt')+
-(n>=5?'<h3>Work by project</h3>'+counts.map(([p,k],i)=>btn(esc(p)+' · '+k+' attempts','vault(0,'+i+')')).join('')+info('Refusal reasons',json(rows.filter(r=>r.status==='refused').map(r=>[r.id,r.reason]))):'')+(n>=15?'<h3>Individual evidence</h3>'+rows.map(link).join(''):'')+btn('Compare shifts','compare()')+btn('Challenge this report','challenge()'))}
+show(0,'Morning decisions',card('<em>'+s.rate+' success</em>'+s.p+' proven · '+s.h+' turned down · '+s.u+' unfinished · '+s.duration+'<br>'+(run.stop?'Stopped because '+(run.stop==='deadline passed'?'time was up':esc(run.stop)):'Not finished yet'))+
+notes()+(run.warnings.length?info('⚠ '+run.warnings.length+' small notes about the records',json(run.warnings)):'')+
+(s.u?btn('Look at the '+s.u+' unfinished','vault(3)','receipt'):'')+(g&&g[1].length>1?btn('See '+g[1].length+' turned down at the same spot in '+esc(g[0]),'cluster(0)','receipt'):'')+
+btn('Review the '+s.p+' proven fixes','vault(1)','receipt')+btn('See why '+s.h+' were turned down','vault(2)','receipt')+
+'<h3>Work by project</h3>'+counts.map(([p,k],i)=>btn(esc(p)+' · '+k+' tried','vault(0,'+i+')')).join('')+tech(json({errors:s.errors,policy:run.policy,notes:notes(),warnings:run.warnings,refusalReasons:rows.filter(r=>r.status==='refused').map(r=>[r.id,r.reason])}))) }
 function compare(){
 show(0,'Compare shifts','<p>Success = proven ÷ (proven + refused). Per hour uses elapsed wall time. Short practice sessions and different policies or projects are not equivalent.</p><select id=other aria-label="Comparison shift">'+DATA.shifts.map((r,i)=>'<option value='+i+'>'+r.id+'</option>').join('')+'</select><div id=comparison></div>',()=>{$('other').selectedIndex=run===archive?DATA.shifts.length-1:0;$('other').onchange=updateCompare;updateCompare()})}
 function updateCompare(){
@@ -171,6 +171,6 @@ function answer(i){
 if(i===0)return vault(2);if(i===3)return vault();if(i===4)return brief(1);if(i===5)return memory();if(i===6)return tower()
 const a=projects.map((p,j)=>[p,rows.filter(r=>r.status==='refused'&&r.repo===p).length,j]).sort((a,b)=>b[1]-a[1]),ev=run.events.filter(e=>clock(e[0]).startsWith('02:'))
 $('answer').innerHTML=i===1?a.map(([p,n,j])=>btn(esc(p)+' · '+n+' refused','vault(2,'+j+')')).join('')||'No projects':ev.length?json(ev):'No recorded events between 02:00 and 02:59 IST.'}
-$('nav').innerHTML=['Atlas','Workshop','Trial arena','Wisdom tree','Recovery','Mail','Challenge','Ask the Guild','Compare','Download'].map((s,i)=>btn(s,['mapView()','forge()','trial()','memory()','tower()','mail()','challenge()','ask()','compare()','save(run,&quot;report&quot;)'][i])).join('')
+$('nav').innerHTML=['Project map','See an edit','Planted bugs','What we learned','Crash recovery','All the proof','Ask the guild','Guild chat','Group photo','Compare nights','Test this report','Download'].map((s,i)=>btn(s,['mapView()','forge()','trial()','memory()','tower()','vault()','ask()','chatAt()','photo()','compare()','challenge()','save(run,&quot;report&quot;)'][i])).join('')
 load();motion()
 if(innerWidth<720)$('scene').scrollLeft=(740-$('scene').clientWidth)/2
