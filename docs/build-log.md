@@ -8,6 +8,8 @@ Fixed keep-alive and shift-lock PID reuse by checking crew command identity, and
 
 Added Luxon as the 8th target (reserve capacity for the qualifying night). Tests and Stryker pin TZ=America/New_York because Luxon's suite assumes that zone. Qualification on crew 636e397: baseline 1222/1222, 50 eligible S7773 findings, about 21 with direct mutants on the flagged line; one Luna fix (src/impl/digits.js:51) proven and landed on fork staging 9a10321. Lines without direct mutants are expected to be refused by the direct-mutant gate.
 
+FormulaJS added because a daytime forecast (Stryker on the unchanged code, judged with the Prover's own rules) found 45 of 94 candidate lines provable; baseline 572/572 tests; in throwaway copies Luna fixed 3 sample lines, each with 572/572 tests and every planted bug on the changed line caught. Nothing landed on the fork yet. (written by Tirion)
+
 On 2026-12-22, Surgeon falsely classified ordinary Tirion result JSON containing numbers such as `429` as a provider limit and stopped when the fallback profile matched the main provider. Limit detection now checks only provider-error fields and requires real limit phrasing, preserving matching evidence in the same-profile fallback reason.
 
 On 2026-12-22, the audit fixes count every real Tirion attempt durably (including drill and failed runs), preserve bounded diagnostics, record no-model attempts, rotate past broken targets, share crew memory across shifts, cap all scanner calls, and keep verified landings proven when receipts or cleanup fail. (written by Tirion)
