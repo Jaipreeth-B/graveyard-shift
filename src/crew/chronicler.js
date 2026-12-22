@@ -309,7 +309,6 @@ export async function chronicle({ facts, config, runner, trace, provider, model 
       const texts = [
         runError?.message ?? '',
         result?.stderr ?? '',
-        result?.stdout ?? '',
         out?.error ?? '',
         out?.outcome?.reason ?? '',
         out?.outcome?.status ?? '',

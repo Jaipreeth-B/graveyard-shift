@@ -14,7 +14,7 @@ import { changedRanges, changedRangeFromRanges, validateCommitDiff } from './fix
 export function isProviderLimit(text) {
   if (!text) return false;
   const s = typeof text === 'string' ? text : typeof text === 'object' ? JSON.stringify(text) : String(text);
-  return /usage limit|rate limit|429|quota|overloaded/i.test(s);
+  return /usage[\s_-]+limit|rate[\s_-]+limit(?:ed)?|too many requests|insufficient_quota|(?:quota\s+(?:exceeded|exhausted|reached)|exceeded(?:\s+your)?(?:\s+current)?\s+quota)|overloaded|(?:\b(?:http(?:\s+status)?|status(?:\s+code)?|code|error)\s*:?[\s]*)429\b|429\s+too many requests/i.test(s);
 }
 
 /**
@@ -365,19 +365,18 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
       : '',
   ));
 
-  const hasLimit = () => {
-    const texts = [
-      tirionRunError?.message ?? '',
-      result?.stderr ?? '',
-      result?.stdout ?? '',
-      out?.error ?? '',
-      out?.outcome?.reason ?? '',
-      out?.outcome?.status ?? '',
-    ];
-    return texts.some((t) => isProviderLimit(t));
-  };
+  const providerLimitTexts = () => [
+    tirionRunError?.message ?? '',
+    result?.stderr ?? '',
+    out?.error ?? '',
+    out?.outcome?.reason ?? '',
+    out?.outcome?.status ?? '',
+  ];
+  const limitEvidence = () => providerLimitTexts().find((text) => isProviderLimit(text));
+  const hasLimit = () => Boolean(limitEvidence());
 
   let isLimit = hasLimit();
+  let providerEvidence = limitEvidence();
   const outcomeStatus = () => out?.outcome?.status;
   const outcomeReason = () => out?.outcome?.reason ?? out?.error ?? '';
   const recoveryExhausted = () =>
@@ -393,6 +392,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
       `Repair only ${issue.rule} at ${issue.file}:${issue.line}. Inspect that exact expression, make the smallest valid change, and stop; do not repeat broad exploration or touch any other file.`,
     ));
     isLimit = hasLimit();
+    providerEvidence = limitEvidence();
   }
 
   const runFailed = () => Boolean(tirionRunError || result?.timedOut || result?.cancelled || (result?.exitCode ?? 0) !== 0 || out?.outcome?.status === 'error' || out?.outcome?.status === 'incomplete' || out?.outcome?.status === 'failed' || result?.status === 'failed' || result?.status === 'error');
@@ -405,6 +405,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
       currentModel = config.tirionFallbackModel;
       ({ res: result, parsed: out, err: tirionRunError } = await executeRun(currentProfile, currentModel));
       isLimit = hasLimit();
+      providerEvidence = limitEvidence();
     } else {
       out = { outcome: { status: 'failed', reason: 'fallback quota paused: fallback profile and model are identical to the main provider' } };
       tirionRunError = null;
@@ -443,6 +444,10 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     let reason = (isLimit && currentProvider === 'fallback') ? 'no model available' : null;
     if (isLimit && currentProvider === 'main' && config.tirionFallbackProfile === config.tirionProviderProfile && config.tirionFallbackModel === config.tirionModel) {
       reason = 'no model available: quota paused because fallback profile and model are identical to the main provider';
+      if (providerEvidence) {
+        const evidence = typeof providerEvidence === 'string' ? providerEvidence : JSON.stringify(providerEvidence);
+        reason += ` (evidence: ${evidence.trim().slice(0, 200)})`;
+      }
     }
     if (!reason && tirionRunError) reason = `Tirion failed to run: ${tirionRunError.message ?? tirionRunError}`;
     if (!reason) reason = out?.outcome?.reason || out?.error;

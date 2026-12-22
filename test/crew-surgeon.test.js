@@ -324,14 +324,51 @@ test('tirionProfile wraps Tirion in setpriv --pdeathsig KILL', () => {
   assert.equal(p.timeoutMs, 300000);
 });
 
-test('isProviderLimit identifies rate limit, usage limit, quota, overloaded, 429', () => {
-  assert.equal(isProviderLimit('rate limit reached'), true);
-  assert.equal(isProviderLimit('HTTP 429 Too Many Requests'), true);
-  assert.equal(isProviderLimit('quota exceeded'), true);
-  assert.equal(isProviderLimit('usage limit hit'), true);
-  assert.equal(isProviderLimit('server overloaded'), true);
-  assert.equal(isProviderLimit('syntax error'), false);
+test('isProviderLimit identifies provider-limit phrasing without ordinary-number false positives', () => {
+  for (const text of [
+    'rate limit reached',
+    'rate-limited',
+    'rate_limit_exceeded',
+    'HTTP 429 Too Many Requests',
+    'status 429',
+    'quota exceeded',
+    'You exceeded your current quota',
+    'usage limit hit',
+    'insufficient_quota',
+    'server overloaded',
+  ]) assert.equal(isProviderLimit(text), true, text);
+  for (const text of [
+    '14,429 tokens',
+    '429 passing',
+    'sess_4291ab',
+    'elapsed 429ms',
+    'quota helper works',
+    'warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `npm test` still fails',
+    'syntax error',
+  ]) assert.equal(isProviderLimit(text), false, text);
   assert.equal(isProviderLimit(null), false);
+});
+
+test('surgeon does not treat a 429 in stdout JSON as a provider limit', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const sameConfig = { ...config, tirionFallbackProfile: config.tirionProviderProfile, tirionFallbackModel: config.tirionModel };
+    const runner = { inputs: [], async run(input) {
+      this.inputs.push(input);
+      return {
+        status: 'failed',
+        exitCode: 1,
+        stderr: '',
+        stdout: JSON.stringify({ outcome: { status: 'failed', reason: 'check failed' }, details: '14,429 tokens' }),
+      };
+    } };
+    const out = await surgeon({ issue, config: sameConfig, git, runner, sandbox });
+    assert.equal(out.providerLimit, false);
+    assert.doesNotMatch(out.reason, /no model available/);
+    assert.equal(runner.inputs.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('surgeon refuses a denied path without calling the runner', async () => {
@@ -451,6 +488,7 @@ test('identical fallback quota stops with an explicit no model available reason'
     assert.equal(out.infra, true);
     assert.match(out.reason, /no model available/);
     assert.match(out.reason, /identical to the main provider/);
+    assert.match(out.reason, /evidence: quota exceeded/);
     assert.equal(runner.inputs.length, 1);
   } finally {
     await rm(dir, { recursive: true, force: true });
