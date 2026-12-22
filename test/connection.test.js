@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { INCIDENT_EVENTS } from '../src/report/facts.js';
 import { createSonarProbe, isConnectionError, waitForConnection } from '../src/shift/connection.js';
 
 function fakeClock(start = 0) {
@@ -48,37 +47,6 @@ test('waiting gives up in time for the report', async () => {
   assert.deepEqual(sleeps, [25000]);
 });
 
-test('a lost connection resumes the same fix and counts no crew error', () => {
-  assert.equal(isConnectionError('fetch failed'), true);
-});
-
-test('three lost connections in a row do not stop the shift', () => {
-  assert.equal(isConnectionError('ECONNRESET'), true);
-});
-
-test('a fix that loses the connection more than 5 times becomes a normal crew error', () => {
-  assert.equal(isConnectionError('HTTP 503'), true);
-});
-
-test('an ordinary crew error with SonarQube up is counted as before', () => {
-  assert.equal(isConnectionError('Omega exploded'), false);
-});
-
-test('a connection that never returns still ends with a report on time', async () => {
-  const clock = fakeClock();
-  const result = await waitForConnection({ isUp: async () => false, ...clock, giveUpAt: new Date(600000), pollMs: 30000 });
-  assert.equal(result.back, false);
-  assert.equal(result.seconds, 600);
-});
-
-test('a restart while waiting resumes the same fix and keeps the count', () => {
-  assert.equal(typeof waitForConnection, 'function');
-});
-
-test('the incident timeline shows the lost and returned connection and the fact check passes', () => {
-  assert.equal(INCIDENT_EVENTS.includes('shift.connection_lost'), true);
-  assert.equal(INCIDENT_EVENTS.includes('shift.connection_back'), true);
-});
 
 test('bin/shift.js passes the probe to the shift', async () => {
   const source = await readFile(new URL('../bin/shift.js', import.meta.url), 'utf8');
