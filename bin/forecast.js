@@ -185,6 +185,23 @@ function countRangeMutants(mutants, range) {
   return (mutants ?? []).filter((mutant) => mutant.start >= range[0] && mutant.end <= range[1]).length;
 }
 
+function everyIssueLineMutantCrashes(report, discovered, issue) {
+  const wanted = String(issue.file ?? '').replaceAll('\\', '/').replace(/^\.\/+/, '');
+  const reported = [];
+  for (const [path, entry] of Object.entries(report?.files ?? {})) {
+    const normalized = String(path ?? '').replaceAll('\\', '/').replace(/^\.\/+/, '');
+    if (normalized !== wanted) continue;
+    for (const mutant of entry?.mutants ?? []) {
+      const start = mutant.location?.start?.line;
+      const end = mutant.location?.end?.line ?? start;
+      if (mutant.status !== 'Ignored' && start === issue.line && end >= issue.range[0] && end <= issue.range[1]) reported.push(mutant);
+    }
+  }
+  const discoveredOnLine = (discovered ?? []).filter((mutant) => mutant.start === issue.line && mutant.end >= issue.range[0] && mutant.end <= issue.range[1]);
+  return reported.length > 0 && reported.length >= discoveredOnLine.length
+    && reported.every((mutant) => mutant.status === 'RuntimeError' || mutant.status === 'CompileError');
+}
+
 async function forecastTarget({ target, config, sonarClient, concurrency, now = () => new Date(), execFileImpl = nodeExecFile, token, discoverMutantsImpl = discoverMutants, runStrykerImpl = runStryker }) {
   const started = Date.now();
   const measuredAt = istIso(now());
@@ -236,7 +253,16 @@ async function forecastTarget({ target, config, sonarClient, concurrency, now = 
       for (const issue of fullIssues) {
         const verdict = issueVerdict({ report: fullReport, file: issue.file, line: issue.line, range: issue.range, minScore: config.minMutationScore });
         if (expected.has(issue.key) && verdict.changedLine.total === 0) {
-          console.warn(`${target.name}: full mutation report missing expected mutant at ${issue.file}:${issue.line}; leaving issue unknown`);
+          const discoveredForIssue = discovered.get(issue.file);
+          if (everyIssueLineMutantCrashes(fullReport, discoveredForIssue, issue)) {
+            decided.set(issue.key, {
+              ...verdict,
+              verdict: 'impossible',
+              reason: 'every planted bug on the issue line crashes the tests, so none can be scored',
+            });
+          } else {
+            console.warn(`${target.name}: full mutation report missing expected mutant at ${issue.file}:${issue.line}; leaving issue unknown`);
+          }
         } else decided.set(issue.key, verdict);
       }
     }
