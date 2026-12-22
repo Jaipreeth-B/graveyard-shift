@@ -9,7 +9,7 @@ import { readForecastFile } from './forecast-file.js';
 /** Shift-log (and fix-log) events that make the incident timeline. */
 export const INCIDENT_EVENTS = Object.freeze([
   'drill.kill', 'supervisor.restart', 'supervisor.sweep', 'shift.stale_lock', 'shift.resumed', 'shift.crew_error',
-  'land.reconciled', 'land.unconfirmed', 'land.receipt_failed', 'shift.fallback',
+  'land.reconciled', 'land.unconfirmed', 'land.receipt_failed', 'shift.fallback', 'shift.connection_lost', 'shift.connection_back',
 ]);
 const FIX_LOG_INCIDENTS = new Set(['land.reconciled', 'land.unconfirmed', 'land.receipt_failed']);
 

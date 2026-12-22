@@ -4,6 +4,8 @@ Deadline-aware proof limits now stop new work before the handover reserve, prese
 
 ## 2026-12-22
 
+Shifts now wait for SonarQube to reconnect before counting a connection failure as a crew error. The wait leaves enough time for the morning report, resumes the same checkpoint when the connection returns, and records the lost and returned connection in the incident timeline. (written by Tirion)
+
 Surgeon now tells Tirion to make only the change that the message asks for, and only on the flagged line. Other kinds of problem on that line, and the same problem on other lines, have their own ticket: leave them exactly as they are. (written by Tirion)
 
 Of 148 untried issues, 84 were on lines where no fake bug can be planted, so every try there was wasted. Added the forecast tool, two forecast passes, the forecast-against-result report section, and a clearer `isNaN` rule for Tirion. Tests, the 80% bar, the rule that no fake bug may survive on the changed line, and SonarQube checks did not change. (written by Tirion)

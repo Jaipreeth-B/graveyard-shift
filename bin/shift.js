@@ -8,6 +8,7 @@ import { createSonarClient } from '../src/sonar/client.js';
 import { createSonarMcpReader } from '../src/crew/scout.js';
 import { openRunDir } from '../src/run/run-dir.js';
 import { parseShiftArgs } from '../src/shift/args.js';
+import { createSonarProbe } from '../src/shift/connection.js';
 import { runShift, ShiftLockedError } from '../src/shift/shift.js';
 import { LOCKED_EXIT_CODE } from '../src/shift/supervisor.js';
 
@@ -28,6 +29,7 @@ async function main() {
   const deps = {
     token,
     sonarClient: createSonarClient({ host: config.sonarHost, token }),
+    sonarIsUp: createSonarProbe({ host: config.sonarHost }),
     mcpReader: createSonarMcpReader({ url: config.sonarMcpUrl, token, organization: config.sonarOrg }),
     onLog: printLine,
   };

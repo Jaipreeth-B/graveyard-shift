@@ -15,6 +15,7 @@ import { policyKeyFor, sourceRevisionFor } from '../config.js';
 import { failureSummary, runDrill as realRunDrill } from '../drill/drill.js';
 import { fullProofDuration, projectProofTiming, REPORT_RESERVE_SECONDS } from './proof-timing.js';
 import { isPidAlive } from './process-identity.js';
+import { isConnectionError, waitForConnection } from './connection.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true, drill: 'full' });
 export const MAX_CREW_ERRORS_IN_A_ROW = 3;
@@ -250,7 +251,7 @@ export function adaptiveScoutObservation({ runsDir, issue, history = null, now =
  * Runs (or resumes) one night shift: many crash-safe fixes in <runsDir>/<shiftId>/fix-NN, a ledger (shift.json),
  * a shared refuse-list, a pid lock and a deadline fixed at the first start.
  * @param {{config: object, deps?: {runOneFix?: Function, scan?: Function, git?: Function, now?: () => Date,
- *   onLog?: Function, token?: string, sonarClient?: object, mcpReader?: object, pid?: number,
+ *   onLog?: Function, token?: string, sonarClient?: object, sonarIsUp?: () => Promise<boolean>, sleep?: (ms: number) => Promise<void>, mcpReader?: object, pid?: number,
  *   isPidAlive?: (pid: number) => boolean, report?: Function|false, gh?: Function, runOmega?: Function}, shiftId: string,
  *   options?: {hours?: number, maxFixes?: number|null, retryRefused?: boolean, stagingScan?: boolean}}} args
  *   Other deps are passed through to runOneFix (scout, surgeon, prove, land, ...).
@@ -267,6 +268,8 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     onLog,
     token,
     sonarClient,
+    sonarIsUp,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     pid = process.pid,
     isPidAlive: alive = isPidAlive,
     report = writeShiftReport,
@@ -357,6 +360,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       forecastPass: 1,
       provider: 'main',
       attempts: {},
+      connectionWaits: [],
       fixes: [],
     };
     saveLedger();
@@ -798,6 +802,27 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       const diagnostic = fixStep?.evidence?.diagnostic;
       const errMessage = error || fixStep?.reason || 'Surgeon infrastructure error';
       const loggedErrMessage = diagnostic && !String(errMessage).includes(diagnostic) ? `${errMessage} (diagnostic: ${diagnostic})` : errMessage;
+      const connectionWaits = Array.isArray(ledger.connectionWaits) ? ledger.connectionWaits : (ledger.connectionWaits = []);
+      const waitsForFix = connectionWaits.filter((entry) => entry.fix === runId).length;
+      if (sonarIsUp && waitsForFix < 5 && (isConnectionError(errMessage) || !(await sonarIsUp()))) {
+        const waitEntry = { fix: runId, at: istIso(now()), seconds: null, back: false };
+        connectionWaits.push(waitEntry);
+        saveLedger();
+        log('shift.connection_lost', `Connection lost on ${runId}: ${loggedErrMessage}; waiting, then ${runId} resumes`, { fix: runId, reason: loggedErrMessage });
+        const waited = await waitForConnection({
+          isUp: sonarIsUp,
+          sleep,
+          now,
+          giveUpAt: new Date(Date.parse(ledger.deadline) - REPORT_RESERVE_SECONDS * 1000),
+        });
+        waitEntry.seconds = waited.seconds;
+        waitEntry.back = waited.back;
+        saveLedger();
+        if (waited.back) {
+          log('shift.connection_back', `Connection is back after ${waited.seconds} s; resuming ${runId}`, { fix: runId, seconds: waited.seconds });
+          continue;
+        }
+      }
       const attempt = (attempts.get(runId) ?? 0) + 1;
       attempts.set(runId, attempt);
       ledger.attempts[runId] = attempt;
