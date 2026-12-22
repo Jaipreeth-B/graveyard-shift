@@ -25,7 +25,58 @@ export function isProviderLimit(text) {
     return false;
   }
   const s = String(text);
-  return /usage[\s_-]+limit|rate[\s_-]+limit(?:ed)?|too many requests|insufficient[_\s-]+quota|(?:quota[\s_-]+(?:exceeded|exhausted|reached)|exceeded(?:\s+your)?(?:\s+current)?\s+quota)|overloaded|429\s+too many requests|(?:http(?:\s+status)?|status(?:\s+code)?|status_code|http_status|code|error)\s*["']?\s*:?\s*["']?429\b/i.test(s);
+  const trimmed = s.trim();
+  // Tirion diagnostics often quote an error as an example (for example, "quota exceeded").
+  // Parse complete structured responses first; only unquoted prose is evidence otherwise.
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      return isProviderLimit(parsed);
+    } catch {
+      // Fall through to the conservative prose check for non-JSON diagnostics.
+    }
+  }
+  const prose = stripQuotedStrings(s);
+  return /usage[\s_-]+limit|rate[\s_-]+limit(?:ed)?|too many requests|insufficient[_\s-]+quota|(?:quota[\s_-]+(?:exceeded|exhausted|reached)|exceeded(?:\s+your)?(?:\s+current)?\s+quota)|overloaded|429\s+too many requests|(?:http(?:\s+status)?|status(?:\s+code)?|status_code|http_status|code|error)\s*["']?\s*:?\s*["']?429\b/i.test(prose);
+}
+
+/**
+ * Remove complete quoted spans without backtracking over long diagnostics.
+ * An unmatched opening quote is kept so malformed evidence is handled conservatively.
+ * @param {string} text
+ * @returns {string}
+ */
+function stripQuotedStrings(text) {
+  const output = [];
+  let segmentStart = 0;
+  let quoteStart = -1;
+  let quote = '';
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (quoteStart < 0) {
+      if (char === '"' || char === "'" || char === '`') {
+        quoteStart = i;
+        quote = char;
+        escaped = false;
+      }
+      continue;
+    }
+    if (escaped) {
+      escaped = false;
+    } else if (char === '\\') {
+      escaped = true;
+    } else if (char === quote) {
+      output.push(text.slice(segmentStart, quoteStart), ' ');
+      segmentStart = i + 1;
+      quoteStart = -1;
+      quote = '';
+    }
+  }
+
+  output.push(text.slice(segmentStart));
+  return output.join('');
 }
 
 function redactSensitive(text) {

@@ -344,10 +344,18 @@ test('isProviderLimit identifies provider-limit phrasing without ordinary-number
     'sess_4291ab',
     'elapsed 429ms',
     '\"quota\": \"helper works\"',
+    'The diagnostic example \'quota exceeded\' is not a provider response',
+    'Example: {\"message\":\"too many requests\"}; tests failed',
     'warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `npm test` still fails',
     'syntax error',
   ]) assert.equal(isProviderLimit(text), false, text);
   assert.equal(isProviderLimit(null), false);
+});
+
+test('quoted diagnostics are ignored with escapes, while unmatched quotes remain conservative', () => {
+  assert.equal(isProviderLimit('first "quota \\"exceeded\\"" then \'too many requests\''), false);
+  assert.equal(isProviderLimit('unmatched "quota exceeded'), true);
+  assert.equal(isProviderLimit('`rate limit` and "ordinary text"'), false);
 });
 
 test('structured HTTP 429 is a provider limit, but 5xx and ordinary failures are not', async () => {
