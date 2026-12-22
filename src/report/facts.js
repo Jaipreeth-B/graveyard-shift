@@ -4,6 +4,7 @@ import { COMMIT_MARKER } from '../crew/surgeon.js';
 import { badFixSentence, failureSummary, itemSentence } from '../drill/drill.js';
 import { isPathAllowed, loadConfig } from '../config.js';
 import { openCrewMemory } from '../crew/memory.js';
+import { readForecastFile } from './forecast-file.js';
 
 /** Shift-log (and fix-log) events that make the incident timeline. */
 export const INCIDENT_EVENTS = Object.freeze([
@@ -30,6 +31,41 @@ const FIX_FOLDER = /^fix-(\d+)$/;
 function readJson(path, fallback = null) {
   if (!existsSync(path)) return fallback;
   return JSON.parse(readFileSync(path, 'utf8'));
+}
+
+function forecastFacts(shiftDir, fixes) {
+  const source = readForecastFile(shiftDir);
+  if (!source) return null;
+  const issueMap = new Map();
+  const targetRows = source.targets.map(({ name, issues }) => {
+    const row = { name, provable: 0, weak: 0, impossible: 0, tried: 0, proven: 0 };
+    for (const [key, issue] of Object.entries(issues)) {
+      issueMap.set(key, { ...issue, target: name });
+      row[issue.verdict] += 1;
+    }
+    return row;
+  });
+  const accuracy = { provable: { tried: 0, proven: 0, refused: 0, notFinished: 0 }, weak: { tried: 0, proven: 0, refused: 0, notFinished: 0 }, unknown: { tried: 0, proven: 0, refused: 0, notFinished: 0 } };
+  const provableRefused = [];
+  for (const fix of fixes) {
+    const key = fix.issue?.key;
+    if (!key) continue;
+    const forecast = issueMap.get(key);
+    const kind = forecast?.verdict ?? 'unknown';
+    const a = accuracy[kind];
+    a.tried += 1;
+    const proven = fix.outcome === 'proven' || fix.landed;
+    if (proven) a.proven += 1;
+    else if (fix.outcome === 'refused') a.refused += 1;
+    else a.notFinished += 1;
+    const target = targetRows.find((row) => row.name === (fix.target ?? forecast?.target));
+    if (target) {
+      target.tried += 1;
+      if (proven) target.proven += 1;
+    }
+    if (forecast?.verdict === 'provable' && fix.outcome === 'refused') provableRefused.push({ target: fix.target ?? forecast.target, file: fix.issue.file, line: fix.issue.line, reason: fix.reason ?? 'no reason saved' });
+  }
+  return { measuredAt: source.measuredAt, minMutationScore: source.minMutationScore, openIssues: issueMap.size, counts: Object.fromEntries(['provable', 'weak', 'impossible'].map((kind) => [kind, targetRows.reduce((sum, row) => sum + row[kind], 0)])), targets: targetRows, accuracy, provableRefused };
 }
 
 function readLines(path) {
@@ -574,6 +610,8 @@ export async function collectFacts(shiftDir, options = {}) {
       }
     : undefined;
 
+  const forecast = forecastFacts(shiftDir, fixes);
+
   return {
     version: 1,
     shiftId: ledger.shiftId ?? done?.shiftId ?? null,
@@ -611,5 +649,6 @@ export async function collectFacts(shiftDir, options = {}) {
     provider: ledger.provider ?? 'main',
     fallbackSwitchedAt: ledger.fallbackSwitchedAt ?? null,
     ...(memory ? { memory } : {}),
+    ...(forecast ? { forecast } : {}),
   };
 }

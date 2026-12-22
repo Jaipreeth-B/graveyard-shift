@@ -239,7 +239,7 @@ test('report line for crew memory', async () => {
     assert.equal(facts.memory.kinds['proven'], 1);
 
     const md = renderReport(facts);
-    assert.match(md, /- Crew memory: recalled 3 memories for 2 picks; wrote 1 new memories \(weak-tests 0, untested-line 0, tirion-struggled 0, proven 1\)/);
+    assert.match(md, /- Crew memory: recalled 3 memories for 2 picks; wrote 1 new memory \(weak-tests 0, untested-line 0, tirion-struggled 0, proven 1\)/);
 
     const fc = await factCheck(md, shiftDir, { config });
     assert.equal(fc.passed, true);

@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { reviewCommunicationTrace } from '@future-agi/omega-core';
 import { loadConfig } from '../config.js';
+import { readForecastFile } from './forecast-file.js';
 import { DRILL_HEADING, FACTS_BLOCK_END, FACTS_BLOCK_START, RECEIPTS_HEADING, SUMMARY_HEADING } from './render.js';
 
 const FIX_DIR = /^fix-\d+$/;
@@ -14,6 +15,52 @@ function rawJson(path) {
   } catch {
     return null;
   }
+}
+
+function forecastNumbers(shiftDir, states, shiftJson) {
+  const forecast = readForecastFile(shiftDir);
+  if (!forecast) return null;
+  const issueMap = new Map();
+  const targets = [];
+  for (const { name, issues } of forecast.targets) {
+    const row = { name, provable: 0, weak: 0, impossible: 0, tried: 0, proven: 0 };
+    for (const [key, issue] of Object.entries(issues)) {
+      issueMap.set(key, { ...issue, target: name });
+      row[issue.verdict] += 1;
+    }
+    targets.push(row);
+  }
+  const accuracy = { provable: { tried: 0, proven: 0, refused: 0, notFinished: 0 }, weak: { tried: 0, proven: 0, refused: 0, notFinished: 0 }, unknown: { tried: 0, proven: 0, refused: 0, notFinished: 0 } };
+  const provableRefused = [];
+  const ledger = new Map((Array.isArray(shiftJson.fixes) ? shiftJson.fixes : []).filter((f) => f?.runId).map((f) => [f.runId, f]));
+  for (const state of states) {
+    const issue = state.steps?.scout_pick?.issue;
+    if (!issue?.key) continue;
+    const entry = ledger.get(state.runId) ?? ledger.get(state._folderName) ?? {};
+    const forecastIssue = issueMap.get(issue.key);
+    const kind = forecastIssue?.verdict ?? 'unknown';
+    const a = accuracy[kind];
+    a.tried += 1;
+    const proven = entry.outcome === 'proven' || state.steps?.prover_land?.outcome === 'proven' || state.steps?.prover_land?.landed === true;
+    if (proven) a.proven += 1;
+    else if (entry.outcome === 'refused' || state.steps?.prover_land?.outcome === 'refused') a.refused += 1;
+    else a.notFinished += 1;
+    const target = targets.find((row) => row.name === (state.target ?? state.steps?.scout_pick?.target ?? forecastIssue?.target));
+    if (target) {
+      target.tried += 1;
+      if (proven) target.proven += 1;
+    }
+    if (forecastIssue?.verdict === 'provable' && (entry.outcome === 'refused' || state.steps?.prover_land?.outcome === 'refused')) provableRefused.push({ target: state.target ?? forecastIssue.target, file: issue.file, line: issue.line, reason: entry.reason ?? state.steps?.prover_land?.reason ?? 'no reason saved' });
+  }
+  return {
+    measuredAt: forecast.measuredAt,
+    minMutationScore: forecast.minMutationScore,
+    openIssues: issueMap.size,
+    counts: Object.fromEntries(['provable', 'weak', 'impossible'].map((kind) => [kind, targets.reduce((sum, row) => sum + row[kind], 0)])),
+    targets,
+    accuracy,
+    provableRefused,
+  };
 }
 
 /** Every fix-NN/state.json in the shift folder, in folder order. */
@@ -77,6 +124,7 @@ export function savedNumbers(shiftDir, options = {}) {
   }
 
   const states = readFixStates(shiftDir);
+  const forecast = forecastNumbers(shiftDir, states, shiftJson);
   const usageFromStates = states.reduce((total, state) => {
     const fix = state.steps?.surgeon_fix ?? {};
     const attempts = Array.isArray(state.tirionAttempts) ? state.tirionAttempts : (Array.isArray(fix.tirionAttempts) ? fix.tirionAttempts : (Array.isArray(fix.tirion?.attempts) ? fix.tirion.attempts : null));
@@ -337,6 +385,7 @@ export function savedNumbers(shiftDir, options = {}) {
     targetsScout,
     teamworkPerFix,
     ...(memory ? { memory } : {}),
+    ...(forecast ? { forecast } : {}),
     receipts: proven.map((s) => {
       const evidence = s.steps.prover_prove?.evidence ?? {};
       return {
@@ -513,6 +562,7 @@ export async function factCheck(reportMarkdown, shiftDir, options = {}) {
         }
       }
     }
+    if (block.forecast || saved.forecast) compare('facts block: forecast', JSON.stringify(block.forecast), JSON.stringify(saved.forecast));
     if (block.teamworkPerFix && saved.teamworkPerFix) {
       compare('facts block: teamworkPerFix ready', block.teamworkPerFix.ready, saved.teamworkPerFix.ready);
       compare('facts block: teamworkPerFix total', block.teamworkPerFix.total, saved.teamworkPerFix.total);
@@ -595,10 +645,28 @@ export async function factCheck(reportMarkdown, shiftDir, options = {}) {
     }
   }
 
+  if (saved.forecast) {
+    const f = saved.forecast;
+    const accuracy = (kind) => {
+      const a = f.accuracy[kind];
+      return `The crew tried ${a.tried} issues the forecast called ${kind}: ${a.proven} proven, ${a.refused} refused, ${a.notFinished} not finished.`;
+    };
+    compare('printed report: forecast measured line', reportMarkdown.includes(`Measured at ${f.measuredAt.slice(11, 19)} (IST): ${f.openIssues} open issues; ${f.counts.provable} provable, ${f.counts.weak} weak, ${f.counts.impossible} impossible.`), true);
+    const accuracyLines = [];
+    if (f.accuracy.provable.tried > 0) accuracyLines.push(accuracy('provable'));
+    if (f.accuracy.weak.tried > 0) accuracyLines.push(accuracy('weak'));
+    if (f.accuracy.unknown.tried > 0) accuracyLines.push(`${f.accuracy.unknown.tried} tried issues had no forecast.`);
+    compare('printed report: forecast accuracy lines', accuracyLines.every((line) => reportMarkdown.includes(line)), true);
+    for (const target of f.targets) compare(`printed report: forecast target ${target.name}`, reportMarkdown.includes(`| ${target.name} | ${target.provable} | ${target.weak} | ${target.impossible} | ${target.tried} | ${target.proven} |`), true);
+    compare('printed report: forecast disclaimer', reportMarkdown.includes('The forecast only chooses the order of work; every fix still had to pass the full proof.'), true);
+  }
+
   if (saved.memory) {
     const k = saved.memory.kinds ?? {};
-    const expectedLine = `- Crew memory: recalled ${saved.memory.recalled} memories for ${saved.memory.picks} picks; wrote ${saved.memory.written} new memories (weak-tests ${k['weak-tests'] ?? 0}, untested-line ${k['untested-line'] ?? 0}, tirion-struggled ${k['tirion-struggled'] ?? 0}, proven ${k['proven'] ?? 0})`;
-    compare('printed report: crew memory line', reportMarkdown.includes(expectedLine), true);
+    const memoryWord = (n) => n === 1 ? 'memory' : 'memories';
+    const oldLine = `- Crew memory: recalled ${saved.memory.recalled} memories for ${saved.memory.picks} picks; wrote ${saved.memory.written} new memories (weak-tests ${k['weak-tests'] ?? 0}, untested-line ${k['untested-line'] ?? 0}, tirion-struggled ${k['tirion-struggled'] ?? 0}, proven ${k['proven'] ?? 0})`;
+    const newLine = `- Crew memory: recalled ${saved.memory.recalled} ${memoryWord(saved.memory.recalled)} for ${saved.memory.picks} picks; wrote ${saved.memory.written} ${saved.memory.written === 1 ? 'new memory' : 'new memories'} (weak-tests ${k['weak-tests'] ?? 0}, untested-line ${k['untested-line'] ?? 0}, tirion-struggled ${k['tirion-struggled'] ?? 0}, proven ${k['proven'] ?? 0})`;
+    compare('printed report: crew memory line', reportMarkdown.includes(oldLine) || reportMarkdown.includes(newLine), true);
   }
 
   if (git) {

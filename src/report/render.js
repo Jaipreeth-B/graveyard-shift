@@ -31,8 +31,19 @@ export function factsBlock(facts) {
 /** Why a fix was refused, in plain words, from its saved evidence. */
 export function refusalWhy(f) {
   const m = f.mutation;
+  if (f.failedAt === 'mutation' && /no direct mutants|no mutant/i.test(f.reason ?? '')) {
+    return 'no fake bug can be planted on the changed line, so nothing shows that the tests watch it';
+  }
   if (f.failedAt === 'mutation' && m && typeof m.total === 'number' && typeof m.killed === 'number') {
-    return `the tests missed ${m.total - m.killed} of ${m.total} fake bugs, so the crew didn't trust them`;
+    if (m.total === 0) {
+      return 'no fake bug can be planted on the changed line, so nothing shows that the tests watch it';
+    }
+    if (m.killed < m.total && (m.score ?? (m.killed / m.total)) < 0.8) {
+      return `the tests missed ${m.total - m.killed} of ${m.total} fake bugs, so the crew didn't trust them`;
+    }
+    if (m.killed < m.total) {
+      return `the tests missed ${m.total - m.killed} of ${m.total} fake bugs on the changed line itself`;
+    }
   }
   if (f.failedAt === 'tests') return `the tests failed with the fix in place (${f.reason})`;
   if (f.failedAt === 'sonar' && f.sonar) {
@@ -225,14 +236,15 @@ export function renderReport(facts, opts = {}) {
 
   out.push(SUMMARY_HEADING, '', summary(facts, o), '');
 
-  if (facts.targets && facts.targets.length) {
+  if ((facts.targets && facts.targets.length) || facts.forecast) {
     out.push('## Per-target summary', '');
+    const forecast = facts.forecast;
     out.push('| Target | Issues seen | Proven | Refused | Crew errors |', '|---|---|---|---|---|');
-    for (const t of facts.targets) {
+    for (const t of facts.targets ?? []) {
       out.push(`| ${cell(t.name)} | ${t.seen ?? t.tried ?? 0} | ${t.proven} | ${t.refused} | ${t.crewErrors} |`);
     }
     out.push('');
-    for (const t of facts.targets) {
+    for (const t of facts.targets ?? []) {
       const s = t.scout;
       if (s?.coverage === 'unavailable') {
         out.push(`- ${cell(t.name)}: Scout: coverage unavailable: ${s.reason ?? 'unknown'}`);
@@ -249,9 +261,31 @@ export function renderReport(facts, opts = {}) {
       const b = k['untested-line'] ?? 0;
       const c = k['tirion-struggled'] ?? 0;
       const d = k['proven'] ?? 0;
-      out.push(`- Crew memory: recalled ${mem.recalled ?? 0} memories for ${mem.picks ?? 0} picks; wrote ${mem.written ?? 0} new memories (weak-tests ${a}, untested-line ${b}, tirion-struggled ${c}, proven ${d})`);
+      const recalled = mem.recalled ?? 0;
+      const written = mem.written ?? 0;
+      const memoryLine = `- Crew memory: recalled ${recalled} ${recalled === 1 ? 'memory' : 'memories'} for ${mem.picks ?? 0} picks; wrote ${written} ${written === 1 ? 'new memory' : 'new memories'} (weak-tests ${a}, untested-line ${b}, tirion-struggled ${c}, proven ${d})`;
+      out.push(memoryLine);
     }
-    out.push('');
+    if (forecast) {
+      const accuracy = (kind) => {
+        const a = forecast.accuracy[kind] ?? { tried: 0, proven: 0, refused: 0, notFinished: 0 };
+        return `The crew tried ${a.tried} issues the forecast called ${kind}: ${a.proven} proven, ${a.refused} refused, ${a.notFinished} not finished.`;
+      };
+      out.push('', '## Forecast against result', '');
+      out.push(`Measured at ${time(forecast.measuredAt)} (IST): ${forecast.openIssues} open issues; ${forecast.counts.provable} provable, ${forecast.counts.weak} weak, ${forecast.counts.impossible} impossible. Impossible issues were left alone because no fake bug can be planted on those lines.`);
+      if (forecast.accuracy.provable.tried > 0) out.push(accuracy('provable'));
+      if (forecast.accuracy.weak.tried > 0) out.push(accuracy('weak'));
+      if (forecast.accuracy.unknown.tried > 0) out.push(`${forecast.accuracy.unknown.tried} tried issues had no forecast.`);
+      out.push('', '| Target | Provable | Weak | Impossible | Tried | Proven |', '|---|---:|---:|---:|---:|---:|');
+      for (const target of forecast.targets) out.push(`| ${cell(target.name)} | ${target.provable} | ${target.weak} | ${target.impossible} | ${target.tried} | ${target.proven} |`);
+      if (forecast.provableRefused.length) {
+        out.push('', 'Provable issues refused:');
+        for (const item of forecast.provableRefused) out.push(`- ${cell(item.target)} ${cell(item.file)}:${item.line}: ${cell(item.reason)}`);
+      }
+      out.push('', 'The forecast only chooses the order of work; every fix still had to pass the full proof.', '');
+    } else {
+      out.push('');
+    }
   }
 
   out.push('## What needs you', '');
@@ -268,13 +302,13 @@ export function renderReport(facts, opts = {}) {
       if (t.proven > 0) {
         whatNeeds.push(`Sign the ${tStaging} → ${tMain} pull request on ${tRepo} (${plural(t.proven, 'proven fix', 'proven fixes')} tonight; the crew never merges it).`);
       } else if ((t.commitsAhead ?? 0) > 0) {
-        whatNeeds.push(`Sign the ${tStaging} → ${tMain} pull request on ${tRepo}: ${plural(t.commitsAhead, 'fix', 'fixes')} from earlier nights are waiting.`);
+        whatNeeds.push(`Sign the ${tStaging} → ${tMain} pull request on ${tRepo}: ${plural(t.commitsAhead, 'fix', 'fixes')} from earlier nights ${t.commitsAhead === 1 ? 'is' : 'are'} waiting.`);
       }
     }
   } else if (proven.length) {
     whatNeeds.push(`Sign the ${o.stagingBranch} → ${o.mainBranch} pull request on ${o.targetRepo} (${plural(proven.length, 'proven fix', 'proven fixes')} tonight; the crew never merges it).`);
   } else if ((facts.commitsAhead ?? 0) > 0) {
-    whatNeeds.push(`Sign the ${o.stagingBranch} → ${o.mainBranch} pull request: ${plural(facts.commitsAhead, 'fix', 'fixes')} from earlier nights are waiting.`);
+    whatNeeds.push(`Sign the ${o.stagingBranch} → ${o.mainBranch} pull request: ${plural(facts.commitsAhead, 'fix', 'fixes')} from earlier nights ${facts.commitsAhead === 1 ? 'is' : 'are'} waiting.`);
   }
   if (unsure.length) {
     whatNeeds.push(`Look at the ${plural(unsure.length, 'unsure item')} below.`);
@@ -457,7 +491,7 @@ export function renderTargetReport(facts, targetName, opts = {}) {
     const b = k['untested-line'] ?? 0;
     const c = k['tirion-struggled'] ?? 0;
     const d = k['proven'] ?? 0;
-    out.push(`- Crew memory: recalled ${mem.recalled ?? 0} memories for ${mem.picks ?? 0} picks; wrote ${mem.written ?? 0} new memories (weak-tests ${a}, untested-line ${b}, tirion-struggled ${c}, proven ${d})`);
+    out.push(`- Crew memory: recalled ${mem.recalled ?? 0} ${mem.recalled === 1 ? 'memory' : 'memories'} for ${mem.picks ?? 0} picks; wrote ${mem.written ?? 0} ${mem.written === 1 ? 'new memory' : 'new memories'} (weak-tests ${a}, untested-line ${b}, tirion-struggled ${c}, proven ${d})`);
   }
   out.push('');
 
