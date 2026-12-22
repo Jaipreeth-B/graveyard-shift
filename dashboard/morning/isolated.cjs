@@ -1,0 +1,12 @@
+const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
+;(async()=>{let b=await chromium.launch({channel:process.env.BROWSER_CHANNEL || 'msedge'})
+try{let p=await b.newPage(),errors=[]
+p.on('pageerror',e=>errors.push(e.message))
+let file=require('path').resolve('Synthetic-test.html')
+await p.goto(require('url').pathToFileURL(file).href)
+assert.deepEqual(await p.evaluate(()=>{let values=[run.id,summary(run).duration,summary(run).h];for(let f of [openWatch,paper,game,constellation,chatAt,photo]){f();if(f===openWatch)leaveWatch();else closeBox()}return values}),['2026-12-22T2201-shift','6h 30m',1])
+assert.deepEqual(await p.evaluate(()=>{constellation();document.querySelector('.planetCard').click();return [$('title').textContent,document.querySelectorAll('.satellite').length,$('focusStar').textContent.includes('Synthetic test')]}),['geodesy',1,true])
+assert.deepEqual(errors,[])
+console.log('PASS isolated report without archive')
+await p.close();require('fs').unlinkSync(file)
+}finally{await b.close()}})()
