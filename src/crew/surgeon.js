@@ -56,6 +56,8 @@ function stripQuotedStrings(text) {
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
     if (quoteStart < 0) {
+      // A natural-language apostrophe (You've, It'll, etc.) is not a quote.
+      if (char === "'" && /[A-Za-z0-9_$]/.test(text[i - 1] ?? '') && /[A-Za-z0-9_$]/.test(text[i + 1] ?? '')) continue;
       if (char === '"' || char === "'" || char === '`') {
         quoteStart = i;
         quote = char;
@@ -85,8 +87,19 @@ function redactSensitive(text) {
     .replace(/((?:api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi, '$1[REDACTED]');
 }
 
+function evidenceText(value) {
+  if (value && typeof value === 'object') {
+    for (const key of ['error', 'reason', 'message', 'detail']) {
+      if (value[key]) return evidenceText(value[key]);
+    }
+    if (value.outcome?.reason) return evidenceText(value.outcome.reason);
+    try { return JSON.stringify(value); } catch { return String(value); }
+  }
+  return String(value ?? '');
+}
+
 function boundedEvidence(text, maxChars = 400) {
-  const clean = redactSensitive(text).trim();
+  const clean = redactSensitive(evidenceText(text)).trim();
   return clean ? clean.slice(0, maxChars) : null;
 }
 
@@ -411,6 +424,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   let result;
   let out;
   let tirionRunError = null;
+  const tirionAttempts = [];
   const pilotOriginal = issue.rule === PILOT_S7727_RULE && issue.file === PILOT_S7727_FILE
     ? readFileSync(join(config.targetDir, issue.file), 'utf8')
     : null;
@@ -424,8 +438,16 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
         trace,
         parent: { agentId: 'surgeon' },
       });
-      return { res, parsed: parseJson(res?.stdout ?? ''), err: null };
+      const parsed = parseJson(res?.stdout ?? '');
+      tirionAttempts.push({
+        status: parsed?.outcome?.status ?? res?.status ?? 'unknown',
+        usd: typeof parsed?.usage?.turn?.estimated_usd_micros === 'number' ? parsed.usage.turn.estimated_usd_micros / 1e6 : null,
+        provider: prof === config.tirionFallbackProfile && mod === config.tirionFallbackModel ? (prof === config.tirionProviderProfile && mod === config.tirionModel ? currentProvider : 'fallback') : currentProvider,
+        model: mod,
+      });
+      return { res, parsed, err: null };
     } catch (err) {
+      tirionAttempts.push({ status: 'error', usd: null, provider: currentProvider, model: mod, error: err?.message ?? String(err) });
       return { res: null, parsed: null, err };
     }
   };
@@ -500,6 +522,9 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     provider: currentProfile,
     providerRole: currentProvider,
     model: currentModel,
+    calls: tirionAttempts.length,
+    totalUsd: tirionAttempts.reduce((sum, attempt) => sum + (attempt.usd ?? 0), 0),
+    attempts: tirionAttempts,
   };
 
   const check = checkChange(run, issue, config.maxChangedLines);
@@ -522,13 +547,11 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     let reason = (isLimit && currentProvider === 'fallback') ? 'no model available' : null;
     if (isLimit && currentProvider === 'main' && config.tirionFallbackProfile === config.tirionProviderProfile && config.tirionFallbackModel === config.tirionModel) {
       reason = 'no model available: quota paused because fallback profile and model are identical to the main provider';
-      if (providerEvidence) {
-        const evidence = boundedEvidence(
-          initialProviderStderr || (typeof providerEvidence === 'string' ? providerEvidence : JSON.stringify(providerEvidence)),
-          200,
-        );
-        if (evidence) reason += ` (evidence: ${evidence})`;
-      }
+      const originalProviderEvidence = providerEvidence;
+      const evidenceSource = [initialProviderStderr, originalProviderEvidence, result?.stderr, out?.error, out?.outcome?.reason]
+        .find((value) => String(value ?? '').trim());
+      const evidence = boundedEvidence(evidenceSource ?? '', 200);
+      if (evidence) reason += ` (evidence: ${evidence})`;
     }
     if (!reason && tirionRunError) reason = `Tirion failed to run: ${boundedEvidence(tirionRunError.message ?? tirionRunError) ?? 'unknown error'}`;
     if (!reason) reason = boundedEvidence(out?.outcome?.reason || out?.error);
@@ -541,9 +564,10 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
         reason = `Tirion execution error (${out?.outcome?.status ?? result?.status ?? 'failed'})`;
       }
     }
-    const diagnostic = boundedEvidence(
-      tirionRunError?.message ?? initialProviderStderr ?? result?.stderr ?? out?.error ?? out?.outcome?.reason ?? out?.stop_reason ?? '',
-    );
+    const diagnostic = boundedEvidence([
+      tirionRunError?.message, result?.error, out?.error, initialProviderStderr, result?.stderr, out?.outcome?.reason,
+      out?.stop_reason, out?.stopReason, out?.statusReason,
+    ].find((value) => String(value ?? '').trim()) ?? '');
     return {
       ...abandon(reason), tirion, providerLimit: isLimit, infra: true,
       ...(diagnostic ? { evidence: { diagnostic } } : {}),

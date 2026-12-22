@@ -128,16 +128,41 @@ test('supervisor gives up after the restart limit', async () => {
   }
 });
 
-test('supervisor caps repeated identical failures before the restart limit', async () => {
+test('supervisor resets identical-failure count after fixes make progress', async () => {
   const { runsDir, shiftDir } = await setup();
+  mkdirSync(shiftDir, { recursive: true });
+  writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({ fixes: [] }));
+  let restartCount = 0;
   try {
-    const code = await supervise(runsDir, shiftDir, 'die-always', { maxRestarts: 10, maxDuplicateFailures: 2 }).done;
+    const code = await supervise(runsDir, shiftDir, 'die-always', {
+      maxRestarts: 5,
+      maxDuplicateFailures: 3,
+      onLog: (entry) => {
+        if (entry.event === 'supervisor.restart' && ++restartCount === 1) {
+          writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({ fixes: [{ runId: 'fix-01' }, { runId: 'fix-02' }] }));
+        }
+      },
+    }).done;
     assert.equal(code, 1);
-    assert.equal(starts(shiftDir), 2);
+    assert.equal(starts(shiftDir), 4);
+    assert.match(readLines(join(shiftDir, 'log.jsonl')).at(-1).message, /3 times with the same failure/);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('supervisor gives up after three identical crashes without progress', async () => {
+  const { runsDir, shiftDir } = await setup();
+  mkdirSync(shiftDir, { recursive: true });
+  writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({ fixes: [{ runId: 'before-first-crash' }] }));
+  try {
+    const code = await supervise(runsDir, shiftDir, 'die-always', { maxRestarts: 10, maxDuplicateFailures: 3 }).done;
+    assert.equal(code, 1);
+    assert.equal(starts(shiftDir), 3);
     const lines = readLines(join(shiftDir, 'log.jsonl'));
     assert.equal(lines.at(-1).event, 'supervisor.gave_up');
-    assert.match(lines.at(-1).message, /2 times with the same failure/);
-    assert.equal(lines.at(-1).duplicateFailures, 2);
+    assert.match(lines.at(-1).message, /3 times with the same failure/);
+    assert.equal(lines.at(-1).duplicateFailures, 3);
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }

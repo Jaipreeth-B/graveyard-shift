@@ -119,6 +119,13 @@ export function openRunDir({ runsDir, runId, now = () => new Date(), secrets = [
       return state;
     },
 
+    /** Updates top-level crash-safe run state without inventing a workflow step. */
+    saveState(state) {
+      state.updatedAt = istIso(now());
+      writeJsonAtomic(paths.state, state);
+      return state;
+    },
+
     /** Appends one line to log.jsonl and passes the entry to onLog. */
     log(role, event, message, details = {}) {
       ensureDir();

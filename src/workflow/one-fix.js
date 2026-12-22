@@ -268,10 +268,18 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     }
 
     const quotaFailure = !fix.ok && typeof fix.reason === 'string' && fix.reason.includes('no model available');
+    if (fix.tirion?.calls > 0 && !fix.reused) {
+      const stateAfterTirion = rd.readState();
+      stateAfterTirion.tirionAttempts = [...(stateAfterTirion.tirionAttempts ?? []), ...(fix.tirion.attempts ?? [{ usd: fix.tirion.usd, provider: fix.tirion.providerRole, model: fix.tirion.model }])];
+      rd.saveState(stateAfterTirion);
+    }
+
     if (!fix.ok && fix.infra && !quotaFailure) {
-      rd.log('surgeon', 'surgeon.failed', `Surgeon gave up: ${fix.reason}`, { tirion: fix.tirion ?? null });
+      const diagnostic = fix.evidence?.diagnostic ?? null;
+      rd.log('surgeon', 'surgeon.failed', `Surgeon gave up: ${fix.reason}${diagnostic ? ` (diagnostic: ${diagnostic})` : ''}`, { tirion: fix.tirion ?? null, diagnostic });
       const err = new Error(fix.reason || 'Surgeon infrastructure failure');
       err.infra = true;
+      err.tirion = fix.tirion ?? null;
       throw err;
     }
 
@@ -307,7 +315,8 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
         branch: fix.branch, commit: fix.commit, tirion: fix.tirion ?? null,
       });
     } else {
-      rd.log('surgeon', 'surgeon.failed', `Surgeon gave up: ${fix.reason}`, { tirion: fix.tirion ?? null });
+      const diagnostic = fix.evidence?.diagnostic;
+      rd.log('surgeon', 'surgeon.failed', `Surgeon gave up: ${fix.reason}${diagnostic ? ` (diagnostic: ${diagnostic})` : ''}`, { tirion: fix.tirion ?? null, diagnostic: diagnostic ?? null });
     }
     return result;
   }
@@ -379,7 +388,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
       rd.log('prover', 'land.skipped', `Nothing to land: ${skipped.reason}`);
       return skipped;
     }
-    const landing = await land({ verdict, fix, issue, config, sonarClient, git, afterPush, ...(token ? { token } : {}) });
+    const landing = await land({ verdict, fix, issue, config, sonarClient, git, afterPush, onLog: (event, message, details) => rd.log('prover', event, message, details), ...(token ? { token } : {}) });
     const outcome = landing.landed ? 'proven' : 'refused';
     const failedAt = landing.landed ? null : (verdict.failedAt ?? 'merge');
     const reason = landing.landed || !verdict.proven ? verdict.reason : 'fast-forward merge into staging failed';
@@ -526,6 +535,7 @@ export async function runOneFix({ config, deps = {}, runId }) {
   try {
     const crewMem = await openCrewMemory({ config });
     const written = await crewMem.writeMemoriesFromFixState(state, {
+      shiftId: config.shiftId,
       fixId: runId,
       sourceRevision: config.sourceRevision ?? null,
       policyKey: config.policyKey ?? null,

@@ -57,7 +57,10 @@ test('surgeon commits a one-file fix on the fix branch', async () => {
     assert.equal(out.file, 'src/a.js');
     assert.deepEqual(out.changedRange, [3, 3]);
     assert.equal(out.linesChanged, 2);
-    assert.deepEqual(out.tirion, { status: 'success', usd: 0.125, seconds: 4.2, provider: 'claude_code', providerRole: 'main', model: 'claude-opus-5-5' });
+    assert.deepEqual(out.tirion, {
+      status: 'success', usd: 0.125, seconds: 4.2, provider: 'claude_code', providerRole: 'main', model: 'claude-opus-5-5',
+      calls: 1, totalUsd: 0.125, attempts: [{ status: 'success', usd: 0.125, provider: 'main', model: 'claude-opus-5-5' }],
+    });
     assert.equal(git(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), out.branch);
     assert.equal(git(['rev-parse', 'HEAD']).trim(), out.commit);
     assert.equal(
@@ -337,6 +340,7 @@ test('isProviderLimit identifies provider-limit phrasing without ordinary-number
     'insufficient_quota',
     'server overloaded',
   ]) assert.equal(isProviderLimit(text), true, text);
+  assert.equal(isProviderLimit("You've hit your usage limit. It'll reset at 5:00 PM."), true);
   for (const text of [
     '14,429 tokens',
     '0.00429 completion score',

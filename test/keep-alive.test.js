@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 test("night-shift-once.sh decisions", async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'gs-keepalive-'));
@@ -34,7 +34,7 @@ fi
 if [ -n "$SHIFT_ID" ] && [ -n "$RUNS_DIR" ]; then
   echo $$ > "$RUNS_DIR/$SHIFT_ID/supervisor.pid"
 fi
-sleep 2
+exec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"
 `,
     );
     chmodSync(fakeNode, 0o755);
@@ -65,16 +65,44 @@ sleep 2
     // Remove done.json
     await rm(join(shiftDir, 'done.json'));
 
-    // 2. When supervisor.pid holds a live PID (e.g. process.pid), script exits 0 without calling fake node
-    await writeFile(join(shiftDir, 'supervisor.pid'), `${process.pid}\n`);
+    // 2. A live unrelated PID is stale; PID reuse must not suppress a new crew.
+    const unrelated = spawn('sleep', ['30']);
+    await writeFile(join(shiftDir, 'supervisor.pid'), `${unrelated.pid}\n`);
     const res2 = spawnSync('bash', [scriptPath, '--shift-id', shiftId], {
       cwd: tmp,
       env,
     });
     assert.equal(res2.status, 0);
-    assert.equal(existsSync(logFile), false);
+    assert.equal(existsSync(logFile), true);
+    assert.match(res2.stdout.toString(), /ignoring stale supervisor pid/);
+    unrelated.kill('SIGTERM');
 
-    // 3. When supervisor.pid holds a dead PID and done.json is missing, script invokes node and waits for live pid
+    // 3. An exact live supervisor identity blocks a second launch, while a prefix-sharing ID does not.
+    const fakePid = Number(readFileSync(join(shiftDir, 'supervisor.pid'), 'utf8'));
+    process.kill(fakePid, 'SIGTERM');
+    await rm(logFile, { force: true });
+    const exactSupervisor = spawn(process.execPath, [
+      '-e', 'setInterval(() => {}, 1000)', join(process.cwd(), 'bin/night-shift.js'), '--shift-id', shiftId,
+    ]);
+    await writeFile(join(shiftDir, 'supervisor.pid'), `${exactSupervisor.pid}\n`);
+    const exact = spawnSync('bash', [scriptPath, '--shift-id', shiftId], { cwd: tmp, env });
+    assert.equal(exact.status, 0);
+    assert.equal(existsSync(logFile), false);
+    exactSupervisor.kill('SIGTERM');
+
+    const prefixSupervisor = spawn(process.execPath, [
+      '-e', 'setInterval(() => {}, 1000)', join(process.cwd(), 'bin/night-shift.js'), '--shift-id', `${shiftId}-2`,
+    ]);
+    await writeFile(join(shiftDir, 'supervisor.pid'), `${prefixSupervisor.pid}\n`);
+    const prefix = spawnSync('bash', [scriptPath, '--shift-id', shiftId], { cwd: tmp, env });
+    assert.equal(prefix.status, 0);
+    assert.equal(existsSync(logFile), true);
+    assert.match(prefix.stdout.toString(), /ignoring stale supervisor pid/);
+    prefixSupervisor.kill('SIGTERM');
+    const prefixFakePid = Number(readFileSync(join(shiftDir, 'supervisor.pid'), 'utf8'));
+    process.kill(prefixFakePid, 'SIGTERM');
+
+    // 4. When supervisor.pid holds a dead PID and done.json is missing, script invokes node and waits for live pid
     await writeFile(join(shiftDir, 'supervisor.pid'), '999999\n');
     const res3 = spawnSync('bash', [scriptPath, '--shift-id', shiftId], {
       cwd: tmp,
@@ -92,12 +120,14 @@ sleep 2
       await new Promise((r) => setTimeout(r, 100));
     }
     assert.equal(called, true);
+    const res3Pid = Number(readFileSync(join(shiftDir, 'supervisor.pid'), 'utf8'));
+    process.kill(res3Pid, 'SIGTERM');
 
     // 4. When node never writes supervisor.pid, script times out and exits 1
     const fakeNoPidNode = join(fakeBinDir, 'node');
     await writeFile(
       fakeNoPidNode,
-      `#!/usr/bin/env bash\necho "node called without writing pid: $@" >> "${logFile}"\nsleep 2\n`,
+      `#!/usr/bin/env bash\necho "node called without writing pid: $@" >> "${logFile}"\nexec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"\n`,
     );
     await rm(join(shiftDir, 'supervisor.pid'), { force: true });
 
@@ -111,6 +141,10 @@ sleep 2
     assert.equal(res4.status, 1);
     assert.match(res4.stdout.toString(), /\[keep-alive\] crew did not start within 0.5s; see/);
   } finally {
+    try {
+      const pid = Number(readFileSync(join(tmp, 'runs', 'test-shift', 'supervisor.pid'), 'utf8'));
+      if (pid) process.kill(pid, 'SIGTERM');
+    } catch {}
     await rm(tmp, { recursive: true, force: true });
   }
 });
@@ -150,7 +184,7 @@ printf "%s" "$TZ" > "${tmp}/val_TZ"
 printf "%s" "$TARGETS_JSON" > "${tmp}/val_TARGETS_JSON"
 printf "%s" "$DISALLOWED_KEY" > "${tmp}/val_DISALLOWED_KEY"
 printf "%s" "$SECRET_TOKEN" > "${tmp}/val_SECRET_TOKEN"
-sleep 2
+exec tail -f /dev/null -- bin/night-shift.js --shift-id "$SHIFT_ID"
 `,
     );
     chmodSync(fakeNode, 0o755);
@@ -219,6 +253,10 @@ SECRET_TOKEN=abc
     assert.match(stderrStr, /Ignored key 'DISALLOWED_KEY'/);
     assert.match(stderrStr, /Ignored key 'SECRET_TOKEN'/);
   } finally {
+    try {
+      const pid = Number(readFileSync(join(tmp, 'runs', 'env-test-shift', 'supervisor.pid'), 'utf8'));
+      if (pid) process.kill(pid, 'SIGTERM');
+    } catch {}
     await rm(tmp, { recursive: true, force: true });
   }
 });

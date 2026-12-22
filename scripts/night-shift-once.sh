@@ -41,10 +41,35 @@ if [ -f "$RUN_DIR/done.json" ]; then
   exit 0
 fi
 
+crew_pid_matches() {
+  local pid="$1"
+  local expected_script="$2"
+  local expected_shift="$3"
+  local cmdline arg found_script=false found_shift=false next_is_shift=false
+  if ! kill -0 "$pid" 2>/dev/null; then return 1; fi
+  if [ ! -r "/proc/$pid/cmdline" ]; then return 0; fi
+  if ! cmdline="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null)"; then return 0; fi
+  while IFS= read -r arg; do
+    if [ "$next_is_shift" = true ]; then
+      [ "$arg" = "$expected_shift" ] && found_shift=true
+      next_is_shift=false
+    elif [ "$arg" = "$expected_script" ] || [[ "$arg" == */$expected_script ]]; then
+      found_script=true
+    elif [ "$arg" = "--shift-id" ]; then
+      next_is_shift=true
+    elif [[ "$arg" == --shift-id=* ]]; then
+      [ "${arg#*=}" = "$expected_shift" ] && found_shift=true
+    fi
+  done <<< "$cmdline"
+  [ "$found_script" = true ] && [ "$found_shift" = true ]
+}
+
 if [ -f "$RUN_DIR/supervisor.pid" ]; then
   PID="$(cat "$RUN_DIR/supervisor.pid" 2>/dev/null || true)"
-  if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+  if [ -n "$PID" ] && crew_pid_matches "$PID" "bin/night-shift.js" "$SHIFT_ID"; then
     exit 0
+  elif [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    echo "[keep-alive] ignoring stale supervisor pid $PID (not this crew)"
   fi
 fi
 
@@ -114,7 +139,7 @@ SUPERVISOR_PID_FILE="$RUN_DIR/supervisor.pid"
 for (( i=0; i<MAX_LOOPS; i++ )); do
   if [ -f "$SUPERVISOR_PID_FILE" ]; then
     PID="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || true)"
-    if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+    if [ -n "$PID" ] && crew_pid_matches "$PID" "bin/night-shift.js" "$SHIFT_ID"; then
       echo "[keep-alive] crew started (supervisor pid $PID)"
       exit 0
     fi
@@ -124,7 +149,7 @@ done
 
 if [ -f "$SUPERVISOR_PID_FILE" ]; then
   PID="$(cat "$SUPERVISOR_PID_FILE" 2>/dev/null || true)"
-  if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then
+  if [ -n "$PID" ] && crew_pid_matches "$PID" "bin/night-shift.js" "$SHIFT_ID"; then
     echo "[keep-alive] crew started (supervisor pid $PID)"
     exit 0
   fi

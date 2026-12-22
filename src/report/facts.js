@@ -8,9 +8,9 @@ import { openCrewMemory } from '../crew/memory.js';
 /** Shift-log (and fix-log) events that make the incident timeline. */
 export const INCIDENT_EVENTS = Object.freeze([
   'drill.kill', 'supervisor.restart', 'supervisor.sweep', 'shift.stale_lock', 'shift.resumed', 'shift.crew_error',
-  'land.reconciled', 'land.unconfirmed', 'shift.fallback',
+  'land.reconciled', 'land.unconfirmed', 'land.receipt_failed', 'shift.fallback',
 ]);
-const FIX_LOG_INCIDENTS = new Set(['land.reconciled', 'land.unconfirmed']);
+const FIX_LOG_INCIDENTS = new Set(['land.reconciled', 'land.unconfirmed', 'land.receipt_failed']);
 
 export const RULES = Object.freeze({
   marker: 'Every code change written by Tirion',
@@ -201,15 +201,20 @@ function fixFacts(entry, dir, config) {
     landed: landing?.landed === true,
     stagingCommit: landing?.landed ? landing.stagingCommit ?? null : null,
     reconciled: landing?.reconciled === true,
+    receiptFailed: landing?.receipt?.written === false,
+    receiptFailureReason: landing?.receipt?.reason ?? null,
     tirionSeconds: num(fix?.tirion?.seconds),
     tirionStatus: fix?.tirion?.status ?? null,
-    tirionUsdEstimate: num(fix?.tirion?.usd),
+    tirionUsdEstimate: Array.isArray(state.tirionAttempts)
+      ? state.tirionAttempts.reduce((sum, attempt) => sum + (typeof attempt.usd === 'number' ? attempt.usd : 0), 0)
+      : (num(fix?.tirion?.totalUsd) ?? num(fix?.tirion?.usd)),
     tirionProvider: resolveTirionProvider(fix?.tirion, config).profile,
     tirionProviderRole: resolveTirionProvider(fix?.tirion, config).role,
     tirionModel: fix?.tirion?.model ?? null,
     reused: fix?.reused === true,
     resumed: log.some((l) => l.event === 'run.resumed'),
-    tirionCalls: log.filter((l) => l.event === 'surgeon.started').length,
+    surgeonCalls: log.filter((l) => l.event === 'surgeon.started').length,
+    tirionCalls: Array.isArray(state.tirionAttempts) ? state.tirionAttempts.length : (num(fix?.tirion?.calls) ?? log.filter((l) => l.event === 'surgeon.started').length),
     recalledMemories: num(steps.scout_pick?.recalledMemories),
     memoryPicks: num(steps.scout_pick?.memoryPicks),
     verdictProven: proof?.proven === true,
@@ -554,8 +559,8 @@ export async function collectFacts(shiftDir, options = {}) {
   const commitsAhead = sawCommitsAhead ? totalCommitsAhead : null;
 
   const shiftResumedFixes = new Set(shiftLog.filter((l) => l.event === 'shift.resumed' && l.fix).map((l) => l.fix));
-  const restartTirionRepeated = fixes.filter((f) => shiftResumedFixes.has(f.runId) && !f.reused && f.tirionCalls > 1).length;
-  const crewErrorRetries = fixes.filter((f) => f.tirionCalls > 1 && (!shiftResumedFixes.has(f.runId) || !f.reused)).length;
+  const restartTirionRepeated = fixes.filter((f) => shiftResumedFixes.has(f.runId) && !f.reused && f.surgeonCalls > 1).length;
+  const crewErrorRetries = fixes.filter((f) => f.surgeonCalls > 1 && (!shiftResumedFixes.has(f.runId) || !f.reused)).length;
 
   const memoryCountersResult = memoryCounters(fixes, shiftLog, fixLogs);
   const { recalled: memoryRecalled, picks: memoryPicks } = memoryCountersResult;
@@ -600,8 +605,8 @@ export async function collectFacts(shiftDir, options = {}) {
     drill: drillFacts(shiftDir),
     incidents: incidentsFrom(shiftLog, fixLogs),
     rules: await ruleScoreboard(fixes, shiftLog, { git, maxChangedLines, ledger, config: cfg }),
-    tirionCalls: ledger.tirionCalls ?? 0,
-    spendUsd: ledger.spendUsd ?? 0,
+    tirionCalls: ledger.tirionCalls ?? fixes.reduce((sum, fix) => sum + (fix.tirionCalls ?? 0), 0),
+    spendUsd: ledger.spendUsd ?? fixes.reduce((sum, fix) => sum + (fix.tirionUsdEstimate ?? 0), 0),
     fallbackSpendUsd: ledger.fallbackSpendUsd ?? 0,
     provider: ledger.provider ?? 'main',
     fallbackSwitchedAt: ledger.fallbackSwitchedAt ?? null,

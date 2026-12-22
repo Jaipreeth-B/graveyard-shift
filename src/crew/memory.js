@@ -29,7 +29,7 @@ export function buildSchedulerPlan(candidates = [], records = [], { sourceRevisi
  * Opens or creates the crew memory store at <runsDir>/crew-memory/records.json.
  */
 export async function openCrewMemory({ config }) {
-  const runsDir = config?.runsDir ?? 'runs';
+  const runsDir = config?.memoryRunsDir ?? config?.runsDir ?? 'runs';
   const memoryDir = join(runsDir, 'crew-memory');
   if (!existsSync(memoryDir)) {
     await mkdir(memoryDir, { recursive: true });
