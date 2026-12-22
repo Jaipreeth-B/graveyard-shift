@@ -339,14 +339,23 @@ test('isProviderLimit identifies provider-limit phrasing without ordinary-number
   ]) assert.equal(isProviderLimit(text), true, text);
   for (const text of [
     '14,429 tokens',
+    '0.00429 completion score',
     '429 passing',
     'sess_4291ab',
     'elapsed 429ms',
-    'quota helper works',
+    '\"quota\": \"helper works\"',
     'warning: stopped early because the model did not produce a usable result after retrying. Completion recovery stopped: the check still fails after one request, with no file changed since. The check `npm test` still fails',
     'syntax error',
   ]) assert.equal(isProviderLimit(text), false, text);
   assert.equal(isProviderLimit(null), false);
+});
+
+test('structured HTTP 429 is a provider limit, but 5xx and ordinary failures are not', async () => {
+  assert.equal(isProviderLimit({ status: 429, error: 'quota exhausted' }), true);
+  assert.equal(isProviderLimit({ status_code: 429, error: 'too many requests' }), true);
+  for (const text of ['HTTP 500 server error', 'model transient failure', 'tests failed (exit 1)', 'invalid JSON output', 'timed out']) {
+    assert.equal(isProviderLimit(text), false, text);
+  }
 });
 
 test('surgeon does not treat a 429 in stdout JSON as a provider limit', async () => {
@@ -366,6 +375,27 @@ test('surgeon does not treat a 429 in stdout JSON as a provider limit', async ()
     assert.equal(out.providerLimit, false);
     assert.doesNotMatch(out.reason, /no model available/);
     assert.equal(runner.inputs.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('surgeon recognizes structured stdout HTTP 429 and preserves redacted evidence', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const sameConfig = { ...config, tirionFallbackProfile: config.tirionProviderProfile, tirionFallbackModel: config.tirionModel };
+    const runner = { async run() {
+      return {
+        status: 'failed', exitCode: 1,
+        stderr: '{"status":429,"error":"quota exceeded; Bearer secret-token"}',
+        stdout: JSON.stringify({ status: 429, error: { message: 'too many requests' } }),
+      };
+    } };
+    const out = await surgeon({ issue, config: sameConfig, git, runner, sandbox });
+    assert.equal(out.providerLimit, true);
+    assert.match(out.reason, /no model available/);
+    assert.doesNotMatch(JSON.stringify(out), /secret-token/);
+    assert.match(out.evidence.diagnostic, /quota exceeded/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -309,9 +309,13 @@ export async function chronicle({ facts, config, runner, trace, provider, model 
       const texts = [
         runError?.message ?? '',
         result?.stderr ?? '',
+        out,
         out?.error ?? '',
         out?.outcome?.reason ?? '',
         out?.outcome?.status ?? '',
+        out?.stop_reason ?? '',
+        out?.stopReason ?? '',
+        out?.status ?? '',
       ];
       return texts.some((t) => isProviderLimit(t));
     };
