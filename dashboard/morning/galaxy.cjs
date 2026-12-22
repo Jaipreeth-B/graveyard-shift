@@ -17,6 +17,7 @@ await p.locator('button.reason').last().click()
 await p.locator('.satellite').first().click()
 await p.click('#focusStar .primary')
 await p.click('#steps button')
+assert(!await p.isVisible('#steps'),'the planet window has one way back')
 assert(await p.isVisible('#focusStar'))
 await p.keyboard.press('Escape')
 let totals=await p.evaluate(()=>{

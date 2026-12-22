@@ -99,7 +99,7 @@ def clean(s):
 html=(here/'index.html').read_text()
 for key,font in [('PIX','jersey-10'),('BODY','nunito')]:
     html=html.replace('@'+key,base64.b64encode(sorted((root/'dashboard/fonts'/font).glob('*.woff2'))[0].read_bytes()).decode())
-for key,file in [('STYLE','style.css'),('ART','art.js'),('LAND','landscape.js'),('DAWN','dawn.js'),('GALAXY','galaxy.js'),('WATCH','watch.js'),('EXTRAS','extras.js'),('PRINT','print.js'),('APP','app.js')]:
+for key,file in [('STYLE','style.css'),('ART','art.js'),('LAND','landscape.js'),('NIGHT','night.js'),('DAWN','dawn.js'),('GALAXY','galaxy.js'),('WATCH','watch.js'),('EXTRAS','extras.js'),('PRINT','print.js'),('APP','app.js')]:
     html=html.replace('@'+key,(here/file).read_text())
 html=html.replace('@DATA',clean(json.dumps(data,separators=(',',':'))).replace('<',r'\u003c'))
 tmp=here/('Morning-'+str(os.getpid())+'.tmp')

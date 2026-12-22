@@ -1,17 +1,17 @@
 function dialogue(r){
-const a=r.proof.mutation||{},v=a.changedLine,peers=groups().find(g=>g[1].includes(r))?.[1]||[]
-return [[1,'My map points to '+r.repo+' · '+(r.issue.file||r.id)+(r.issue.line?' at line '+r.issue.line:'')+'.'],
-[2,r.surgeon.reused?'I reused an existing edit.':r.surgeon.commit?'Here’s my patch, '+r.surgeon.commit.slice(0,9)+'. '+(r.proof.tests?.passing!=null?r.proof.tests.passing+' tests passed.':'Check the test record before deciding.'):'There’s no candidate commit in this record.'],
-[3,v?.survived?'Wait! '+v.survived+' planted faults survived on the changed line.':v?.total===0?'I couldn’t score a single mutation on the edited line.':v?.noCoverage?'At least one direct mutation had no coverage.':a.score!=null?'I measured '+pct(a.score)+' for the mutation range. The other gates matter too.':'No mutation score here. Let’s check where the attempt ended.'],
-[4,peers.length>1?'I counted '+peers.length+' holds at this range. Worth investigating together.':'I found no repeated refusal group for this attempt.'],
-[5,r.land.stagingCommit?'Staging recorded '+r.land.stagingCommit.slice(0,9)+'.':'No staging commit appears in my copy of the receipt.'],
-[6,'I filed '+r.id+' as '+r.status+'. '+r.reason.slice(0,175)],
-[0,r.status==='proven'?'Ready for human review. Check the original policy and diff.':r.status==='refused'?'Keep the hold. Review the reason before another attempt.':'Let’s resolve the unfinished work before drawing conclusions.']]}
+const a=r.proof.mutation||{},v=a.changedLine,peers=groups().find(g=>g[1].includes(r))?.[1]||[],tests=r.proof.tests?.passing
+return [[1,'The project is '+r.repo+'. The issue is in '+(r.issue.file||r.id)+(r.issue.line?' at line '+r.issue.line:'')+'.'],
+[2,r.surgeon.commit||r.surgeon.reused?(tests!=null?tests+' tests passed after the edit.':'The edit was saved, but no test count is here.'):'No edit was saved.'],
+[3,v?.survived?'The tests missed '+v.survived+' planted bug'+(v.survived===1?'':'s')+' on the changed line.':v?.total===0?'No planted bug could be scored there.':v?.noCoverage?'No test ran the changed line.':a.score!=null?pct(a.score)+' of planted bugs were caught.':'No planted bug could be scored there.'],
+[4,peers.length>1?peers.length+' fixes were turned down at the same spot.':'No other fix was turned down at the same spot.'],
+[5,r.land.stagingCommit?'It was saved for review.':'It was not saved for review.'],
+[6,'I filed it as '+plainStatus(r)+'. '+plainReason(r)],
+[0,r.status==='proven'?'Ready for you to review.':r.status==='refused'?'We leave this one out.':'We still need to finish this one.']]}
 function chatAt(i){
-if(!rows.length)return show(0,'The guild table','No attempts recorded yet.')
+if(!rows.length)return show(0,'The guild table','No fixes tried yet.')
 if(i==null){i=rows.findIndex(r=>r.status==='refused'&&r.proof.mutation?.changedLine?.survived);if(i<0)i=0}
 let r=rows[i],talk=dialogue(r)
-show(0,'Around the guild table','<div class=row><select id=whichTalk aria-label="Attempt">'+rows.map((v,n)=>'<option '+(i===n?'selected':'')+'>'+esc(v.repo+' · '+v.id+' · '+v.status)+'</option>').join('')+'</select>'+btn('Receipt','receipt('+i+')')+'</div><p><small>Illustrated dialogue based on this receipt. These are scripted lines, not agent transcripts.</small></p><div id=talk></div><div class=row><button id=speak>Next speaker →</button><button id=allTalk>Hear everyone</button>'+pinButton(i)+'</div>',()=>{
+show(0,'Around the guild table','<div class=row><select id=whichTalk aria-label="Fix">'+rows.map((v,n)=>'<option '+(i===n?'selected':'')+'>'+esc(v.repo+' · '+v.id+' · '+plainStatus(v))+'</option>').join('')+'</select>'+btn('See the proof','receipt('+i+')')+'</div><p><small>Scripted lines based on the real record.</small></p><div id=talk></div><div class=row><button id=speak>Next speaker →</button><button id=allTalk>Hear everyone</button>'+pinButton(i)+'</div>',()=>{
 $('whichTalk').onchange=()=>chatAt($('whichTalk').selectedIndex)
 let n=0
 function speak(){
@@ -30,19 +30,19 @@ show(3,'Would you ship it?','<div id=quiz></div>',()=>{
 let n=0,correct=0
 function turn(){
 let {source,r,answer}=rounds[n],m=r.proof.mutation,d=m.changedLine
-$('quiz').innerHTML='<div class=eyebrow>CASE '+(n+1)+' / '+rounds.length+'　'+esc(source.id)+' '+(source===run?'· Selected shift':'· Historical example')+'</div><h3>'+esc(r.repo+' / '+r.id)+'</h3>'+esc(r.issue.message)+
-'<div class="grid clues">'+[['Tests passed',r.proof.tests?.passing],['Mutation score',pct(m.score)],['Direct mutations',d.total],['Direct survivors',d.survived],['Uncovered direct',d.noCoverage],['Sonar gate',r.proof.sonar?.gate]].map(([l,v])=>card('<em>'+esc(v)+'</em>'+l)).join('')+'</div><p>Choose the most specific review action. Investigate when no direct mutations could be scored. Hold when a planted fault escaped. Approval means staging review only.</p><div id=choices><button>Approve</button><button>Hold</button><button>Investigate</button></div><div id=explanation></div>'
+$('quiz').innerHTML='<div class=eyebrow>CASE '+(n+1)+' / '+rounds.length+(source===run?'':' · from an earlier night')+'</div><h3>'+esc(r.repo+' / '+r.id)+'</h3>'+esc(r.issue.message)+
+'<div class="grid clues">'+[['Tests passed',r.proof.tests?.passing],['Planted bugs caught',m.testKills??m.killed],['Bugs on the changed line',d.total],['Missed there',d.survived],['Never tested',d.noCoverage],['SonarQube',r.proof.sonar?.gate]].map(([l,v])=>card('<em>'+esc(v)+'</em>'+l)).join('')+'</div><p>Approve if everything was caught. Hold if a planted bug got away. Investigate if no bug could be planted on the changed line.</p><div id=choices><button>Approve</button><button>Hold</button><button>Investigate</button></div><div id=explanation></div>'
 Array.from($('choices').children).forEach((el,k)=>el.onclick=()=>{
 for(let b of $('choices').children)b.disabled=true
 if(k===answer){correct++;tone(5)}else fx('battle')
-$('explanation').innerHTML=card('<b class="'+(k===answer?'good':'bad')+'">'+(k===answer?'Good call.':'Look at the direct evidence.')+'</b> '+['The change was proven under the recorded rules.','A direct mutation survived.','No direct mutations were scored. Investigate testability and keep the refusal.'][answer]+'<p>Recorded verdict · '+esc(r.status)+' / '+esc(r.reason)+'</p>'+info('Check this receipt',json([r.issue,r.proof.mutation,r.land])))+'<button class=primary id=advance>'+(n+1===rounds.length?'Collect badge':'Next case →')+'</button>'
+$('explanation').innerHTML=card('<b class="'+(k===answer?'good':'bad')+'">'+(k===answer?'Good call.':'Look at the direct evidence.')+'</b> '+['This one was proven.','The tests missed a planted bug on the changed line.','No planted bug could be scored there, so nobody can be sure.'][answer]+'<p>The crew said: '+esc(plainStatus(r)+'. '+plainReason(r))+'</p>'+tech(json([r.issue,r.proof.mutation,r.land])))+'<button class=primary id=advance>'+(n+1===rounds.length?'Collect badge':'Next case →')+'</button>'
 $('advance').onclick=()=>{n++;if(n<rounds.length)turn();else badge(correct,n,rounds)}
 $('advance').scrollIntoView({block:'nearest'})})
 box.scrollTop=0}
 turn()})}
 function badge(correct,n,rounds){
 fx('win')
-$('quiz').innerHTML='<center><h3>Welcome, eighth guild member!</h3><input maxlength=22 aria-label="Badge name" id=badgeName value="Mohana"><canvas class=keepsake id=badge width=900 height=480></canvas>'+btn('Download badge ↓','downloadCanvas(&quot;badge&quot;)','primary')+btn('Play again','game()')+'</center>'+info('Case sources',json(rounds.map(a=>a.source.id+'/'+a.r.id)))
+$('quiz').innerHTML='<center><h3>Welcome, eighth guild member!</h3><input maxlength=22 aria-label="Badge name" id=badgeName value="Mohana"><canvas class=keepsake id=badge width=900 height=480></canvas>'+btn('Download badge ↓','downloadCanvas(&quot;badge&quot;)','primary')+btn('Play again','game()')+'</center>'+tech('<b>Case sources</b>'+json(rounds.map(a=>a.source.id+'/'+a.r.id)))
 function render(){
 const g=$('badge').getContext('2d')
 g.fillStyle='#211c3b';g.fillRect(0,0,900,480);g.strokeStyle='#ffd487';g.lineWidth=4;g.strokeRect(18,18,864,444);g.strokeRect(26,26,848,428)

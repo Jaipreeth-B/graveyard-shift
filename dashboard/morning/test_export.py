@@ -5,7 +5,7 @@ here=Path(__file__).resolve().parent
 src=here.parents[1]
 with tempfile.TemporaryDirectory() as tmp:
     p=Path(tmp)
-    for f in ('build.py','index.html','art.js','watch.js','galaxy.js','extras.js','print.js','dawn.js','landscape.js','style.css','app.js'):shutil.copy(here/f,p)
+    for f in ('build.py','index.html','art.js','watch.js','galaxy.js','extras.js','print.js','dawn.js','landscape.js','night.js','style.css','app.js'):shutil.copy(here/f,p)
     shutil.copytree(src/'dashboard/fonts',p/'dashboard/fonts')
     shift=p/'runs/2026-12-22T2201-shift'
     fix=shift/'fix-01'

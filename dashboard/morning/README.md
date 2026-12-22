@@ -5,9 +5,10 @@
 ## A three-minute tour
 
 1. Watch the 42-second recap. Pause a chapter to open its source.
-2. Open **Galaxy of Projects** and choose **Nisha’s Pick**. Follow one of the 22 OpenType holds to its receipt. The common mutation range is a lead for investigation.
+2. Open **Galaxy of Projects** and choose **Nisha’s Pick**. Open one of the 22 OpenType fixes that were turned down at the same spot to see why. The causes may differ.
 3. Try **Would you ship it?** and compare your review with each recorded decision.
-4. Pin a receipt and use **My review** to download the handover. Open **Midnight Times** for a one-page PDF.
+4. Press **Save for later** on a fix and open **Saved** to download the handover. Open **Midnight Times** for a one-page PDF.
+5. Pull the sun down in the village. One lantern rises for each project. A brighter lantern means a higher success rate, and each one opens its project.
 
 **Night rewind** follows timestamps in the selected shift. Characters, dialogue, sound and lighting illustrate the records. The recovery tower plays separate recorded drills. The XML example and the report challenge operate on illustrations and synthetic copies. Quiz cases drawn from another shift are labeled. Sound starts off. Reduced motion pauses autoplay.
 
@@ -31,7 +32,7 @@ Local snapshots can include project paths, event messages, source code and ident
 
 ## Evidence and checks
 
-Outcomes follow the recorded shift ledger. Success is proven divided by proven plus refused. The report lists unresolved attempts separately, flags differences with worker receipts and shows the recorded policy version when available. The saved forecast is a separate snapshot. The browser does not re-run tests or SonarQube.
+Outcomes follow the recorded shift ledger. Success is proven divided by proven plus turned down (saved as `refused` in the logs). The report lists unresolved attempts separately, flags differences with worker receipts and shows the recorded policy version when available. The saved forecast is a separate snapshot. The browser does not re-run tests or SonarQube.
 
 To regenerate the public HTML from a clean checkout, run `python3 dashboard/morning/build.py --demo`. This excludes the live forecast, later shifts and local target diffs. Review the generated file before publication.
 
@@ -48,4 +49,5 @@ node seven.cjs
 node stable-chat.cjs
 node check.cjs
 node timing.cjs
+node village.cjs
 ```

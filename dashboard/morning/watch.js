@@ -1,15 +1,15 @@
 let watching=false,watchIndex=-1,watchAt=0,lastSound=0,nightAction='',interruptUntil=0,interruptLabel='',ambientTimer
 const features=[
-['Night rewind','Replay the log','openWatch()','#a9baff'],
-['Midnight Times','Read & save PDF','paper()','#ffca85'],
-['Would you ship it?','Earn your badge','game()','#ff9eac'],
-['Galaxy of Projects','Choose a planet','constellation()','#9cf4d4'],
+['Night rewind','Replay the night','openWatch()','#a9baff'],
+['Midnight Times','Read the front page','paper()','#ffca85'],
+['Would you ship it?','Play the reviewer','game()','#ff9eac'],
+['Galaxy of Projects','Pick a project','constellation()','#9cf4d4'],
 ['Guild table','Hear both sides','chatAt()','#e6b0ff'],
 ['Group photo','Take a keepsake','photo()','#ffce95']]
 function resetExtras(){
 watching=false;watchIndex=-1;interruptUntil=0;$('rewind').hidden=true;$('blackout').hidden=true
-$('adventures').innerHTML=features.map(([title,caption,a,col],j)=>'<button style="--accent:'+col+'" onclick="'+a+'"><canvas id="token'+j+'" width=36 height=30></canvas><span>'+title+'</span><small>'+caption+'</small></button>').join('')
-for(let j=0;j<6;j++){c=$('token'+j).getContext('2d');let col=features[j][3]
+$('adventures').innerHTML=features.slice(0,4).map(([title,caption,a,col],j)=>'<button style="--accent:'+col+'" onclick="'+a+'"><canvas id="token'+j+'" width=36 height=30></canvas><span>'+title+'</span><small>'+caption+'</small></button>').join('')
+for(let j=0;j<4;j++){c=$('token'+j).getContext('2d');let col=features[j][3]
 if(j===0){oval(17,15,11,11,col);oval(22,11,10,10,'#252039');star(23,8,cream);star(29,17,cream)}
 if(j===1){rect(4,6,28,21,'#ce8565');rect(5,3,26,22,cream);rect(7,6,22,3,'#74394a');rect(8,12,9,8,'#b35954');for(let i=0;i<4;i++)rect(19,12+i*3,9,1,'#773849')}
 if(j===2){for(let i=0;i<12;i++){rect(6+i,6+i*1.6,24-i*2,2,col);if(i<10)rect(9+i,7+i*1.6,18-i*2,2,'#9e4864')}star(18,12,cream);star(28,6,cream)}
@@ -55,7 +55,7 @@ if(!quiet)$('play').click()
 }
 function toggleWatch(){$('play').click()}
 function leaveWatch(){stop();watching=false;$('time').value=10000;scrub();endWatch()}
-function endWatch(){watching=false;$('rewind').hidden=true;$('blackout').hidden=true;interruptUntil=0;focusRole=-1;say(0,run.finish?'That’s the last bell. Open the Midnight Times for the handover.':'That’s the last event in this snapshot. The final receipt is still missing.');if(quiet)draw(1)}
+function endWatch(){watching=false;$('rewind').hidden=true;$('blackout').hidden=true;interruptUntil=0;focusRole=-1;say(0,run.finish?'That’s the end of the night. The Midnight Times has the summary.':'That’s all we have so far. This shift isn’t finished yet.');if(quiet)draw(1)}
 function stepEvent(delta){
 stop();let n=Math.min(run.events.length-1,Math.max(0,watchIndex+delta)),e=run.events[n]
 if(!e||e[0]>end)return
@@ -68,12 +68,12 @@ watching=true;$('rewind').hidden=false;$('watchTime').textContent=clock(at)+' IS
 const k=watchRole(e)
 if(playing&&i>=watchIndex){
 const signals=run.events.slice(watchIndex+1,i+1).filter(x=>/drill\.kill|supervisor\.restart|worker\.crash/.test(x[1]))
-if(signals.length){interruptUntil=performance.now()+1350;interruptLabel=signals[0][1]+' · '+clock(signals[0][0])}
+if(signals.length){interruptUntil=performance.now()+1350;interruptLabel=plainEvent(signals[0])+' · '+clock(signals[0][0])}
 }else if(!playing)interruptUntil=0
 nightAction=e?.[1]||''
 if(i!==watchIndex&&performance.now()-lastSound>630){fx(['tick','tick','forge','battle','paper','tick','paper'][k]);lastSound=performance.now()}
 watchIndex=i
-$('watchNote').innerHTML='<small>Illustrated replay · '+esc(nightAction||'start')+'</small> '+(e?btn('Read event','logView('+i+')'):'')+(/kill|restart|resum|crash/.test(nightAction)?' · Check recovery log':'')
+$('watchNote').innerHTML='<small>Illustrated replay</small> '+(e?plainEvent(e):'Starting')+' '+(e?btn('Read the log','logView('+i+')'):'')
 if(innerWidth<720&&watching)$('scene').scrollLeft=spots[k]/600*sky.clientWidth-$('scene').clientWidth/2
 }
 $('seek').oninput=()=>{stop();$('time').value=$('seek').value;scrub();if(+$('time').value===10000)endWatch()}
@@ -94,7 +94,7 @@ rect(x-4,y-16,8,5,'#ffbe62');if(j===focusRole){oval(x,y-11,21,20,'#ff974344');st
 c.restore()
 let black=performance.now()<interruptUntil||!playing&&/drill\.kill|supervisor\.restart|worker\.crash/.test(nightAction)
 $('blackout').hidden=!black
-if(black)$('blackout').textContent='⚡ '+(playing?interruptLabel:nightAction+' · '+clock(watchAt))
+if(black)$('blackout').textContent='⚡ '+(playing?interruptLabel:plainEvent(run.events[watchIndex])+' · '+clock(watchAt))
 if(focusRole===2){for(let i=0;i<13;i++){let h=(i*4+t*18)%35;rect(145+Math.sin(i)*h/2,123-h,2,2,'#ffcf71')}oval(145,117,12,10,'#ff853d65')}
 if(focusRole===3&&/mutation/.test(nightAction)){for(let i=0;i<3;i++){let a=200+i*19,b=132+Math.sin(t*3+i)*3;rect(a,b,13,9,'#ad74ec');rect(a+3,b+2,2,3,ink);rect(a+8,b+2,2,3,ink)}}
 }

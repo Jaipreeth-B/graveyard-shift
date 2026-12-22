@@ -16,7 +16,7 @@ Built for the Night Shift hackathon (Sonar + Future AGI).
 
 ## Dashboard
 
-**[Morning Gathering](docs/morning.html)** · Download the HTML and open it offline to explore the December 19 shift. Watch the recap, inspect receipts in Galaxy of Projects and save a morning handover. [Refresh with local data](dashboard/morning/README.md).
+**[Morning Gathering](docs/morning.html)** · Download the HTML and open it offline to explore the December 19 shift. Watch the recap, see why each fix passed or not in Galaxy of Projects, and save your own list. [Refresh with local data](dashboard/morning/README.md).
 
 Build with `node dashboard/build.cjs`; view the [village dashboard](docs/village.html).
 
@@ -207,4 +207,9 @@ This repo's own SonarQube project (`MohanaKrishna090033_graveyard-shift`) runs i
 
 ## How it is built
 
-Every code change in this repo is written by Tirion and checked by SonarQube Cloud.
+Tirion is the main tool: it wrote the crew, and it writes every overnight fix. SonarQube Cloud checks the code.
+
+Other AI tools we used:
+
+- **GPT (Astra 6.3)** designed and wrote the [Morning Gathering](docs/morning.html) page.
+- **Claude Code** helped plan, review and test the work, and simplified the Morning Gathering page together with Tirion.
