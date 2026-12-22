@@ -7,14 +7,36 @@ import { openCrewMemory } from './memory.js';
 import { changedRanges, changedRangeFromRanges, validateCommitDiff } from './fix-validation.js';
 
 /**
- * Returns true if text (or JSON object text) indicates a provider usage/rate limit.
+ * Returns true only when provider-limit wording or a structured HTTP 429 is present.
+ * Bare numbers are deliberately not evidence: model output commonly contains token counts,
+ * session ids, and test totals that happen to contain 429.
  * @param {unknown} text
  * @returns {boolean}
  */
 export function isProviderLimit(text) {
   if (!text) return false;
-  const s = typeof text === 'string' ? text : typeof text === 'object' ? JSON.stringify(text) : String(text);
-  return /usage[\s_-]+limit|rate[\s_-]+limit(?:ed)?|too many requests|insufficient_quota|(?:quota\s+(?:exceeded|exhausted|reached)|exceeded(?:\s+your)?(?:\s+current)?\s+quota)|overloaded|(?:\b(?:http(?:\s+status)?|status(?:\s+code)?|code|error)\s*:?[\s]*)429\b|429\s+too many requests/i.test(s);
+  if (typeof text === 'object') {
+    const status = text.status ?? text.status_code ?? text.http_status ?? text.httpStatus;
+    const code = text.code;
+    if (status === 429 || code === 429) return true;
+    for (const key of ['error', 'message', 'reason', 'detail', 'type', 'stop_reason', 'stopReason']) {
+      if (text[key] && isProviderLimit(text[key])) return true;
+    }
+    return false;
+  }
+  const s = String(text);
+  return /usage[\s_-]+limit|rate[\s_-]+limit(?:ed)?|too many requests|insufficient[_\s-]+quota|(?:quota[\s_-]+(?:exceeded|exhausted|reached)|exceeded(?:\s+your)?(?:\s+current)?\s+quota)|overloaded|429\s+too many requests|(?:http(?:\s+status)?|status(?:\s+code)?|status_code|http_status|code|error)\s*["']?\s*:?\s*["']?429\b/i.test(s);
+}
+
+function redactSensitive(text) {
+  return String(text ?? '')
+    .replace(/(bearer\s+)[^\s,}]+/gi, '$1[REDACTED]')
+    .replace(/((?:api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi, '$1[REDACTED]');
+}
+
+function boundedEvidence(text, maxChars = 400) {
+  const clean = redactSensitive(text).trim();
+  return clean ? clean.slice(0, maxChars) : null;
 }
 
 /**
@@ -368,15 +390,20 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
   const providerLimitTexts = () => [
     tirionRunError?.message ?? '',
     result?.stderr ?? '',
+    out,
     out?.error ?? '',
     out?.outcome?.reason ?? '',
     out?.outcome?.status ?? '',
+    out?.stop_reason ?? '',
+    out?.stopReason ?? '',
+    out?.status ?? '',
   ];
   const limitEvidence = () => providerLimitTexts().find((text) => isProviderLimit(text));
   const hasLimit = () => Boolean(limitEvidence());
 
   let isLimit = hasLimit();
   let providerEvidence = limitEvidence();
+  const initialProviderStderr = result?.stderr ?? '';
   const outcomeStatus = () => out?.outcome?.status;
   const outcomeReason = () => out?.outcome?.reason ?? out?.error ?? '';
   const recoveryExhausted = () =>
@@ -445,12 +472,15 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     if (isLimit && currentProvider === 'main' && config.tirionFallbackProfile === config.tirionProviderProfile && config.tirionFallbackModel === config.tirionModel) {
       reason = 'no model available: quota paused because fallback profile and model are identical to the main provider';
       if (providerEvidence) {
-        const evidence = typeof providerEvidence === 'string' ? providerEvidence : JSON.stringify(providerEvidence);
-        reason += ` (evidence: ${evidence.trim().slice(0, 200)})`;
+        const evidence = boundedEvidence(
+          initialProviderStderr || (typeof providerEvidence === 'string' ? providerEvidence : JSON.stringify(providerEvidence)),
+          200,
+        );
+        if (evidence) reason += ` (evidence: ${evidence})`;
       }
     }
-    if (!reason && tirionRunError) reason = `Tirion failed to run: ${tirionRunError.message ?? tirionRunError}`;
-    if (!reason) reason = out?.outcome?.reason || out?.error;
+    if (!reason && tirionRunError) reason = `Tirion failed to run: ${boundedEvidence(tirionRunError.message ?? tirionRunError) ?? 'unknown error'}`;
+    if (!reason) reason = boundedEvidence(out?.outcome?.reason || out?.error);
     if (!reason) {
       if (result?.exitCode !== undefined && result?.exitCode !== 0) {
         reason = `Tirion did not finish (exit ${result.exitCode}, status ${tirion.status})`;
@@ -460,7 +490,13 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
         reason = `Tirion execution error (${out?.outcome?.status ?? result?.status ?? 'failed'})`;
       }
     }
-    return { ...abandon(reason), tirion, providerLimit: isLimit, infra: true };
+    const diagnostic = boundedEvidence(
+      tirionRunError?.message ?? initialProviderStderr ?? result?.stderr ?? out?.error ?? out?.outcome?.reason ?? out?.stop_reason ?? '',
+    );
+    return {
+      ...abandon(reason), tirion, providerLimit: isLimit, infra: true,
+      ...(diagnostic ? { evidence: { diagnostic } } : {}),
+    };
   }
 
   if (check.reason) return { ...abandon(check.reason), tirion, providerLimit: isLimit };
