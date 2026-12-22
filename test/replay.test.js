@@ -313,6 +313,11 @@ describe('replay module', () => {
     assert.ok(binReplaySrc.includes('--after-push'));
     assert.ok(binReplaySrc.includes('temporary local bare remote'));
     assert.ok(binReplaySrc.includes('immediately after push'));
+    assert.match(
+      binReplaySrc,
+      /argv\.includes\('--after-push'\) \? 'after-push' : 'during-mutation';/,
+      'the default replay must plant the mid-proof kill the README promises',
+    );
 
     assert.ok(
       binReplaySrc.includes("import { ensureRepoDeps } from '../src/drill/replay-deps.js';") ||

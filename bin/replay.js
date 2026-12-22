@@ -283,55 +283,9 @@ async function runSupervisor(keep, mode = 'none') {
       process.on(sig, () => supervisor.stop(sig));
     }
 
-    let killed = false;
     const fix01LogPath = join(runsDir, shiftId, 'fix-01', 'log.jsonl');
-    const workerPidPath = join(runsDir, shiftId, 'worker.pid');
-
-    const pollTimer = setInterval(() => {
-      if (killed || !existsSync(fix01LogPath)) return;
-      try {
-        const lines = readFileSync(fix01LogPath, 'utf8').split('\n');
-        let hasSurgeonFixed = false;
-        let hasProverStarted = false;
-        for (const l of lines) {
-          if (!l.trim()) continue;
-          try {
-            const ev = JSON.parse(l);
-            if (ev.event === 'surgeon.fixed') hasSurgeonFixed = true;
-            if (ev.event === 'prover.tests_started' || ev.event === 'prover.started' || ev.event === 'prover.tests') {
-              hasProverStarted = true;
-            }
-          } catch {
-            // Ignore parse errors on partial lines
-          }
-        }
-        if (mode === 'mid-proof' && hasSurgeonFixed && hasProverStarted) {
-          killed = true;
-          clearInterval(pollTimer);
-          let targetPid = supervisor.child?.pid;
-          if (!targetPid && existsSync(workerPidPath)) {
-            try {
-              targetPid = Number.parseInt(readFileSync(workerPidPath, 'utf8').trim(), 10);
-            } catch {
-              // Ignore pid read error
-            }
-          }
-          if (targetPid && targetPid > 0) {
-            console.log(`PLANNED DRILL: SIGKILL of the crew mid-proof (pid ${targetPid}) — restarting`);
-            try {
-              process.kill(targetPid, 'SIGKILL');
-            } catch {
-              // Ignore kill error
-            }
-          }
-        }
-      } catch {
-        // Ignore file read error
-      }
-    }, 50);
 
     const code = await supervisor.done;
-    clearInterval(pollTimer);
 
     const fix01StatePath = join(runsDir, shiftId, 'fix-01', 'state.json');
     const donePath = join(runsDir, shiftId, 'done.json');
@@ -403,8 +357,9 @@ async function main() {
     return 0;
   }
   const keep = argv.includes('--keep');
+  // The default is the mid-proof kill the README promises; --mode=none replays without a crash.
   const modeArg = argv.find((arg) => arg.startsWith('--mode='));
-  const mode = modeArg ? modeArg.slice('--mode='.length) : argv.includes('--after-receipt') ? 'after-receipt' : argv.includes('--after-push') ? 'after-push' : 'none';
+  const mode = modeArg ? modeArg.slice('--mode='.length) : argv.includes('--after-receipt') ? 'after-receipt' : argv.includes('--after-push') ? 'after-push' : 'during-mutation';
   return runSupervisor(keep, mode);
 }
 
