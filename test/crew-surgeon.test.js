@@ -352,6 +352,12 @@ test('isProviderLimit identifies provider-limit phrasing without ordinary-number
   assert.equal(isProviderLimit(null), false);
 });
 
+test('quoted diagnostics are ignored with escapes, while unmatched quotes remain conservative', () => {
+  assert.equal(isProviderLimit('first "quota \\"exceeded\\"" then \'too many requests\''), false);
+  assert.equal(isProviderLimit('unmatched "quota exceeded'), true);
+  assert.equal(isProviderLimit('`rate limit` and "ordinary text"'), false);
+});
+
 test('structured HTTP 429 is a provider limit, but 5xx and ordinary failures are not', async () => {
   assert.equal(isProviderLimit({ status: 429, error: 'quota exhausted' }), true);
   assert.equal(isProviderLimit({ status_code: 429, error: 'too many requests' }), true);
