@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { countFixEvents, runKillDrill } from '../src/shift/kill-drill.js';
-import { superviseShift } from '../src/shift/supervisor.js';
+import { defaultSystemctl, superviseShift } from '../src/shift/supervisor.js';
 
 // test/fixtures/shift-child.js stands in for bin/shift.js: it kills itself, finishes, waits or reports a lock.
 const FIXTURE = fileURLToPath(new URL('./fixtures/shift-child.js', import.meta.url));
@@ -123,6 +123,9 @@ test('supervisor gives up after the restart limit', async () => {
     const lines = readLines(join(shiftDir, 'log.jsonl'));
     assert.deepEqual(lines.map((l) => l.event), ['supervisor.restart', 'supervisor.restart', 'supervisor.gave_up']);
     assert.match(lines[1].message, /restarting in 0\.02s, restart 2 of 2$/);
+    const marker = JSON.parse(readFileSync(join(shiftDir, 'stopped.json'), 'utf8'));
+    assert.equal(marker.kind, 'gave_up');
+    assert.match(marker.reason, /giving up/);
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
@@ -163,6 +166,9 @@ test('supervisor gives up after three identical crashes without progress', async
     assert.equal(lines.at(-1).event, 'supervisor.gave_up');
     assert.match(lines.at(-1).message, /3 times with the same failure/);
     assert.equal(lines.at(-1).duplicateFailures, 3);
+    const marker = JSON.parse(readFileSync(join(shiftDir, 'stopped.json'), 'utf8'));
+    assert.equal(marker.kind, 'gave_up');
+    assert.match(marker.reason, /same failure/);
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
@@ -206,6 +212,7 @@ test('supervisor does not restart a crew that cannot get the shift lock', async 
     assert.equal(await supervise(runsDir, shiftDir, 'locked').done, 1);
     assert.equal(starts(shiftDir), 1);
     assert.match(readLines(join(shiftDir, 'log.jsonl'))[0].message, /another crew holds the shift lock; not restarting/);
+    assert.equal(existsSync(join(shiftDir, 'stopped.json')), false);
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
@@ -223,8 +230,63 @@ test('SIGTERM to the supervisor is forwarded to the crew and nothing restarts', 
     assert.throws(() => process.kill(childPid, 0));
     const lines = readLines(join(shiftDir, 'log.jsonl'));
     assert.deepEqual(lines.map((l) => [l.event, l.message]), [['supervisor.stopped', 'Stopped by a human; not restarting']]);
+    const marker = JSON.parse(readFileSync(join(shiftDir, 'stopped.json'), 'utf8'));
+    assert.equal(marker.kind, 'human');
+    assert.equal(marker.signal, 'SIGTERM');
   } finally {
     await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('default systemctl detection uses non-empty stdout even for non-zero status', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gs-systemctl-'));
+  const command = join(dir, 'systemctl');
+  const originalPath = process.env.PATH;
+  try {
+    writeFileSync(command, '#!/bin/sh\nprintf "%s\\n" "$SYSTEMCTL_STATUS"\nexit "$SYSTEMCTL_EXIT"\n');
+    chmodSync(command, 0o755);
+    process.env.PATH = `${dir}:${originalPath}`;
+    process.env.SYSTEMCTL_STATUS = 'stopping';
+    process.env.SYSTEMCTL_EXIT = '1';
+    assert.equal(await defaultSystemctl(), 'stopping');
+    process.env.SYSTEMCTL_STATUS = 'degraded';
+    assert.equal(await defaultSystemctl(), 'degraded');
+  } finally {
+    process.env.PATH = originalPath;
+    delete process.env.SYSTEMCTL_STATUS;
+    delete process.env.SYSTEMCTL_EXIT;
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('SIGTERM during WSL shutdown does not leave a stopped marker', async () => {
+  const { runsDir, shiftDir } = await setup();
+  try {
+    const sup = supervise(runsDir, shiftDir, 'wait', { systemctl: () => 'stopping' });
+    await waitFor(() => existsSync(join(shiftDir, 'ready')));
+    sup.stop('SIGTERM');
+    assert.equal(await sup.done, 143);
+    assert.equal(existsSync(join(shiftDir, 'stopped.json')), false);
+    assert.equal(readLines(join(shiftDir, 'log.jsonl'))[0].message, 'System is shutting down; not restarting');
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('SIGTERM shutdown detection errors or hangs are treated as human stops', { timeout: 5000 }, async () => {
+  for (const systemctl of [() => { throw new Error('systemctl unavailable'); }, () => new Promise(() => {})]) {
+    const { runsDir, shiftDir } = await setup();
+    const started = Date.now();
+    try {
+      const sup = supervise(runsDir, shiftDir, 'wait', { systemctl });
+      await waitFor(() => existsSync(join(shiftDir, 'ready')));
+      sup.stop('SIGTERM');
+      assert.equal(await sup.done, 143);
+      assert.equal(existsSync(join(shiftDir, 'stopped.json')), true);
+      assert.ok(Date.now() - started < 2100);
+    } finally {
+      await rm(runsDir, { recursive: true, force: true });
+    }
   }
 });
 
@@ -236,6 +298,7 @@ test('SIGINT during the restart wait ends the supervisor with 130', async () => 
     sup.stop('SIGINT');
     assert.equal(await sup.done, 130);
     assert.equal(starts(shiftDir), 1);
+    assert.equal(JSON.parse(readFileSync(join(shiftDir, 'stopped.json'), 'utf8')).kind, 'human');
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }

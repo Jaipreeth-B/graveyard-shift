@@ -3,7 +3,8 @@ param(
     [string]$ShiftId,
     [double]$Hours = 0,
     [int]$MaxFixes = 0,
-    [string]$Drill = ""
+    [string]$Drill = "",
+    [switch]$Resume
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,6 +25,8 @@ if ($Drill -ne "") {
 
 $repoPath = "/home/krish/graveyard-shift"
 $donePath = "$repoPath/runs/$ShiftId/done.json"
+$stoppedPath = "$repoPath/runs/$ShiftId/stopped.json"
+$firstIteration = $true
 
 while ($true) {
     wsl.exe -d Ubuntu -u krish -- bash -lc "test -f $donePath"
@@ -31,11 +34,23 @@ while ($true) {
         Write-Host "[keep-alive] Shift $ShiftId is done. Stopping keep-alive loop."
         break
     }
+    if (-not ($Resume -and $firstIteration)) {
+        wsl.exe -d Ubuntu -u krish -- bash -lc "test -f $stoppedPath"
+        if ($LASTEXITCODE -eq 0) {
+            $stoppedOutput = wsl.exe -d Ubuntu -u krish -- bash -lc "$repoPath/scripts/night-shift-once.sh $argsList"
+            if ($stoppedOutput) {
+                Write-Host $stoppedOutput
+            }
+            break
+        }
+    }
 
     $timestamp = Get-Date -Format "HH:mm:ss"
     Write-Host "[$timestamp] Checking crew status for shift $ShiftId..."
 
-    $wslCmd = "$repoPath/scripts/night-shift-once.sh $argsList"
+    $resumeArg = if ($Resume -and $firstIteration) { " --resume" } else { "" }
+    $wslCmd = "$repoPath/scripts/night-shift-once.sh $argsList$resumeArg"
+    $firstIteration = $false
     $output = wsl.exe -d Ubuntu -u krish -- bash -lc "$wslCmd"
     if ($output) {
         Write-Host $output
