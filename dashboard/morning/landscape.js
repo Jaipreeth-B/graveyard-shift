@@ -127,7 +127,7 @@ if(v.house){if(!v.sign.isConnected)$('cast').append(v.sign);v.sign.textContent=r
 $('scene').addEventListener('pointerleave',()=>{village.x=-1;village.house=0;village.sign.hidden=true})
 sky.addEventListener('click',e=>{
 const [x,y]=track(e),j=houseAt(x,y),light=lanternAt(x,y)
-if(light>=0){village.sign.hidden=true;hear('lantern');receipt(village.lanterns[light].row);return}
+if(light>=0){village.sign.hidden=true;openLantern(village.lanterns[light]);return}
 if(overSun(x,y))return
 if(j){village.sign.hidden=true;village.house=0;visit(j);return}
 if(quiet)return
@@ -247,7 +247,7 @@ c.globalAlpha=moon;for(let i=0;i<26;i++)rect(250+i*47%22+Math.sin(t+i)*4,90+i*5%
 c.restore();lanternSky(t,k)}
 function overSun(x,y){return village.duskTo<.5?Math.hypot(x-300,y-46-village.dusk*62)<30:Math.hypot(x-262,y-34)<21}
 function hint(e,x,y){const v=village;v.over=!v.grab&&e.target===sky?lanternAt(x,y):-1;if(v.grab||e.target!==sky||v.over<0&&!overSun(x,y))return false;if(!v.sign.isConnected)$('cast').append(v.sign);v.sign.hidden=false
-if(v.over>=0){const l=v.lanterns[v.over],row=rows[l.row];v.sign.textContent=row.repo+' · '+row.id+' →';v.sign.style.left=Math.max(14,Math.min(86,l.x/6))+'%';v.sign.style.top=(l.y<30?l.y+27:l.y-8)/2.2+'%';sky.style.cursor='pointer';return true}
+if(v.over>=0){const l=v.lanterns[v.over];v.sign.textContent=l.p.repo+' · '+l.p.s.p+' proven →';v.sign.style.left=Math.max(14,Math.min(86,l.x/6))+'%';v.sign.style.top=(l.y<36?l.y+33:l.y-12)/2.2+'%';sky.style.cursor='pointer';return true}
 v.sign.textContent=v.duskTo<.5?'Pull me down ↓':'Bring back the sun ↑';v.sign.style.left=(v.duskTo<.5?300:262)/6+'%';v.sign.style.top=(v.duskTo<.5?94:74)/2.2+'%';sky.style.cursor='grab';return true}
 $('scene').addEventListener('pointermove',e=>{
 if(quiet||watching)return
