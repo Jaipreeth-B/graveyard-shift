@@ -209,7 +209,9 @@ test('Stryker output above 1 MB does not fail the run', async () => {
     await mkdir(join(root, 'node_modules/.bin'), { recursive: true });
     await writeFile(join(root, 'node_modules/.bin/stryker'), '#!/usr/bin/env node\nimport { mkdir, writeFile } from "node:fs/promises"; console.log("x".repeat(2_000_000)); await mkdir("reports", { recursive: true }); await writeFile("reports/mutation.json", JSON.stringify({ files: {} }));\n');
     execFileSync('chmod', ['+x', join(root, 'node_modules/.bin/stryker')]);
-    await runStryker(root, 'config.json', 'src/a.js:1-1', 1);
+    const result = await runStryker(root, 'config.json', 'src/a.js:1-1', 1);
+    assert.deepEqual(result.report, { files: {} });
+    assert.ok(result.result.stdout.length > 1_000_000);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

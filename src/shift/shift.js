@@ -669,7 +669,7 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
     const refuseList = readRefuseList(config.runsDir).issues;
     const forecastRetries = new Set(forecast ? retryKeys(forecast, activeTarget.name) : []);
-    const measuredAt = forecast ? Date.parse(forecast.targets?.[activeTarget.name]?.measuredAt ?? forecast.measuredAt) : NaN;
+    const measuredAt = forecast ? Date.parse(forecast.targets?.[activeTarget.name]?.measuredAt ?? forecast.measuredAt) : Number.NaN;
     const refused = opts.retryRefused
       ? []
       : Object.keys(refuseList).filter((key) => !(forecastRetries.has(key) && Number.isFinite(measuredAt) && Date.parse(refuseList[key]?.refusedAt) < measuredAt));
