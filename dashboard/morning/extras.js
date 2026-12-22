@@ -8,10 +8,10 @@ return [[1,'The project is '+r.repo+'. The issue is in '+(r.issue.file||r.id)+(r
 [6,'I filed it as '+plainStatus(r)+'. '+plainReason(r)],
 [0,r.status==='proven'?'Ready for you to review.':r.status==='refused'?'We leave this one out.':'We still need to finish this one.']]}
 function chatAt(i){
-if(!rows.length)return show(0,'The guild table','No attempts recorded yet.')
+if(!rows.length)return show(0,'The guild table','No fixes tried yet.')
 if(i==null){i=rows.findIndex(r=>r.status==='refused'&&r.proof.mutation?.changedLine?.survived);if(i<0)i=0}
 let r=rows[i],talk=dialogue(r)
-show(0,'Around the guild table','<div class=row><select id=whichTalk aria-label="Attempt">'+rows.map((v,n)=>'<option '+(i===n?'selected':'')+'>'+esc(v.repo+' · '+v.id+' · '+plainStatus(v))+'</option>').join('')+'</select>'+btn('See the proof','receipt('+i+')')+'</div><p><small>Scripted lines based on the real record.</small></p><div id=talk></div><div class=row><button id=speak>Next speaker →</button><button id=allTalk>Hear everyone</button>'+pinButton(i)+'</div>',()=>{
+show(0,'Around the guild table','<div class=row><select id=whichTalk aria-label="Fix">'+rows.map((v,n)=>'<option '+(i===n?'selected':'')+'>'+esc(v.repo+' · '+v.id+' · '+plainStatus(v))+'</option>').join('')+'</select>'+btn('See the proof','receipt('+i+')')+'</div><p><small>Scripted lines based on the real record.</small></p><div id=talk></div><div class=row><button id=speak>Next speaker →</button><button id=allTalk>Hear everyone</button>'+pinButton(i)+'</div>',()=>{
 $('whichTalk').onchange=()=>chatAt($('whichTalk').selectedIndex)
 let n=0
 function speak(){

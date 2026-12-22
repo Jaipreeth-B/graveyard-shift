@@ -68,7 +68,7 @@ show(0,'Galaxy of Projects','<div id=universe></div>',()=>{
 box.classList.add('galaxyView')
 $('role').textContent='Nisha'
 $('universe').innerHTML='<section class=guide><b>Each planet is a project. Pick one to see how it went.</b></section>'+
-'<div class="row cosmicHead"><b>'+list.length+' projects　·　'+rows.length+' attempts</b><span class=spacer></span><select aria-label="Sort projects" id=sortGalaxy><option>Most fixes</option><option>Most turned down</option><option>Project name</option></select></div>'+
+'<div class="row cosmicHead"><b>'+list.length+' projects　·　'+rows.length+' fixes tried</b><span class=spacer></span><select aria-label="Sort projects" id=sortGalaxy><option>Most fixes</option><option>Most turned down</option><option>Project name</option></select></div>'+
 '<div class=worlds id=worlds></div><div class=mathNote>Success = proven ÷ (proven + turned down).</div>'
 function render(){
  const sorted=[...list]
@@ -112,7 +112,7 @@ box.classList.add('galaxyView');$('role').textContent='Galaxy of Projects'
 $('universe').style.setProperty('--planet',worlds[id%10][4])
 $('universe').innerHTML='<div class="row cosmicHead"><button onclick="back()">← All planets</button><span class=spacer></span><b>'+successText(s)+'</b></div>'+
 '<div class=scopeButtons>'+filters.slice(0,4).map(([key,a],i)=>'<button class="type'+(i-1)+'" '+(!a.length?'disabled':'')+'>'+(i?starSymbols[i-1]+' ':'')+key+' '+a.length+'</button>').join('')+'</div>'+
-'<div class=observatory><div><div id=orbitSky></div><div class="row pages"><button id=earlier aria-label="Previous attempts">‹</button><small id=pageCount></small><button id=later aria-label="Next attempts">›</button><button id=spin></button></div></div><div class=reading><div id=focusStar></div><div id=why></div></div></div>'+
+'<div class=observatory><div><div id=orbitSky></div><div class="row pages"><button id=earlier aria-label="Previous fixes">‹</button><small id=pageCount></small><button id=later aria-label="Next fixes">›</button><button id=spin></button></div></div><div class=reading><div id=focusStar></div><div id=why></div></div></div>'+
 '<details class=directory><summary>Show as a list</summary><div id=starList></div></details>'
 const chips=[...document.querySelectorAll('.scopeButtons button')]
 function choose(index){mode=index;page=0;selectedRow=null;plot()}
@@ -122,7 +122,7 @@ if(reasons.length){
  why.innerHTML='<h3>Why they were turned down</h3>'+reasons.map(([reason,a],i)=>'<button class=reason data-index="'+(4+i)+'"><span>'+esc(reason)+'</span><b>'+a.length+' →</b></button>').join('')+
  (repeats.length?'<h3>Same spot, more than once</h3><small>They share one piece of code. The causes may differ.</small>'+repeats.map(([key,a],i)=>'<button class=reason data-index="'+(4+reasons.length+i)+'"><span>'+esc(key.slice(repo.length+3))+'</span><b>'+a.length+' →</b></button>').join(''):'')
  why.querySelectorAll('button').forEach(b=>b.onclick=()=>{choose(+b.dataset.index);$('orbitSky').scrollIntoView({block:'nearest'})})
-}else why.innerHTML='<div class=guide>'+(s.u?'Check the other attempts for unresolved work.':'All recorded attempts here were proven. Open a receipt to review its checks.')+'</div>'
+}else why.innerHTML='<div class=guide>'+(s.u?'Some fixes here didn’t finish.':'Every fix here was proven.')+'</div>'
 function setSpin(){
  $('orbitSky').classList.toggle('still',paused)
  $('spin').textContent=paused?'▶ Orbit':'Ⅱ Orbit'
@@ -151,7 +151,7 @@ function plot(){
  selectedRow=r
  stars.forEach((star,i)=>star.setAttribute('aria-pressed',a[i]===r))
  const i=rows.indexOf(r),kind=starKind(r)
- $('focusStar').innerHTML='<div class=eyebrow>'+(mode>3?'FILTER · '+esc(label):'CHOOSE A STAR TO INSPECT A FIX')+'</div><h3 class="type'+kind+'">'+esc(r.id)+' · '+esc(plainStatus(r))+'</h3><div class=filepath>'+esc(r.issue.file||'File unavailable')+(r.issue.line?' · line '+esc(r.issue.line):'')+'</div><p>'+esc(plainReason(r))+'</p>'+btn('See the proof →','receipt('+i+')','primary')+pinButton(i)
+ $('focusStar').innerHTML='<div class=eyebrow>'+(mode>3?'FILTER · '+esc(label):'PICK A STAR TO SEE A FIX')+'</div><h3 class="type'+kind+'">'+esc(r.id)+' · '+esc(plainStatus(r))+'</h3><div class=filepath>'+esc(r.issue.file||'File unavailable')+(r.issue.line?' · line '+esc(r.issue.line):'')+'</div><p>'+esc(plainReason(r))+'</p>'+btn('See the proof →','receipt('+i+')','primary')+pinButton(i)
  }
  stars.forEach((star,i)=>{
  star.onclick=()=>{pick(a[i]);tone(i%7)}

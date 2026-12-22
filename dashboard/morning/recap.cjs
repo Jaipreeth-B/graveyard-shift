@@ -8,7 +8,7 @@ await p.goto(require('url').pathToFileURL(require('path').resolve('Morning.html'
 await p.getByText('▶ Watch 42s recap').click()
 await p.click('#next');await p.click('#next')
 if(width>400)await p.locator('dialog').screenshot({path:'Chapter.png'})
-await p.click('#source');await p.getByText('Inspect receipt').click()
+await p.click('#source');await p.getByText('See the proof').click()
 await p.getByText('☆ Save for later').click()
 await p.keyboard.press('Escape')
 await p.click('#book')

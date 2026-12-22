@@ -44,16 +44,18 @@ seed=82;c=ctx
 let dawn=quiet?1:Math.min(1,(performance.now()-begin)/3600)
 $('skip').hidden=dawn>=1
 landscape(t,dawn)
-if(watching){moonlight(t);for(let j=0;j<7;j++)nightActor(j,t);return}
+if(watching){moonlight(t);for(let j=0;j<7;j++)nightActor(j,t);lively(t);return}
 spots.forEach((a,j)=>{
 let k=Math.min(1,Math.max(0,dawn*1.5-j*.07)),x=a+(1-k)*14*Math.sin(j+1),y=129+k*(j===0?49:42)+Math.sin(t+j)*1.2
 if(focusRole===j)y-=9
+if(village.hover===j&&!quiet)y-=8*Math.abs(Math.sin(t*5))
 if(ended){x+=j%2?7:-7;y+=j===4?7:2}
 else if(focusRole===j&&$('time').value<10000){x+=Math.sin(t*2)*9;y-=6*Math.abs(Math.sin(t*2))}
 person(j,x,y,t+j,k<1||focusRole===j&&$('time').value<10000)
 if(j===selected||j===focusRole)star(x,y-36+Math.sin(t*3)*2,cream)
 const el=$('p'+j);el.style.left=x/6+'%';el.style.top=(y+3)/2.2+'%'
 })
+lively(t)
 }
 let prev=0
-function frames(now){if(!box.open&&now-prev>64){draw(quiet?1:now/1000);prev=now}if(!quiet)requestAnimationFrame(frames)}
+function frames(now){if(!box.open&&now-prev>(awake()?33:64)){draw(quiet?1:now/1000);prev=now}if(!quiet)requestAnimationFrame(frames)}

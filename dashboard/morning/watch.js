@@ -73,7 +73,7 @@ if(signals.length){interruptUntil=performance.now()+1350;interruptLabel=plainEve
 nightAction=e?.[1]||''
 if(i!==watchIndex&&performance.now()-lastSound>630){fx(['tick','tick','forge','battle','paper','tick','paper'][k]);lastSound=performance.now()}
 watchIndex=i
-$('watchNote').innerHTML='<small>Illustrated replay</small> '+(e?plainEvent(e):'Starting')+' '+(e?btn('Read the log','logView('+i+')'):'')+(/kill|restart|resum|crash/.test(nightAction)?' · Check recovery log':'')
+$('watchNote').innerHTML='<small>Illustrated replay</small> '+(e?plainEvent(e):'Starting')+' '+(e?btn('Read the log','logView('+i+')'):'')
 if(innerWidth<720&&watching)$('scene').scrollLeft=spots[k]/600*sky.clientWidth-$('scene').clientWidth/2
 }
 $('seek').oninput=()=>{stop();$('time').value=$('seek').value;scrub();if(+$('time').value===10000)endWatch()}

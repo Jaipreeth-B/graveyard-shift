@@ -10,25 +10,25 @@ tone(6);syncBook()
 function syncBook(){$('book').textContent='★ Saved · '+marks(pins).size}
 function factStrip(){
 const m=summary(run)
-return '<div class=paper><div class=eyebrow>THE MORNING EDITION　 /　 '+esc(run.id)+'</div><h2>'+m.p+' proven　·　'+m.h+' turned down</h2>'+m.u+' unfinished · '+m.rate+' success · '+m.duration+'<br>'+esc(run.stop||'Partial snapshot')+'<br>'+esc(run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check')+'</div>'
+return '<div class=paper><div class=eyebrow>THE MORNING EDITION</div><h2>'+m.p+' proven　·　'+m.h+' turned down</h2>'+m.u+' unfinished · '+m.rate+' success · '+m.duration+'<br>'+esc(stopText())+'</div>'
 }
 function journal(){
 let p=[...marks(pins)]
-show(6,'My morning review',factStrip()+'<h3>Your pins · '+p.length+'</h3>'+(p.length?p.map(i=>card(link(rows[i])+esc(rows[i].reason)+'<br>'+pinButton(i))).join(''):'Open a receipt and pin it here. Pins stay in this tab for this shift.')+'<div class=row>'+btn('Find receipts','vault()')+btn('Save handover ↓','saveNote()','primary')+'</div>'+notes())
+show(6,'Saved for later',factStrip()+'<h3>Saved fixes · '+p.length+'</h3>'+(p.length?p.map(i=>card(link(rows[i])+pinButton(i))).join(''):'Open a fix and press “Save for later”. Your list stays until you close this tab.')+'<div class=row>'+btn('Browse all fixes','vault()')+btn('Save handover ↓','saveNote()','primary')+'</div>'+notes())
 }
 function saveNote(){
 let m=summary(run)
-let lines=['# Morning Gathering · '+run.id,'','Start '+run.start+' / End '+(run.finish||'No final receipt'),run.stop||'Partial snapshot','Policy '+(run.policy||'version unavailable'),m.p+' proven, '+m.h+' refused, '+m.u+' other fixes tried. Success '+m.rate+' (proven / decisions).', 'Error events '+m.errors,'',run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check',...run.warnings,'','## Pinned for review']
+let lines=['# Morning Gathering · '+run.id,'','Start '+run.start+' / End '+(run.finish||'No final receipt'),run.stop||'Partial snapshot','Policy '+(run.policy||'version unavailable'),m.p+' proven, '+m.h+' refused, '+m.u+' other attempts. Success '+m.rate+' (proven / decisions).', 'Error events '+m.errors,'',run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check',...run.warnings,'','## Pinned for review']
 for(let i of marks(pins)){
 const r=rows[i];lines.push('- [ ] '+r.id+' / '+r.repo+' / '+r.issue.file+'#'+r.issue.line+' · '+r.status,'  '+r.reason,'  '+(r.land.stagingCommit||'No staging commit recorded'),'  '+run.id+'/'+r.id+'/state.json')}
 if(!marks(pins).size)lines.push('No personal pins')
-lines.push('','## Recurring same spot in REPOs (investigate independently)',...groups().filter(x=>x[1].length>1).slice(0,5).map(([k,a])=>k+' · '+a.length+' turned down'),'','## Unresolved',...rows.filter(r=>!['proven','refused'].includes(r.status)).map(r=>r.id+' / '+r.repo+' · '+r.reason))
+lines.push('','## Recurring mutation ranges (investigate independently)',...groups().filter(x=>x[1].length>1).slice(0,5).map(([k,a])=>k+' · '+a.length+' holds'),'','## Unresolved',...rows.filter(r=>!['proven','refused'].includes(r.status)).map(r=>r.id+' / '+r.repo+' · '+r.reason))
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/markdown'}));a.download=run.id+'-handover.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
 }
 function dispatch(){
 syncBook()
 const g=groups()[0],s=summary(run),fail=run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]?.includes('FAIL')
-$('dispatch').innerHTML='<div><div class=eyebrow>✦　FIRST THING THIS MORNING</div><h2>'+esc(fail?'The saved report failed its fact-check':!run.finish?'There’s no closing receipt yet':g&&g[1].length>1?g[1].length+' turned down in '+g[1][0].repo+' share a same spot in REPO':s.u?s.u+' fixes tried need a closer look':s.p?'Review the staged changes':'Look through the shift log')+'</h2></div>'+btn('See why →',fail?'logView('+run.events.findLastIndex(e=>e[1]==='report.fact_check')+')':!run.finish?'tower()':g&&g[1].length>1?'cluster(0)':s.u?'vault(3)':s.p?'vault(1)':'logView()')
+$('dispatch').innerHTML='<div><div class=eyebrow>✦　FIRST THING THIS MORNING</div><h2>'+esc(fail?'The saved report failed its number check':!run.finish?'This shift isn’t finished yet':g&&g[1].length>1?g[1].length+' fixes in '+g[1][0].repo+' were turned down at the same spot':s.u?s.u+' fixes didn’t finish':s.p?s.p+' proven fixes are ready for you':'Look through the night’s log')+'</h2></div>'+btn('See why →',fail?'logView('+run.events.findLastIndex(e=>e[1]==='report.fact_check')+')':!run.finish?'tower()':g&&g[1].length>1?'cluster(0)':s.u?'vault(3)':s.p?'vault(1)':'logView()')
 $('ribbon').onclick=e=>{const r=$('ribbon').getBoundingClientRect();$('time').value=(e.clientX-r.left)*10000/r.width;stop();scrub()}
 }
 function drawRibbon(at){
@@ -43,7 +43,7 @@ for(let r of rows)if(r.end){g.fillStyle=r.status==='proven'?'#72ebcb':r.status==
 g.fillStyle=cream;g.fillRect(px(at),0,2,60)
 }
 function finale(){
-$('dispatch').innerHTML='<div><div class=eyebrow>✦　DAYBREAK　 /　 '+marks(visited).size+' OF 7 GUIDES MET</div><h2>Your handover is ready, Mohana.</h2>Review the record notes and save your pins before closing this tab.</div>'+btn('Group photo','photo()')+btn('Open my review →','journal()','primary')
+$('dispatch').innerHTML='<div><div class=eyebrow>✦　DAYBREAK　 /　 '+marks(visited).size+' OF 7 GUIDES MET</div><h2>Your handover is ready, Mohana.</h2>Take a last look and save your list before you close this tab.</div>'+btn('Group photo','photo()')+btn('See my list →','journal()','primary')
 if(quiet)draw(1);if(!quiet){$('scene').animate([{filter:'brightness(1)'},{filter:'brightness(1.6) saturate(1.4)'},{filter:'brightness(1)'}],1300);[0,2,4,6].forEach((j,i)=>setTimeout(()=>tone(j),i*140))}
 }
 const rooms=['The sunroom','The star atlas','The copper forge','The trial hall','The moon garden','The clockworks','The post office']
@@ -126,20 +126,19 @@ let s=summary(run),top=projects.map((p,i)=>({p,i,n:rows.filter(r=>r.repo===p).le
 candidate=rows.find(r=>r.status==='proven'&&r.diff)||rows.find(r=>r.diff),
 held=rows.find(r=>r.status==='refused'&&r.proof.mutation?.changedLine?.survived>0)||rows.find(r=>r.status==='refused'),
 g=groups()[0],signal=run.events.filter(recovery),check=run.events.filter(e=>e[1]==='report.fact_check').at(-1)
-let proof=held?.proof.mutation?.changedLine
 return [
-['Clock in',clock(start)+' IST',run.finish?'From the first bell to clock-out, the log spans '+s.duration+'. We recorded '+rows.length+' fixes tried.':'This shift has no closing receipt. The snapshot includes '+rows.length+' fixes tried so far.','Read the log','logView()'],
-['Where we worked',projects.length+' projects',top?'Our busiest stop was '+top.p+' with '+top.n+' fixes tried. See which ones reached staging.':'The ledger has no attempted projects yet. The saved forecast is separate.','Open atlas','mapView()'],
-['Inside the workshop',candidate?candidate.repo+' / '+candidate.id:'No patch saved',candidate?'I found the local diff for '+candidate.issue.file+' at line '+candidate.issue.line+'. The recorded decision was '+candidate.status+'.':'Local candidate diffs are missing for this snapshot. The ledger still shows the recorded decisions.',candidate?'Reveal the edit':'Inspect the ledger',candidate?'forge('+rows.indexOf(candidate)+')':'vault()'],
-['The line we held',s.h+' turned down',held?held.id+' · '+held.repo+' — '+(proof?.survived>0?proof.survived+' changed-line mutants survived the tests.':plainReason(held)):'No refusal is recorded. Review unresolved fixes tried separately before drawing conclusions.',held?'Inspect the refusal':'Open the ledger',held?'receipt('+rows.indexOf(held)+')':'vault()'],
-['A pattern worth checking',g&&g[1].length>1?g[1].length+' turned down together':'No repeated range',g&&g[1].length>1?'These fixes tried share '+g[0]+'. This is a lead for test review.':'I found no repeated same spot in REPO among the recorded refusals. You can still explore the historical experiment.',g&&g[1].length>1?'See the group':'Visit the tree',g&&g[1].length>1?'cluster(0)':'memory()'],
-['The night watch',s.errors+' crew errors',signal.length?signal.length+' interruption or recovery signals were logged. They may describe the same incident.':'No recovery signals were found in the exported logs. '+(run.stop||'No stop reason saved.'),'Inspect the log','tower()'],
-['Your morning handover',s.p+' proven',s.rate+' success across '+(s.h+s.p)+' decisions. '+s.u+' unfinished. '+(check?.[2]||'No original report check found.'),'Review decisions','brief(1)']
+['Clock in',clock(start).slice(0,5)+' IST',run.finish?'We worked for '+s.duration+' and tried '+rows.length+' fixes.':'This shift isn’t finished yet. '+rows.length+' fixes tried so far.','Read the log','logView()'],
+['Where we worked',count(projects.length,'project'),top?'Our busiest stop was '+top.p+', with '+top.n+' fixes tried.':'No projects yet.','Open the map','mapView()'],
+['Inside the workshop',candidate?candidate.repo+' / '+candidate.id:'No edit saved',candidate?'We changed '+candidate.issue.file+' at line '+candidate.issue.line+'. Result: '+plainStatus(candidate)+'.':'No edits were saved for this night.',candidate?'See the edit':'See all the proof',candidate?'forge('+rows.indexOf(candidate)+')':'vault()'],
+['What we turned down',s.h+' turned down',held?'For example, '+held.id+' in '+held.repo+'. '+plainReason(held):'Nothing was turned down.',held?'See why':'See all the proof',held?'receipt('+rows.indexOf(held)+')':'vault()'],
+['The same spot, again',g&&g[1].length>1?g[1].length+' turned down together':'Nothing repeated',g&&g[1].length>1?'They’re all in one part of '+g[1][0].repo+'. It’s a good place to look first.':'No spot was turned down twice.',g&&g[1].length>1?'See the group':'Visit the tree',g&&g[1].length>1?'cluster(0)':'memory()'],
+['The night watch',count(s.errors,'crew error'),signal.length?'We were interrupted, and we carried on. The log has '+count(signal.length,'signal')+' about it.':'No interruptions in the log.','See the recovery','tower()'],
+['Your morning handover',s.p+' proven',s.rate+' success. '+s.u+' unfinished. '+(!check?'The report’s numbers weren’t checked.':/^Fact-check PASS/.test(check[2])?'✓ The report’s numbers were checked and match.':check[2]),'1-minute summary','brief(1)']
 ]}
 function recap(index=0,paused=quiet){
 const stories=chapters()
 show(0,'The night in 42 seconds','',()=>{
-box.classList.add('cinema');$('steps').replaceChildren()
+box.classList.add('cinema');$('steps').replaceChildren();$('steps').hidden=true
 body.innerHTML='<div id=filmArt><canvas id=movie width=420 height=88></canvas><div id=who></div></div><div id=filmRail>'+guild.map(([name],i)=>'<button aria-label="Chapter '+(i+1)+' '+name+'"><i></i></button>').join('')+'</div><div id=caption><div class=eyebrow></div><h2></h2><p></p></div><div class="row controls"><button id=previous aria-label="Previous chapter">◀</button><button id=toggle></button><button id=next aria-label="Next chapter">▶</button><div class=spacer></div><button id=source class=primary></button></div>'
 const rail=[...$('filmRail').children]
 let elapsed=0,then=performance.now(),frame=-100,done=false
@@ -149,7 +148,7 @@ let [label,head,copy,action,fn]=stories[i]
 $('movie').setAttribute('aria-label',rooms[i])
 $('who').innerHTML='<div>0'+(i+1)+' / 07</div>'+guild[i][0]+'<small>'+guild[i][1]+'</small>'
 box.style.setProperty('--theme',guild[i][2]);portrait('face',i)
-$('role').textContent=run.id+' · '+(run.finish?'Recorded':'Partial')
+$('role').textContent=nightName(run)
 $('caption').children[0].textContent=label.toUpperCase()
 $('caption').children[1].textContent=head;$('caption').children[2].textContent=copy
 $('source').textContent=action;$('source').setAttribute('onclick',fn)
