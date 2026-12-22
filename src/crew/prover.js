@@ -966,12 +966,19 @@ export async function land({
         ? receipt(fix, v, stagingConfirm.issueClosed === true)
         : `Graveyard Shift refused to merge a fix: ${refusal}`;
       let receiptError = null;
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      let commentWritten = false;
+      let tagsWritten = false;
+      for (let attempt = 1; attempt <= 3 && (!commentWritten || !tagsWritten); attempt++) {
         try {
-          await sonarClient.addComment(issue.key, redact(text, token));
-          await sonarClient.setTags(issue.key, withTag(tags ?? issue.tags, tag));
+          if (!commentWritten) {
+            await sonarClient.addComment(issue.key, redact(text, token));
+            commentWritten = true;
+          }
+          if (!tagsWritten) {
+            await sonarClient.setTags(issue.key, withTag(tags ?? issue.tags, tag));
+            tagsWritten = true;
+          }
           receiptError = null;
-          break;
         } catch (err) {
           receiptError = err;
           if (attempt < 3) await receiptDelay(config.receiptRetryDelayMs ?? 100);

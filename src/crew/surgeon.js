@@ -87,8 +87,19 @@ function redactSensitive(text) {
     .replace(/((?:api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi, '$1[REDACTED]');
 }
 
+function evidenceText(value) {
+  if (value && typeof value === 'object') {
+    for (const key of ['error', 'reason', 'message', 'detail']) {
+      if (value[key]) return evidenceText(value[key]);
+    }
+    if (value.outcome?.reason) return evidenceText(value.outcome.reason);
+    try { return JSON.stringify(value); } catch { return String(value); }
+  }
+  return String(value ?? '');
+}
+
 function boundedEvidence(text, maxChars = 400) {
-  const clean = redactSensitive(text).trim();
+  const clean = redactSensitive(evidenceText(text)).trim();
   return clean ? clean.slice(0, maxChars) : null;
 }
 

@@ -503,11 +503,11 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     if (ledger.stopped?.reason) return ledger.stopped.reason;
     const last = ledger.fixes.at(-1);
     if (last && !last.issueKey && last.outcome === 'nothing to land') return 'no issues left';
-    if (ledger.crewErrorStreak >= MAX_CREW_ERRORS_IN_A_ROW) return `${MAX_CREW_ERRORS_IN_A_ROW} crew errors in a row`;
     if ((ledger.tirionCalls ?? 0) >= config.maxTirionCalls) return 'Tirion call cap reached';
     if (ledger.provider === 'fallback' && (ledger.fallbackSpendUsd ?? 0) >= config.fallbackBudgetUsd) return 'fallback budget reached';
     const isPaid = config.tirionProviderProfile !== 'claude_code' || ledger.provider === 'fallback';
     if (isPaid && (ledger.spendUsd ?? 0) >= config.maxShiftUsd) return 'spend cap reached';
+    if (ledger.crewErrorStreak >= MAX_CREW_ERRORS_IN_A_ROW) return `${MAX_CREW_ERRORS_IN_A_ROW} crew errors in a row`;
     const remainingMs = Date.parse(ledger.deadline) - now().getTime();
     if (remainingMs <= 0) return 'deadline passed';
     if (remainingMs <= REPORT_RESERVE_SECONDS * 1000) return 'report reserve reached';
@@ -710,12 +710,19 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       ledger.crewErrors += 1;
       ledger.crewErrorStreak += 1;
       saveLedger();
+      const issue = openRunDir({ runsDir: dir, runId }).readState().steps.scout_pick?.issue ?? null;
       if (attempt < 2) {
+        const capReason = stopCheck();
+        if (['Tirion call cap reached', 'fallback budget reached', 'spend cap reached'].includes(capReason)) {
+          log('shift.crew_error', `Crew error on ${runId}: ${loggedErrMessage}; cap reached before retry`, { fix: runId, target: activeTarget.name, attempt, cap: capReason });
+          record({ n, runId, target: activeTarget.name, issueKey: issue?.key ?? null, outcome: 'crew_error', reason: `crew error: ${loggedErrMessage}`, failedAt: fixStep?.infra ? 'surgeon' : 'crew', crewError: true }, issue);
+          targetIndex = nextAvailableTargetIndex((targetIndex + 1) % targets.length);
+          continue;
+        }
         log('shift.crew_error', `Crew error on ${runId}: ${loggedErrMessage}; retrying ${runId} once (it resumes)`, { fix: runId, target: activeTarget.name, attempt });
         continue;
       }
       log('shift.crew_error', `Crew error on ${runId} again: ${loggedErrMessage}; counted as crew error`, { fix: runId, target: activeTarget.name, attempt });
-      const issue = openRunDir({ runsDir: dir, runId }).readState().steps.scout_pick?.issue ?? null;
       record({
         n, runId, target: activeTarget.name, issueKey: issue?.key ?? null, outcome: 'crew_error', reason: `crew error: ${loggedErrMessage}`, failedAt: fixStep?.infra ? 'surgeon' : 'crew', crewError: true,
       }, issue);
