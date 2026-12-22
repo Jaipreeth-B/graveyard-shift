@@ -21,7 +21,7 @@ if(!air)oval(x,y,11,2,'#32244077')
 r(-6,-5+step,5,6,ink);r(1,-5-step,5,6,ink);y+=b
 if([0,1,4,6].includes(j))r(-10,-18,20,14,hair)
 r(-8,-13,16,10,ink);r(-7,-12,14,8,col);r(-4,-9,8,5,'#ffffff60');r(-1,-10,2,3,cream)
-let wave=air||selected===j||village.hover===j&&c===ctx||j===0&&!ended
+let wave=air||selected===j||(village.hover===j||village.cheer>0)&&c===ctx||j===0&&!ended
 r(7,-9-(wave?4+b:0),4,5,skin);r(-10,-9,4,4,skin)
 r(-10,-22,20,11,ink);r(-8,-25,16,16,ink);r(-8,-22,16,11,skin);r(-10,-22,3,7,hair);r(7,-22,3,7,hair)
 r(-9,-24,18,6,hair);r(-7,-26,14,3,hair);r(-7,-20,5,4,hair);r(-3,-20,4,2,hair)
@@ -49,6 +49,7 @@ spots.forEach((a,j)=>{
 let k=Math.min(1,Math.max(0,dawn*1.5-j*.07)),x=a+(1-k)*14*Math.sin(j+1),y=129+k*(j===0?49:42)+Math.sin(t+j)*1.2
 if(focusRole===j)y-=9
 if(village.hover===j&&!quiet)y-=8*Math.abs(Math.sin(t*5))
+else if(village.cheer>0&&!quiet)y-=7*Math.abs(Math.sin(t*6+j))
 if(ended){x+=j%2?7:-7;y+=j===4?7:2}
 else if(focusRole===j&&$('time').value<10000){x+=Math.sin(t*2)*9;y-=6*Math.abs(Math.sin(t*2))}
 if(carried(j,x,y)){x=village.toys[j].x;y=village.toys[j].y}

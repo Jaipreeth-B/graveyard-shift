@@ -42,7 +42,7 @@ oval(300,y,28,28,'#fffbd0')
 for(let i=0;i<80;i++){let a=rand(600),b=rand(43);if(i%9===0)star(a,b,cream);else rect(a,b,1,1,'#fff1d7')}
 for(let i=0;i<13;i++)cloud((i*54+t*1.9)%705-90,15+rand(46),28+rand(35))
 for(let i=0;i<22;i++)rect(rand(580),44+rand(28),11+rand(42),2,'#ffdfac70')
-for(let i=0;i<9;i++){let x=(t*8+i*8+235)%670-30,b=32+Math.sin(i)*7+Math.sin(t+i)*2;rect(x,b,2,2,ink);branch(x-3,b+Math.sin(t*5+i)*2,x,b,ink);branch(x+4,b+Math.sin(t*5+i)*2,x+1,b,ink)}
+for(let i=0;i<9;i++){let x=(t*8+i*8+235)%670-30,b=32+Math.sin(i)*7+Math.sin(t+i)*2;[x,b]=flee(i,x,b);rect(x,b,2,2,ink);branch(x-3,b+Math.sin(t*5+i)*2,x,b,ink);branch(x+4,b+Math.sin(t*5+i)*2,x+1,b,ink)}
 for(let i=0;i<11;i++){let x=i*64-13;ridge(x,41+rand(23)+20*Math.sin(Math.PI*x/600),73,57,'#ba688a')}
 c.restore()
 for(let j=0;j<2;j++)for(let x=0;x<600;x+=2){let y=58+17*j+Math.sin(x/25+j)*8+Math.cos(x/17)*6+20*Math.sin(Math.PI*x/600)+rand(4);rect(x,y,2,94,['#855786','#464879'][j])}
@@ -102,7 +102,7 @@ for(let i=0;i<6;i++)blossom(x+sign*(i*18),30-i*9+rand(9),18,2)}
 for(let i=0;i<65;i++){let a=(rand(620)+t*7+Math.cos(t+i)*4)%620-10,y=(rand(220)+t*(4+i%5))%220;rect(a,y,2+Math.round(Math.sin(t+i)),2,i%2?'#ffc7ac':'#ffe7a3')}
 if(dawn<1)rect(0,0,600,220,'rgba(32,24,80,'+(.72*(1-dawn))+')')
 }
-// The village answers back. Light and particles go on top; nothing in the painted scene moves.
+// The village answers back. Light and particles go on top; the painted scene stays as it was.
 const village={x:-1,y:-1,house:0,hover:-1,duck:0,last:0,seed:91,bits:[],rings:[],flowers:[],flies:[],glow:[0,0,0,0,0,0,0],
 wide:[0,25,30,21,22,17,25],tall:[0,30,25,31,28,50,29],sign:document.createElement('div')}
 village.sign.id='sign'
@@ -132,6 +132,7 @@ if(overSun(x,y))return
 if(j){village.sign.hidden=true;village.house=0;visit(j);return}
 if(quiet)return
 if(onWater(x,y))splash(x,y)
+else if(leafy(x,y))shake(x,y)
 else if(y<96)toss(x,Math.max(y+46,118),0,-5,Math.max(8,(Math.max(y+46,118)-y)/5),'#fff3b8',{fall:0,rocket:true})
 else if(y>126)plant(x,y)})
 $('secret').addEventListener('click',()=>{if(!quiet)splash(569,206)})
@@ -170,7 +171,7 @@ else rect(b.x,b.y,b.size,b.size,b.color)
 if(b.trail){c.globalAlpha*=.4;rect(b.x-b.vx*2.4,b.y-b.vy*2.4,b.size,b.size,b.color);c.globalAlpha*=.5;rect(b.x-b.vx*4.6,b.y-b.vy*4.6,1,1,b.color)}
 if(b.rocket){c.globalAlpha=.5;rect(b.x,b.y+3,2,7,'#ffb35c')}
 c.globalAlpha=1;return true})}
-function awake(){return !quiet&&(watching||village.x>=0||village.bits.length+village.rings.length>0||village.toys.some(p=>p.mode)||Math.abs(village.dusk-village.duskTo)>.01)}
+function awake(){return !quiet&&(watching||village.x>=0||village.bits.length+village.rings.length>0||village.toys.some(p=>p.mode)||village.cheer>0||village.stray.some(s=>Math.abs(s[0])>1)||Math.abs(village.dusk-village.duskTo)>.01)}
 // Playtime: carry a guide, throw them, and they walk home. Pull the sun down for night.
 Object.assign(village,{dt:1,clock:0,dusk:0,duskTo:0,grab:null,dragged:false,rub:0,invited:false,yelp:document.createElement('div'),yelpFor:-1,yelpLeft:0,
 toys:guild.map(()=>({mode:'',x:0,y:0,vx:0,vy:0,turn:0,spin:0,wait:0,floor:0,hx:0,hy:0,dizzy:0,cool:0}))})
@@ -180,34 +181,45 @@ const lifted=['Whoa! Who’s on watch?','I can see the castle!','Careful, I’m 
 const puppet=document.createElement('canvas');puppet.width=puppet.height=72
 const puppetPen=puppet.getContext('2d')
 const lampPosts=[16,102,180,254,347,414,497,584]
-village.tick=function(){const now=performance.now();this.dt=Math.min(2.5,(now-(this.clock||now))/40);this.clock=now;this.dusk+=(this.duskTo-this.dusk)*Math.min(1,.11*this.dt);if(watching||quiet)for(const p of this.toys)p.mode=''}
+village.tick=function(){const now=performance.now();this.dt=Math.min(2.5,(now-(this.clock||now))/40);this.clock=now;this.dusk+=(this.duskTo-this.dusk)*Math.min(1,.11*this.dt);if(watching||quiet)for(const p of this.toys){p.mode='';p.knocked=false}}
 function shout(j,line,time=48){const v=village;if(!v.yelp.isConnected)$('cast').append(v.yelp);v.yelp.textContent=line;v.yelp.hidden=false;v.yelpFor=j;v.yelpLeft=time}
 function sunDrop(){return c===ctx?village.dusk*62:0}
 function gaze(x){return c===ctx&&village.x>=0?village.x>x+7?2:village.x<x-7?0:1:0}
+village.stray=Array.from({length:9},()=>[0,0]);village.cheer=0
+function flee(i,x,y){
+const v=village,s=v.stray[i];if(c!==ctx||quiet||watching)return [x,y]
+const a=x+s[0]-v.x,b=y+s[1]-v.y,d=Math.hypot(a,b)||1
+if(v.x>=0&&d<42){s[0]+=a/d*6*v.dt;s[1]+=b/d*4*v.dt}else{s[0]*=1-.03*v.dt;s[1]*=1-.03*v.dt}
+s[1]=Math.max(6-y,Math.min(74-y,s[1]));return [x+s[0],y+s[1]]}
+function leafy(x,y){return y<52&&(x<112||x>488)||y>92&&y<124&&!houseAt(x,y)&&!onWater(x,y)&&(x<200||x>400)}
+function shake(x,y){for(let i=0;i<26;i++)toss(x+dice(26,-26),y+dice(12,-10),dice(.7,-.7),dice(.4,-.5),70+dice(30),['#ff9fb4','#ffc7ac','#ffe0d2'][i%3],{fall:.012,sway:true});fx('paper')}
+function applause(){village.cheer=40;village.toys.forEach((p,j)=>{if(!p.mode)for(let i=0;i<4;i++)toss(p.hx+dice(6,-6),p.hy-30,dice(1,-1),dice(-1,-2),30,['#ffd36e','#94f2d4','#ff9fc4','#d9a5ff'][i],{fall:.07})});tone(6)}
+function walls(p){const s=sky.getBoundingClientRect(),r=$('scene').getBoundingClientRect(),k=600/s.width;p.low=Math.min(p.x,Math.max(14,(r.left-s.left)*k+12));p.high=Math.max(p.x,Math.min(586,(r.right-s.left)*k-12))}
 function dust(x,y,n){for(let i=0;i<n;i++)toss(x+dice(8,-8),y,dice(1.5,-1.5),dice(-.2,-1),15,'#f7dcae',{fall:.05})}
 function hearts(x,y){toss(x+dice(9,-9),y-30,dice(.3,-.3),-.9,32,'#ff7f9f',{fall:-.004,heart:true})}
-function launch(j,x,y,vx,vy){const p=village.toys[j];Object.assign(p,{mode:'fly',x,y,vx:Math.max(-13,Math.min(13,vx)),vy:Math.max(-13,Math.min(13,vy)),spin:Math.max(-.32,Math.min(.32,vx*.035)),cool:6,dizzy:Math.hypot(vx,vy)>5?1:0});p.floor=Math.min(210,Math.max(p.hy,y))}
+function launch(j,x,y,vx,vy){const p=village.toys[j];Object.assign(p,{mode:'fly',x,y,vx:Math.max(-13,Math.min(13,vx)),vy:Math.max(-13,Math.min(13,vy)),spin:Math.max(-.32,Math.min(.32,vx*.035)),cool:6,dizzy:Math.hypot(vx,vy)>5?1:0});p.floor=Math.min(210,Math.max(p.hy,y));p.hot=false;p.knocked=true;walls(p)}
 function bump(j,p){
 if(Math.hypot(p.vx,p.vy)<2.4)return
-village.toys.forEach((q,k)=>{if(k===j||q.mode==='held'||q.cool>0)return
+village.toys.forEach((q,k)=>{if(k===j||q.mode==='held'||q.knocked||q.cool>0)return
 const x=q.mode?q.x:q.hx,y=q.mode?q.y:q.hy
 if(Math.abs(x-p.x)<16&&Math.abs(y-p.y)<25){launch(k,x,y,p.vx*.65,-2.6-Math.abs(p.vx)*.18);p.vx*=.6;p.cool=4;shout(k,'Oof!',26);dust(x,y-8,5);fx('tick')}})}
 function touchdown(j,p){
 if(onWater(p.x,p.y)){splash(p.x,p.y);p.mode='rest';p.wait=26;p.turn=0;p.dizzy=0;shout(j,'Splash! Hello, Byte.');return}
 const hard=p.vy
 if(hard>1.9){p.vy=-hard*.46;p.vx*=.72;p.spin*=.55;dust(p.x,p.floor,Math.min(9,Math.round(hard*1.5)));fx('tick');return}
-Object.assign(p,{mode:'rest',vx:0,vy:0,turn:0,wait:p.dizzy?52:18});dust(p.x,p.floor,3);if(p.dizzy)shout(j,landing[j],56)}
+Object.assign(p,{mode:'rest',vx:0,vy:0,turn:0,wait:p.dizzy?52:18});dust(p.x,p.floor,3);if(p.dizzy){shout(j,landing[j],56);applause()}}
 function carried(j,hx,hy){
 const p=village.toys[j],dt=village.dt;p.hx=hx;p.hy=hy;p.cool=Math.max(0,p.cool-dt)
 if(!p.mode||quiet)return false
 if(p.mode==='held'){const x=village.x,y=Math.min(212,village.y+25),pull=(x-p.x)/Math.max(.4,dt);p.x=x;p.y=y;p.turn+=(Math.max(-1,Math.min(1,pull*.13))-p.turn)*.3}
 if(p.mode==='fly'){
 p.vy+=.44*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.turn+=p.spin*dt
-if(p.x<14||p.x>586){p.x=Math.max(14,Math.min(586,p.x));p.vx*=-.62;p.spin*=-1;fx('tick')}
+if(p.x<p.low||p.x>p.high){p.x=Math.max(p.low,Math.min(p.high,p.x));p.vx*=-.62;p.spin*=-1;fx('tick')}
 if(p.y<34){p.y=34;p.vy=Math.abs(p.vy)*.3}
+if(!p.hot&&overSun(p.x,p.y-16)){p.hot=true;shout(j,village.duskTo<.5?'Hot! Hot! Hot!':'One small step!',44);for(let i=0;i<14;i++)toss(p.x,p.y-14,dice(2,-2),dice(1.4,-2),24,i%2?'#ffd36e':'#ff9d5c',{trail:true})}
 bump(j,p);if(p.y>=p.floor&&p.vy>0){p.y=p.floor;touchdown(j,p)}}
 else if(p.mode==='rest'){p.wait-=dt;if(p.wait<=0)p.mode='home'}
-else if(p.mode==='home'){const a=hx-p.x,b=hy-p.y,d=Math.hypot(a,b),s=1.9*dt;if(d<=s+1){p.mode='';p.dizzy=0}else{p.x+=a/d*s;p.y+=b/d*s}}
+else if(p.mode==='home'){const a=hx-p.x,b=hy-p.y,d=Math.hypot(a,b),s=1.9*dt;if(d<=s+1){p.mode='';p.dizzy=0;p.knocked=false}else{p.x+=a/d*s;p.y+=b/d*s}}
 return Boolean(p.mode)}
 function playtime(t){
 if(quiet)return
@@ -217,7 +229,7 @@ if(!air){person(j,x,y,t+j,p.mode==='home');if(p.mode==='rest'&&p.dizzy)for(let i
 const floor=p.mode==='held'?Math.max(p.hy,y):p.floor,w=Math.max(4,11-Math.round((floor-y)/18));oval(x,floor,w,2,'#32244066')
 const pen=c;c=puppetPen;c.clearRect(0,0,72,72);person(j,36,52,t*1.6,true,true);c=pen
 c.save();c.imageSmoothingEnabled=false;c.translate(x,y-16);c.rotate(p.turn);c.drawImage(puppet,-36,-36);c.restore()})
-const v=village;v.yelpLeft-=v.dt
+const v=village;v.yelpLeft-=v.dt;v.cheer=Math.max(0,v.cheer-v.dt)
 if(v.yelpLeft<=0||v.yelpFor<0)v.yelp.hidden=true
 else{const p=v.toys[v.yelpFor],x=p.mode?p.x:p.hx,y=p.mode?p.y:p.hy;v.yelp.style.left=Math.max(12,Math.min(88,x/6))+'%';v.yelp.style.top=Math.max(14,(y-37)/2.2)+'%'}}
 function nightfall(t){
@@ -251,5 +263,6 @@ if(g.sun){v.duskTo=v.dragged?v.duskTo>.45?1:0:g.from?0:1;v.dragged=true;tone(v.d
 g.button.classList.remove('carried');if(!v.dragged)return
 const last=g.trail.at(-1),old=g.trail.find(a=>last[0]-a[0]<110)||last,ms=Math.max(16,last[0]-old[0]),p=v.toys[g.j]
 launch(g.j,p.x,p.y,(last[1]-old[1])/ms*40,(last[2]-old[2])/ms*40);if(p.dizzy)shout(g.j,'Wheee!',30)}
+sky.addEventListener('touchstart',e=>{const [x,y]=track(e.touches[0]);if(!quiet&&!watching&&overSun(x,y))e.preventDefault()},{passive:false})
 addEventListener('pointerup',letGo);addEventListener('pointercancel',letGo)
 $('scene').addEventListener('click',e=>{if(village.dragged){village.dragged=false;e.stopPropagation();e.preventDefault()}},true)

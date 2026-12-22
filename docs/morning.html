@@ -91,6 +91,7 @@ button.reason{width:100%;text-align:left;display:flex;align-items:center;justify
 #yelp{position:absolute;transform:translate(-50%,-100%);font:clamp(16px,2vw,22px) pixel;color:#2a2040;background:#fff3cf;border-radius:8px;padding:3px 11px;white-space:nowrap;pointer-events:none;box-shadow:0 3px 0 #0000004d;z-index:4}
 #yelp:after{content:'';position:absolute;left:50%;top:100%;margin-left:-5px;border:5px solid transparent;border-top-color:#fff3cf}
 #yelp[hidden]{display:none}
+@media(max-width:720px){.corner{left:calc((740px - 94vw)/2 + 10px)}}
 </style>
 <header><b><i>☾</i> Graveyard Shift</b><button onclick="journal()" id=book>My review</button><select id=shift aria-label="Recorded shift"></select><button id=sound>♫ Off</button><button id=motion>Ⅱ Motion</button></header>
 <main><div class="row hero"><div><div class=eyebrow>✦　NISHA & THE MIDNIGHT GUILD　✦</div><h1>Morning Gathering</h1><span id=stamp></span></div><span class=spacer></span><button class=primary onclick="recap()">▶ Watch 42s recap</button><button onclick="brief(1)">1-minute summary</button></div>
@@ -126,7 +127,7 @@ if(!air)oval(x,y,11,2,'#32244077')
 r(-6,-5+step,5,6,ink);r(1,-5-step,5,6,ink);y+=b
 if([0,1,4,6].includes(j))r(-10,-18,20,14,hair)
 r(-8,-13,16,10,ink);r(-7,-12,14,8,col);r(-4,-9,8,5,'#ffffff60');r(-1,-10,2,3,cream)
-let wave=air||selected===j||village.hover===j&&c===ctx||j===0&&!ended
+let wave=air||selected===j||(village.hover===j||village.cheer>0)&&c===ctx||j===0&&!ended
 r(7,-9-(wave?4+b:0),4,5,skin);r(-10,-9,4,4,skin)
 r(-10,-22,20,11,ink);r(-8,-25,16,16,ink);r(-8,-22,16,11,skin);r(-10,-22,3,7,hair);r(7,-22,3,7,hair)
 r(-9,-24,18,6,hair);r(-7,-26,14,3,hair);r(-7,-20,5,4,hair);r(-3,-20,4,2,hair)
@@ -154,6 +155,7 @@ spots.forEach((a,j)=>{
 let k=Math.min(1,Math.max(0,dawn*1.5-j*.07)),x=a+(1-k)*14*Math.sin(j+1),y=129+k*(j===0?49:42)+Math.sin(t+j)*1.2
 if(focusRole===j)y-=9
 if(village.hover===j&&!quiet)y-=8*Math.abs(Math.sin(t*5))
+else if(village.cheer>0&&!quiet)y-=7*Math.abs(Math.sin(t*6+j))
 if(ended){x+=j%2?7:-7;y+=j===4?7:2}
 else if(focusRole===j&&$('time').value<10000){x+=Math.sin(t*2)*9;y-=6*Math.abs(Math.sin(t*2))}
 if(carried(j,x,y)){x=village.toys[j].x;y=village.toys[j].y}
@@ -211,7 +213,7 @@ oval(300,y,28,28,'#fffbd0')
 for(let i=0;i<80;i++){let a=rand(600),b=rand(43);if(i%9===0)star(a,b,cream);else rect(a,b,1,1,'#fff1d7')}
 for(let i=0;i<13;i++)cloud((i*54+t*1.9)%705-90,15+rand(46),28+rand(35))
 for(let i=0;i<22;i++)rect(rand(580),44+rand(28),11+rand(42),2,'#ffdfac70')
-for(let i=0;i<9;i++){let x=(t*8+i*8+235)%670-30,b=32+Math.sin(i)*7+Math.sin(t+i)*2;rect(x,b,2,2,ink);branch(x-3,b+Math.sin(t*5+i)*2,x,b,ink);branch(x+4,b+Math.sin(t*5+i)*2,x+1,b,ink)}
+for(let i=0;i<9;i++){let x=(t*8+i*8+235)%670-30,b=32+Math.sin(i)*7+Math.sin(t+i)*2;[x,b]=flee(i,x,b);rect(x,b,2,2,ink);branch(x-3,b+Math.sin(t*5+i)*2,x,b,ink);branch(x+4,b+Math.sin(t*5+i)*2,x+1,b,ink)}
 for(let i=0;i<11;i++){let x=i*64-13;ridge(x,41+rand(23)+20*Math.sin(Math.PI*x/600),73,57,'#ba688a')}
 c.restore()
 for(let j=0;j<2;j++)for(let x=0;x<600;x+=2){let y=58+17*j+Math.sin(x/25+j)*8+Math.cos(x/17)*6+20*Math.sin(Math.PI*x/600)+rand(4);rect(x,y,2,94,['#855786','#464879'][j])}
@@ -271,7 +273,7 @@ for(let i=0;i<6;i++)blossom(x+sign*(i*18),30-i*9+rand(9),18,2)}
 for(let i=0;i<65;i++){let a=(rand(620)+t*7+Math.cos(t+i)*4)%620-10,y=(rand(220)+t*(4+i%5))%220;rect(a,y,2+Math.round(Math.sin(t+i)),2,i%2?'#ffc7ac':'#ffe7a3')}
 if(dawn<1)rect(0,0,600,220,'rgba(32,24,80,'+(.72*(1-dawn))+')')
 }
-// The village answers back. Light and particles go on top; nothing in the painted scene moves.
+// The village answers back. Light and particles go on top; the painted scene stays as it was.
 const village={x:-1,y:-1,house:0,hover:-1,duck:0,last:0,seed:91,bits:[],rings:[],flowers:[],flies:[],glow:[0,0,0,0,0,0,0],
 wide:[0,25,30,21,22,17,25],tall:[0,30,25,31,28,50,29],sign:document.createElement('div')}
 village.sign.id='sign'
@@ -301,6 +303,7 @@ if(overSun(x,y))return
 if(j){village.sign.hidden=true;village.house=0;visit(j);return}
 if(quiet)return
 if(onWater(x,y))splash(x,y)
+else if(leafy(x,y))shake(x,y)
 else if(y<96)toss(x,Math.max(y+46,118),0,-5,Math.max(8,(Math.max(y+46,118)-y)/5),'#fff3b8',{fall:0,rocket:true})
 else if(y>126)plant(x,y)})
 $('secret').addEventListener('click',()=>{if(!quiet)splash(569,206)})
@@ -339,7 +342,7 @@ else rect(b.x,b.y,b.size,b.size,b.color)
 if(b.trail){c.globalAlpha*=.4;rect(b.x-b.vx*2.4,b.y-b.vy*2.4,b.size,b.size,b.color);c.globalAlpha*=.5;rect(b.x-b.vx*4.6,b.y-b.vy*4.6,1,1,b.color)}
 if(b.rocket){c.globalAlpha=.5;rect(b.x,b.y+3,2,7,'#ffb35c')}
 c.globalAlpha=1;return true})}
-function awake(){return !quiet&&(watching||village.x>=0||village.bits.length+village.rings.length>0||village.toys.some(p=>p.mode)||Math.abs(village.dusk-village.duskTo)>.01)}
+function awake(){return !quiet&&(watching||village.x>=0||village.bits.length+village.rings.length>0||village.toys.some(p=>p.mode)||village.cheer>0||village.stray.some(s=>Math.abs(s[0])>1)||Math.abs(village.dusk-village.duskTo)>.01)}
 // Playtime: carry a guide, throw them, and they walk home. Pull the sun down for night.
 Object.assign(village,{dt:1,clock:0,dusk:0,duskTo:0,grab:null,dragged:false,rub:0,invited:false,yelp:document.createElement('div'),yelpFor:-1,yelpLeft:0,
 toys:guild.map(()=>({mode:'',x:0,y:0,vx:0,vy:0,turn:0,spin:0,wait:0,floor:0,hx:0,hy:0,dizzy:0,cool:0}))})
@@ -349,34 +352,45 @@ const lifted=['Whoa! Who’s on watch?','I can see the castle!','Careful, I’m 
 const puppet=document.createElement('canvas');puppet.width=puppet.height=72
 const puppetPen=puppet.getContext('2d')
 const lampPosts=[16,102,180,254,347,414,497,584]
-village.tick=function(){const now=performance.now();this.dt=Math.min(2.5,(now-(this.clock||now))/40);this.clock=now;this.dusk+=(this.duskTo-this.dusk)*Math.min(1,.11*this.dt);if(watching||quiet)for(const p of this.toys)p.mode=''}
+village.tick=function(){const now=performance.now();this.dt=Math.min(2.5,(now-(this.clock||now))/40);this.clock=now;this.dusk+=(this.duskTo-this.dusk)*Math.min(1,.11*this.dt);if(watching||quiet)for(const p of this.toys){p.mode='';p.knocked=false}}
 function shout(j,line,time=48){const v=village;if(!v.yelp.isConnected)$('cast').append(v.yelp);v.yelp.textContent=line;v.yelp.hidden=false;v.yelpFor=j;v.yelpLeft=time}
 function sunDrop(){return c===ctx?village.dusk*62:0}
 function gaze(x){return c===ctx&&village.x>=0?village.x>x+7?2:village.x<x-7?0:1:0}
+village.stray=Array.from({length:9},()=>[0,0]);village.cheer=0
+function flee(i,x,y){
+const v=village,s=v.stray[i];if(c!==ctx||quiet||watching)return [x,y]
+const a=x+s[0]-v.x,b=y+s[1]-v.y,d=Math.hypot(a,b)||1
+if(v.x>=0&&d<42){s[0]+=a/d*6*v.dt;s[1]+=b/d*4*v.dt}else{s[0]*=1-.03*v.dt;s[1]*=1-.03*v.dt}
+s[1]=Math.max(6-y,Math.min(74-y,s[1]));return [x+s[0],y+s[1]]}
+function leafy(x,y){return y<52&&(x<112||x>488)||y>92&&y<124&&!houseAt(x,y)&&!onWater(x,y)&&(x<200||x>400)}
+function shake(x,y){for(let i=0;i<26;i++)toss(x+dice(26,-26),y+dice(12,-10),dice(.7,-.7),dice(.4,-.5),70+dice(30),['#ff9fb4','#ffc7ac','#ffe0d2'][i%3],{fall:.012,sway:true});fx('paper')}
+function applause(){village.cheer=40;village.toys.forEach((p,j)=>{if(!p.mode)for(let i=0;i<4;i++)toss(p.hx+dice(6,-6),p.hy-30,dice(1,-1),dice(-1,-2),30,['#ffd36e','#94f2d4','#ff9fc4','#d9a5ff'][i],{fall:.07})});tone(6)}
+function walls(p){const s=sky.getBoundingClientRect(),r=$('scene').getBoundingClientRect(),k=600/s.width;p.low=Math.min(p.x,Math.max(14,(r.left-s.left)*k+12));p.high=Math.max(p.x,Math.min(586,(r.right-s.left)*k-12))}
 function dust(x,y,n){for(let i=0;i<n;i++)toss(x+dice(8,-8),y,dice(1.5,-1.5),dice(-.2,-1),15,'#f7dcae',{fall:.05})}
 function hearts(x,y){toss(x+dice(9,-9),y-30,dice(.3,-.3),-.9,32,'#ff7f9f',{fall:-.004,heart:true})}
-function launch(j,x,y,vx,vy){const p=village.toys[j];Object.assign(p,{mode:'fly',x,y,vx:Math.max(-13,Math.min(13,vx)),vy:Math.max(-13,Math.min(13,vy)),spin:Math.max(-.32,Math.min(.32,vx*.035)),cool:6,dizzy:Math.hypot(vx,vy)>5?1:0});p.floor=Math.min(210,Math.max(p.hy,y))}
+function launch(j,x,y,vx,vy){const p=village.toys[j];Object.assign(p,{mode:'fly',x,y,vx:Math.max(-13,Math.min(13,vx)),vy:Math.max(-13,Math.min(13,vy)),spin:Math.max(-.32,Math.min(.32,vx*.035)),cool:6,dizzy:Math.hypot(vx,vy)>5?1:0});p.floor=Math.min(210,Math.max(p.hy,y));p.hot=false;p.knocked=true;walls(p)}
 function bump(j,p){
 if(Math.hypot(p.vx,p.vy)<2.4)return
-village.toys.forEach((q,k)=>{if(k===j||q.mode==='held'||q.cool>0)return
+village.toys.forEach((q,k)=>{if(k===j||q.mode==='held'||q.knocked||q.cool>0)return
 const x=q.mode?q.x:q.hx,y=q.mode?q.y:q.hy
 if(Math.abs(x-p.x)<16&&Math.abs(y-p.y)<25){launch(k,x,y,p.vx*.65,-2.6-Math.abs(p.vx)*.18);p.vx*=.6;p.cool=4;shout(k,'Oof!',26);dust(x,y-8,5);fx('tick')}})}
 function touchdown(j,p){
 if(onWater(p.x,p.y)){splash(p.x,p.y);p.mode='rest';p.wait=26;p.turn=0;p.dizzy=0;shout(j,'Splash! Hello, Byte.');return}
 const hard=p.vy
 if(hard>1.9){p.vy=-hard*.46;p.vx*=.72;p.spin*=.55;dust(p.x,p.floor,Math.min(9,Math.round(hard*1.5)));fx('tick');return}
-Object.assign(p,{mode:'rest',vx:0,vy:0,turn:0,wait:p.dizzy?52:18});dust(p.x,p.floor,3);if(p.dizzy)shout(j,landing[j],56)}
+Object.assign(p,{mode:'rest',vx:0,vy:0,turn:0,wait:p.dizzy?52:18});dust(p.x,p.floor,3);if(p.dizzy){shout(j,landing[j],56);applause()}}
 function carried(j,hx,hy){
 const p=village.toys[j],dt=village.dt;p.hx=hx;p.hy=hy;p.cool=Math.max(0,p.cool-dt)
 if(!p.mode||quiet)return false
 if(p.mode==='held'){const x=village.x,y=Math.min(212,village.y+25),pull=(x-p.x)/Math.max(.4,dt);p.x=x;p.y=y;p.turn+=(Math.max(-1,Math.min(1,pull*.13))-p.turn)*.3}
 if(p.mode==='fly'){
 p.vy+=.44*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.turn+=p.spin*dt
-if(p.x<14||p.x>586){p.x=Math.max(14,Math.min(586,p.x));p.vx*=-.62;p.spin*=-1;fx('tick')}
+if(p.x<p.low||p.x>p.high){p.x=Math.max(p.low,Math.min(p.high,p.x));p.vx*=-.62;p.spin*=-1;fx('tick')}
 if(p.y<34){p.y=34;p.vy=Math.abs(p.vy)*.3}
+if(!p.hot&&overSun(p.x,p.y-16)){p.hot=true;shout(j,village.duskTo<.5?'Hot! Hot! Hot!':'One small step!',44);for(let i=0;i<14;i++)toss(p.x,p.y-14,dice(2,-2),dice(1.4,-2),24,i%2?'#ffd36e':'#ff9d5c',{trail:true})}
 bump(j,p);if(p.y>=p.floor&&p.vy>0){p.y=p.floor;touchdown(j,p)}}
 else if(p.mode==='rest'){p.wait-=dt;if(p.wait<=0)p.mode='home'}
-else if(p.mode==='home'){const a=hx-p.x,b=hy-p.y,d=Math.hypot(a,b),s=1.9*dt;if(d<=s+1){p.mode='';p.dizzy=0}else{p.x+=a/d*s;p.y+=b/d*s}}
+else if(p.mode==='home'){const a=hx-p.x,b=hy-p.y,d=Math.hypot(a,b),s=1.9*dt;if(d<=s+1){p.mode='';p.dizzy=0;p.knocked=false}else{p.x+=a/d*s;p.y+=b/d*s}}
 return Boolean(p.mode)}
 function playtime(t){
 if(quiet)return
@@ -386,7 +400,7 @@ if(!air){person(j,x,y,t+j,p.mode==='home');if(p.mode==='rest'&&p.dizzy)for(let i
 const floor=p.mode==='held'?Math.max(p.hy,y):p.floor,w=Math.max(4,11-Math.round((floor-y)/18));oval(x,floor,w,2,'#32244066')
 const pen=c;c=puppetPen;c.clearRect(0,0,72,72);person(j,36,52,t*1.6,true,true);c=pen
 c.save();c.imageSmoothingEnabled=false;c.translate(x,y-16);c.rotate(p.turn);c.drawImage(puppet,-36,-36);c.restore()})
-const v=village;v.yelpLeft-=v.dt
+const v=village;v.yelpLeft-=v.dt;v.cheer=Math.max(0,v.cheer-v.dt)
 if(v.yelpLeft<=0||v.yelpFor<0)v.yelp.hidden=true
 else{const p=v.toys[v.yelpFor],x=p.mode?p.x:p.hx,y=p.mode?p.y:p.hy;v.yelp.style.left=Math.max(12,Math.min(88,x/6))+'%';v.yelp.style.top=Math.max(14,(y-37)/2.2)+'%'}}
 function nightfall(t){
@@ -420,6 +434,7 @@ if(g.sun){v.duskTo=v.dragged?v.duskTo>.45?1:0:g.from?0:1;v.dragged=true;tone(v.d
 g.button.classList.remove('carried');if(!v.dragged)return
 const last=g.trail.at(-1),old=g.trail.find(a=>last[0]-a[0]<110)||last,ms=Math.max(16,last[0]-old[0]),p=v.toys[g.j]
 launch(g.j,p.x,p.y,(last[1]-old[1])/ms*40,(last[2]-old[2])/ms*40);if(p.dizzy)shout(g.j,'Wheee!',30)}
+sky.addEventListener('touchstart',e=>{const [x,y]=track(e.touches[0]);if(!quiet&&!watching&&overSun(x,y))e.preventDefault()},{passive:false})
 addEventListener('pointerup',letGo);addEventListener('pointercancel',letGo)
 $('scene').addEventListener('click',e=>{if(village.dragged){village.dragged=false;e.stopPropagation();e.preventDefault()}},true)
 
@@ -707,7 +722,7 @@ const reasons=[...byReason].sort((a,b)=>b[1].length-a[1].length)
 if(priority)mode=4+reasons.length
 const filters=[['All',items],...starLabels.map((t,i)=>[t,items.filter(r=>starKind(r)===i)]),...reasons,...repeats.map(([name,a])=>[name.slice(repo.length+3),a])]
 show(0,repo==='unknown'?'Unassigned':repo,'<div id=universe></div>',()=>{
-box.classList.add('galaxyView');$('role').textContent='Galaxy of Projects'
+box.classList.add('galaxyView');$('role').textContent='Galaxy of Projects';$('steps').hidden=true
 $('universe').style.setProperty('--planet',worlds[id%10][4])
 $('universe').innerHTML='<div class="row cosmicHead"><button onclick="back()">← All planets</button><span class=spacer></span><b>'+successText(s)+'</b></div>'+
 '<div class=scopeButtons>'+filters.slice(0,4).map(([key,a],i)=>'<button class="type'+(i-1)+'" '+(!a.length?'disabled':'')+'>'+(i?starSymbols[i-1]+' ':'')+key+' '+a.length+'</button>').join('')+'</div>'+
@@ -1052,7 +1067,7 @@ function stop(){playing=false;$('play').textContent='▶ Replay';$('resume').tex
 function closeBox(){box.classList.remove('galaxyView');stopFilm();clearInterval(timer);box.close();if(watching)$('resume').textContent='▶ Continue';$('stage').replaceChildren();stack=[];current=null;tour=false}
 box.oncancel=e=>{e.preventDefault();closeBox()}
 box.onclick=e=>{if(e.target===box&&e.clientX<box.getBoundingClientRect().left)closeBox()}
-const openers={'Compare nights':'How did this night do next to another one?','Ask the Guild':'Ask us anything about the night.','Around the guild table':'Pick a fix and hear what each of us did.','Test this report':'Try to fool this report. It should catch you.','The guild portrait':'Say cheese! The numbers below are real.'}
+const openers={'The Midnight Times':'Fresh off the press!','Compare nights':'How did this night do next to another one?','Ask the Guild':'Ask us anything about the night.','Around the guild table':'Pick a fix and hear what each of us did.','Test this report':'Try to fool this report. It should catch you.','The guild portrait':'Say cheese! The numbers below are real.'}
 function show(j,title,html,init){
 box.classList.remove('galaxyView')
 stopFilm();clearInterval(timer);stop();say(j);tone(j)
@@ -1088,7 +1103,28 @@ return {p,h,u,rate:pct(p/(p+h)),duration:isFinite(min)?Math.floor(min/60)+'h '+M
 }
 function plainReason(r){let x=r.reason||'';if(r.status==='proven')return 'Tests passed, the planted bugs were caught and SonarQube found no problem.';let m=x.match(/^mutation score ([\d.]+) below ([\d.]+)/);if(m)return 'The tests caught only '+Math.floor(+m[1]*100)+'% of the planted bugs. We need '+Math.floor(+m[2]*100)+'%.';if(/on the changed line itself survived/.test(x))return 'The tests missed a planted bug on the changed line.';if(/not run by any test/.test(x))return 'No test runs the changed line.';if(/no (direct )?mutants|0 of \d+ fake bugs/.test(x))return 'No planted bug could be scored on the changed line.';if(/still present/.test(x))return 'SonarQube still saw the issue after the edit.';if(/^tests failed/.test(x))return 'The project’s own tests failed.';if(/touched other files/.test(x))return 'The edit touched files it shouldn’t have.';if(/gave up/.test(x))return 'The crew couldn’t finish the edit.';if(/crew error/.test(x))return 'The crew hit an error and couldn’t finish.';return x}
 function plainStatus(r){return r.status==='proven'?'Proven':r.status==='refused'?'Turned down':'Unfinished'}
-function plainEvent(e){let n=e[1];if(n==='scout.picked')return 'Picked an issue';if(n==='surgeon.started')return 'Started an edit';if(n==='surgeon.fixed')return 'Finished an edit';if(n==='surgeon.failed')return 'Could not finish an edit';if(n==='prover.tests')return 'Ran the tests';if(n==='prover.mutation')return 'Planted bugs to check the tests';if(n==='prover.sonar')return 'Checked with SonarQube';if(n==='prover.verdict')return 'Made a decision';if(n==='land.landed')return 'Saved a proven fix for review';if(n==='land.confirmed')return 'SonarQube confirmed the fix';if(n==='land.refused')return 'Turned a fix down';if(n==='shift.stopped'||n==='shift.clocked_out')return 'Clocked out';if(/kill|crash/.test(n))return 'The crew was stopped';if(/restart|resum/.test(n))return 'The crew picked up where it left off';if(/error|fail/.test(n))return 'Something went wrong';if(/^drill/.test(n))return 'Fire drill';if(/^report|chronicler/.test(n))return 'Wrote the report';return 'Working'}
+function plainEvent(e){let n=e[1],t=String(e[2]||'');if(/^prover\.(mutation|sonar|tests)$/.test(n)&&/not run/.test(t))return 'Skipped a check';if(/^report\./.test(n)&&/FAIL/.test(t))return 'A report check failed';if(n==='shift.no_model')return 'No AI model available';if(n==='supervisor.stopped')return 'Stopped by a person';if(n==='scout.picked')return 'Picked an issue';if(n==='surgeon.started')return 'Started an edit';if(n==='surgeon.fixed')return 'Finished an edit';if(n==='surgeon.failed')return 'Could not finish an edit';if(n==='prover.tests')return 'Ran the tests';if(n==='prover.mutation')return 'Planted bugs to check the tests';if(n==='prover.sonar')return 'Checked with SonarQube';if(n==='prover.verdict')return 'Made a decision';if(n==='land.landed')return 'Saved a proven fix for review';if(n==='land.confirmed')return 'SonarQube confirmed the fix';if(n==='land.refused')return 'Turned a fix down';if(n==='shift.stopped'||n==='shift.clocked_out')return 'Clocked out';if(/kill|crash/.test(n))return 'The crew was stopped';if(/restart|resum/.test(n))return 'The crew picked up where it left off';if(/error|fail/.test(n))return 'Something went wrong';if(/^drill/.test(n))return 'Fire drill';if(/^report|chronicler/.test(n))return 'Wrote the report';return 'Working'}
+function spoken(e){
+const [,n,raw,id]=e,row=rows.find(r=>r.id===id),file=row?.issue?.file?.split('/').at(-1),at=file?' in '+file:'',num=x=>raw.match(x)
+const said={'scout.picked':'I picked an issue'+at+'.','run.started':'Next fix, please!','run.resumed':'Picking up where we stopped.','surgeon.started':'I asked Tirion to fix an issue'+at+'.','surgeon.fixed':'The edit is ready. Over to Tarka.','surgeon.failed':'I couldn’t finish this edit.','surgeon.reused':'This edit was already done, so I didn’t do it twice.','prover.mutation_started':'I’m planting small bugs to test the tests.','prover.infra_error':'My checking tool had a problem.','prover.rerun':'I’m running the check again.','prover.skipped':'There’s no edit to check.','land.skipped':'There’s nothing to save this time.','land.landed':'Saved to the staging copy.','land.confirmed':'SonarQube confirms this issue is closed.','shift.started':'Good evening! The shift has started.','shift.clock_in':'We’re clocking in and checking what’s already fixed.','shift.coverage':'We’re checking which lines have tests.','scout.adaptive_timing':'I made a note about timing.','supervisor.sweep':'I cleaned up after the crash.','supervisor.stopped':'A person stopped the crew.','shift.no_model':'No AI model was available, so we stopped.','report.pr':'I updated the handover for you.','chronicler.written':'I wrote the morning story.','chronicler.rejected':'My story didn’t pass the check, so I used a template.','drill.started':'Fire drill first. Can we catch bad fixes?','drill.item':'We’re testing ourselves with a practice case.','drill.kill':'We’re cutting the power on purpose.','supervisor.restart':'The crew stopped. I’m starting it again.','shift.stale_lock':'I’m taking over from the crew that stopped.','shift.resumed':'We’re back. Finished steps won’t run again.','memory.written':'I wrote down what we learned.','shift.memory_written':'I wrote down what we learned.','report.written':'The morning report is ready.','run.failed':'Something went wrong on this fix.','step.error':'Something went wrong on this fix.','shift.crew_error':'Something went wrong on this fix.'}
+if(said[n])return said[n]
+const over=(n==='run.finished'||n==='shift.fix_done')&&num(/: (proven|refused|incomplete|nothing to land)/)
+if(over)return {proven:'This fix is done, and it’s proven.',refused:'This fix is done. We turned it down.',incomplete:'This fix isn’t finished.','nothing to land':'This fix ended with nothing to save.'}[over[1]]
+if(/^prover\.(mutation|sonar|tests)$/.test(n)&&/not run/.test(raw))return n==='prover.sonar'?'I didn’t run SonarQube on this one.':n==='prover.tests'?'I didn’t run the tests on this one.':'I didn’t plant bugs for this one.'
+if(n==='report.fact_check')return /FAIL/.test(raw)?'Our check of the report’s numbers failed.':'We checked the report’s numbers.'
+if(n==='report.teamwork')return /FAIL/.test(raw)?'The teamwork check flagged a failed hand-off.':'The teamwork check passed.'
+if(n==='drill.passed'&&/^Drill passed/.test(raw))return 'We passed the drill.'
+if(n==='shift.drill'&&/already done: passed/.test(raw))return 'We’ve already passed the drill.'
+if(n==='shift.stopped')return /deadline/.test(raw)?'Time’s up. We’re stopping.':'The shift has stopped.'
+if(n==='prover.tests'){const k=num(/(\d+) passing/);return / pass/.test(raw)&&k?count(+k[1],'test')+' passed.':'The tests didn’t pass.'}
+if(n==='prover.mutation'){const k=num(/killed (\d+)\/(\d+)/);if(k)return 'The tests caught '+k[1]+' of '+count(+k[2],'planted bug')+'.'}
+if(n==='prover.sonar')return / pass/.test(raw)?'SonarQube says the issue is gone.':'SonarQube didn’t accept this one.'
+if(n==='prover.verdict')return /: proven/.test(raw)?'Proven!':'Not proven, so it won’t go in.'
+if(n==='land.refused')return 'Turned down. '+(row?plainReason(row):'')
+if(n==='scout.memory'){const k=num(/Recalled (\d+)/);if(k)return 'I checked our notes: '+(+k[1]?count(+k[1],'note')+' about this.':'nothing about this yet.')}
+if(n==='shift.clocked_out'){const k=num(/(\d+) proven, (\d+) refused/);if(k)return 'Clocking out: '+k[1]+' proven, '+k[2]+' turned down.'}
+if(n==='shift.target_exhausted'){const k=num(/Target (\S+)/);if(k)return 'No issues left to pick in '+k[1]+'.'}
+return plainEvent(e)+'.'}
 function tech(html){return info('Technical details',html)}
 function stats(){const s=summary(run);$('stats').innerHTML=[[rows.length,'Fixes tried'+(s.u?' · '+s.u+' unfinished':''),'vault()'],[s.p,'Proven','vault(1)'],[s.h,'Turned down','vault(2)'],[s.rate,'Success',DATA.shifts.length>1?'compare()':'constellation()'],[s.duration,'Time worked','tower()']].map(([v,l,a])=>btn('<em>'+v+'</em>'+l,a)).join('')}
 function load(){
@@ -1105,7 +1141,7 @@ let at=start+(end-start)*$('time').value/10000,i=Number.isInteger(exact)?exact:r
 syncWatch(at,i,e);drawRibbon(at);$('clock').textContent=clock(at)+' IST'
 $('event').innerHTML='<b>'+plainEvent(e||['',''])+'</b> · '+sofar.filter(r=>r.status==='proven').length+' proven, '+sofar.filter(r=>r.status==='refused').length+' turned down so far'
 focusRole=watchRole(e)
-if(e&&($('time').value<10000||playing)){clearInterval(typing);selected=focusRole;portrait('avatar',selected);$('speaker').style.color=guild[selected][2];$('speaker').textContent=guild[selected][0]+' · '+clock(e[0]);$('speech').textContent=e[2];$('speech').scrollTop=0;$('speech').onclick=null}
+if(e&&($('time').value<10000||playing)){clearInterval(typing);selected=focusRole;portrait('avatar',selected);$('speaker').style.color=guild[selected][2];$('speaker').textContent=guild[selected][0]+' · '+clock(e[0]);$('speech').textContent=spoken(e);$('speech').scrollTop=0;$('speech').onclick=null}
 if(quiet)draw(1)
 }
 $('time').oninput=()=>{stop();scrub();if(+$('time').value===10000)endWatch()}

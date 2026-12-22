@@ -108,7 +108,7 @@ const reasons=[...byReason].sort((a,b)=>b[1].length-a[1].length)
 if(priority)mode=4+reasons.length
 const filters=[['All',items],...starLabels.map((t,i)=>[t,items.filter(r=>starKind(r)===i)]),...reasons,...repeats.map(([name,a])=>[name.slice(repo.length+3),a])]
 show(0,repo==='unknown'?'Unassigned':repo,'<div id=universe></div>',()=>{
-box.classList.add('galaxyView');$('role').textContent='Galaxy of Projects'
+box.classList.add('galaxyView');$('role').textContent='Galaxy of Projects';$('steps').hidden=true
 $('universe').style.setProperty('--planet',worlds[id%10][4])
 $('universe').innerHTML='<div class="row cosmicHead"><button onclick="back()">← All planets</button><span class=spacer></span><b>'+successText(s)+'</b></div>'+
 '<div class=scopeButtons>'+filters.slice(0,4).map(([key,a],i)=>'<button class="type'+(i-1)+'" '+(!a.length?'disabled':'')+'>'+(i?starSymbols[i-1]+' ':'')+key+' '+a.length+'</button>').join('')+'</div>'+
