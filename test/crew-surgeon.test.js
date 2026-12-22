@@ -69,7 +69,7 @@ test('surgeon commits a one-file fix on the fix branch', async () => {
     );
     assert.equal(git(['status', '--porcelain']), '');
     const [input] = runner.inputs;
-    assert.equal(input.task, buildTirionPrompt(issue));
+    assert.equal(input.task, buildTirionPrompt(issue, [], '', config.targetTestCommand));
     assert.equal(input.profile.id, 'tirion-surgeon');
     assert.deepEqual(input.parent, { agentId: 'surgeon' });
     assert.equal(input.sandbox, sandbox);
@@ -580,6 +580,46 @@ test('buildTirionPrompt names the issue and the limits', () => {
   const prompt = buildTirionPrompt(issue);
   for (const part of ['javascript:S7773', 'src/a.js', 'Line: 3', issue.message, 'Do not commit', 'tests', 'dependencies', 'behaviour identical']) {
     assert.ok(prompt.includes(part), part);
+  }
+});
+
+test('buildTirionPrompt includes the target test command with shell quoting', () => {
+  const luxon = buildTirionPrompt(issue, [], '', ['env', 'TZ=America/New_York', 'node_modules/.bin/jest', '--ci']);
+  assert.equal((luxon.match(/env TZ=America\/New_York node_modules\/.bin\/jest --ci/g) ?? []).length, 1);
+
+  const command = ['printf', '%s\\n', "space and it's"];
+  const prompt = buildTirionPrompt(issue, [], '', command);
+  const line = prompt.split('\n').find((part) => part.startsWith('- If you run tests, run exactly this command'));
+  const shellLine = line.slice(line.indexOf(': ') + 2);
+  assert.equal(execFileSync('sh', ['-c', shellLine], { encoding: 'utf8' }), "space and it's\n");
+});
+
+test('buildTirionPrompt is unchanged when no test command is provided', () => {
+  assert.equal(buildTirionPrompt(issue), buildTirionPrompt(issue, [], '', []));
+});
+
+test('surgeon sends the target test command on the first and repair runs', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const targetConfig = { ...config, targetTestCommand: Object.freeze(['env', 'TZ=America/New_York', 'node_modules/.bin/jest', '--ci']) };
+    const runner = {
+      inputs: [],
+      calls: 0,
+      async run(input) {
+        this.inputs.push(input);
+        this.calls += 1;
+        if (this.calls === 2) await fixA(dir)();
+        return this.calls === 1
+          ? { status: 'completed', exitCode: 0, stdout: JSON.stringify({ outcome: { status: 'incomplete', reason: 'recovery_exhausted' } }) }
+          : { status: 'completed', exitCode: 0, stdout: JSON.stringify({ outcome: { status: 'success' } }) };
+      },
+    };
+    const out = await surgeon({ issue, config: targetConfig, git, runner, sandbox });
+    assert.equal(out.ok, true, out.reason);
+    assert.equal(runner.inputs.length, 2);
+    for (const input of runner.inputs) assert.match(input.task, /env TZ=America\/New_York node_modules\/.bin\/jest --ci/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
 

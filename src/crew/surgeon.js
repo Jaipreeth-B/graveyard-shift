@@ -88,6 +88,17 @@ function redactSensitive(text) {
     .replace(/((?:api[_-]?key|token|secret|password)["']?\s*[:=]\s*["']?)[^"'\s,}]+/gi, '$1[REDACTED]');
 }
 
+function shellQuoteArg(arg) {
+  const value = String(arg);
+  return /^[A-Za-z0-9_.\/:=,@%+\-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+function formatTestCommand(testCommand) {
+  return Array.isArray(testCommand) && testCommand.length > 0
+    ? testCommand.map(shellQuoteArg).join(' ')
+    : null;
+}
+
 function evidenceText(value) {
   if (value && typeof value === 'object') {
     for (const key of ['error', 'reason', 'message', 'detail']) {
@@ -128,8 +139,10 @@ export function buildMemoryNotes(recalledMemories, file) {
  * The instruction Tirion receives on stdin for one SonarQube issue.
  * @param {{rule: string, file: string, line: number, message: string, key?: string}} issue
  * @param {string[]|string} [notes] Optional notes from past nights (max 5 lines)
+ * @param {string} [repairInstruction] Optional focused recovery instruction
+ * @param {string[]} [testCommand] Target-specific test command as argv
  */
-export function buildTirionPrompt(issue, notes = [], repairInstruction = '') {
+export function buildTirionPrompt(issue, notes = [], repairInstruction = '', testCommand = []) {
   const noteLines = Array.isArray(notes)
     ? notes.slice(0, 5)
     : typeof notes === 'string' && notes
@@ -169,6 +182,11 @@ export function buildTirionPrompt(issue, notes = [], repairInstruction = '') {
   parts.push('- Keep behaviour identical: no refactoring, renaming, reformatting or unrelated fixes.');
   parts.push('- Do not edit tests, configuration, package manifests, lockfiles or dependencies.');
   parts.push('- Do not install anything.');
+  const formattedTestCommand = formatTestCommand(testCommand);
+  if (formattedTestCommand) {
+    parts.push(`- If you run tests, run exactly this command from the repository root: ${formattedTestCommand}`);
+    parts.push('- Do not use `npm test` or other test scripts: they can fail here for reasons unrelated to your change.');
+  }
   parts.push('- Do not commit, and do not run git commands that change history or branches (commit, reset, rebase, checkout, stash, push).');
   parts.push('- Leave the change uncommitted in the working tree; it will be reviewed and committed for you.');
 
@@ -438,7 +456,7 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
     }
     try {
       const res = await agentRunner.run({
-        task: buildTirionPrompt(issue, notes, repairInstruction),
+        task: buildTirionPrompt(issue, notes, repairInstruction, config.targetTestCommand),
         profile: tirionProfile(config, config.targetDir, { profile: prof, model: mod }),
         sandbox: box,
         trace,
