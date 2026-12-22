@@ -11,7 +11,10 @@ assert.equal(await p.evaluate(()=>box.open),false,'throwing a guide must not ope
 await p.waitForFunction(()=>village.toys.every(t=>!t.mode),null,{timeout:20000})
 await p.evaluate(()=>{launch(3,400,80,-9,-4);launch(5,290,90,6,-5)});await p.waitForFunction(()=>village.toys.every(t=>!t.mode),null,{timeout:20000})
 await p.click('#p2');assert.equal(await p.evaluate(()=>box.open),true);await p.evaluate(()=>closeBox())
-await drag(p,at(300,46),at(300,106));await p.waitForFunction(()=>village.dusk>.9)
+await drag(p,at(300,46),at(300,106));await p.waitForFunction(()=>village.dusk>.9&&village.rise===1)
+assert(await p.evaluate(()=>village.lanterns.length===rows.filter(r=>r.status==='proven').length&&village.lanterns.every(l=>rows[l.row].status==='proven')),'one lantern for each proven fix')
+let light=await p.evaluate(()=>({x:village.lanterns[4].x,y:village.lanterns[4].y,id:rows[village.lanterns[4].row].id}));await p.mouse.click(...at(light.x,light.y))
+assert((await p.textContent('#title')).includes(light.id),'a lantern opens its own proof');await p.evaluate(()=>closeBox())
 await p.mouse.click(...at(262,34));await p.waitForFunction(()=>village.dusk<.1)
 let hand=await page({viewport:{width:390,height:844},hasTouch:true,isMobile:true}),cdp=await hand.p.context().newCDPSession(hand.p)
 let swipe=async(a,b)=>{let send=(type,q)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:q?[{x:q[0],y:q[1],id:1}]:[]});await send('touchStart',a);for(let i=1;i<9;i++){await send('touchMove',[a[0]+(b[0]-a[0])*i/8,a[1]+(b[1]-a[1])*i/8]);await hand.p.waitForTimeout(16)}await send('touchEnd')}

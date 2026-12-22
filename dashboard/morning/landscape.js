@@ -94,12 +94,11 @@ for(let i=0;i<12;i++){let x=258+i*7;rect(x,122,2,1,'#ffe8bc')}
 for(let i=0;i<140;i++){let x=rand(530),y=196+rand(24);rect(x,y,2,6,'#407357');star(x,y,['#fff4bd','#ff8ba3','#ed755b'][i%3])}
 oval(591,214,68,25,'#316577');oval(591,215,65,25,'#55bdb5')
 for(let i=0;i<30;i++)rect(545+rand(57)+Math.sin(t+i)*3,196+rand(23),8,1,'#a6ebca')
-let q=566+Math.sin(t/2)*10,b=201+Math.sin(t*2)-duckHop()
-rect(q,b,10,5,cream);rect(q+7,b-4,5,6,cream);rect(q+12,b-1,3,2,'#ffad56');rect(q+10,b-3,1,1,ink)
+floatDuck(566+Math.sin(t/2)*10+(c===ctx?village.swim:0),201+Math.sin(t*2)-duckHop())
 for(let x of [1,26,52,84,106,214,330,477,523,604])blossom(x,226,11,1)
 for(let x of [0,600]){let sign=x? -1:1;branch(x,79,x+sign*16,27,ink,8);branch(x,54,x+sign*61,4,ink,6)
 for(let i=0;i<6;i++)blossom(x+sign*(i*18),30-i*9+rand(9),18,2)}
-for(let i=0;i<65;i++){let a=(rand(620)+t*7+Math.cos(t+i)*4)%620-10,y=(rand(220)+t*(4+i%5))%220;rect(a,y,2+Math.round(Math.sin(t+i)),2,i%2?'#ffc7ac':'#ffe7a3')}
+for(let i=0;i<65;i++){let a=(rand(620)+t*7+Math.cos(t+i)*4+windy())%620-10,y=(rand(220)+t*(4+i%5))%220;rect(a,y,2+Math.round(Math.sin(t+i)),2,i%2?'#ffc7ac':'#ffe7a3')}
 if(dawn<1)rect(0,0,600,220,'rgba(32,24,80,'+(.72*(1-dawn))+')')
 }
 // The village answers back. Light and particles go on top; the painted scene stays as it was.
@@ -115,8 +114,8 @@ function toss(x,y,vx,vy,life,color,more={}){if(village.bits.length<150)village.b
 function burst(x,y){
 const set=[['#fff3b8','#ffd36e','#ff9d5c'],['#fff0fb','#ff9fc4','#e36bb0'],['#f2fff8','#94f2d4','#4fc3c9']][Math.floor(dice(3))]
 for(let i=0;i<46;i++){const a=Math.PI*2*i/46+dice(.1),v=(i%2?1.05:1.75)+dice(.3);toss(x,y,Math.cos(a)*v,Math.sin(a)*v,30+dice(14),set[i%3],{fall:.028,trail:true})}
-village.flash={x,y,age:0};tone(6)}
-function splash(x,y){for(let i=0;i<3;i++)village.rings.push({x,y,age:-i*7});for(let i=0;i<7;i++)toss(x,y,dice(.9,-.9),dice(-.6,-1.6),18,'#dffcf4',{fall:.13,size:1});if(x>520)village.duck=1;fx('tick')}
+village.flash={x,y,age:0};hear('burst')}
+function splash(x,y){for(let i=0;i<3;i++)village.rings.push({x,y,age:-i*7});for(let i=0;i<7;i++)toss(x,y,dice(.9,-.9),dice(-.6,-1.6),18,'#dffcf4',{fall:.13,size:1});hear('splash');if(x>520){village.duck=1;callDuck(x);hear('quack')}}
 function plant(x,y){for(let i=0;i<4;i++)village.flowers.push({x:x+dice(17,-17),y:Math.min(214,y+dice(6,-4)),age:-i*4,color:['#ff8ba3','#fff4bd','#d9a5ff','#ffb35c'][Math.floor(dice(4))]});village.flowers.splice(0,village.flowers.length-48);fx('tick')}
 function track(e){const b=sky.getBoundingClientRect();return [(e.clientX-b.left)*600/b.width,(e.clientY-b.top)*220/b.height]}
 $('scene').addEventListener('pointermove',e=>{
@@ -127,13 +126,14 @@ v.sign.hidden=!v.house
 if(v.house){if(!v.sign.isConnected)$('cast').append(v.sign);v.sign.textContent=rooms[v.house]+' →';v.sign.style.left=spots[v.house]/6+'%';v.sign.style.top=(step(v.house)-v.tall[v.house]-33)/2.2+'%'}})
 $('scene').addEventListener('pointerleave',()=>{village.x=-1;village.house=0;village.sign.hidden=true})
 sky.addEventListener('click',e=>{
-const [x,y]=track(e),j=houseAt(x,y)
+const [x,y]=track(e),j=houseAt(x,y),light=lanternAt(x,y)
+if(light>=0){village.sign.hidden=true;hear('lantern');receipt(village.lanterns[light].row);return}
 if(overSun(x,y))return
 if(j){village.sign.hidden=true;village.house=0;visit(j);return}
 if(quiet)return
 if(onWater(x,y))splash(x,y)
 else if(leafy(x,y))shake(x,y)
-else if(y<96)toss(x,Math.max(y+46,118),0,-5,Math.max(8,(Math.max(y+46,118)-y)/5),'#fff3b8',{fall:0,rocket:true})
+else if(y<96)toss(x,Math.max(y+46,118),0,-5,Math.max(8,(Math.max(y+46,118)-y)/5),'#fff3b8',{fall:0,rocket:true}),hear('rocket')
 else if(y>126)plant(x,y)})
 $('secret').addEventListener('click',()=>{if(!quiet)splash(569,206)})
 for(const [name,on] of [['pointerover',1],['focusin',1],['pointerout',0],['focusout',0]])$('cast').addEventListener(name,e=>{const b=e.target.closest('.person');if(b)village.hover=on?+b.id.slice(1):-1})
@@ -171,7 +171,7 @@ else rect(b.x,b.y,b.size,b.size,b.color)
 if(b.trail){c.globalAlpha*=.4;rect(b.x-b.vx*2.4,b.y-b.vy*2.4,b.size,b.size,b.color);c.globalAlpha*=.5;rect(b.x-b.vx*4.6,b.y-b.vy*4.6,1,1,b.color)}
 if(b.rocket){c.globalAlpha=.5;rect(b.x,b.y+3,2,7,'#ffb35c')}
 c.globalAlpha=1;return true})}
-function awake(){return !quiet&&(watching||village.x>=0||village.bits.length+village.rings.length>0||village.toys.some(p=>p.mode)||village.cheer>0||village.stray.some(s=>Math.abs(s[0])>1)||Math.abs(village.dusk-village.duskTo)>.01)}
+function awake(){return !quiet&&(watching||village.x>=0||village.bits.length+village.rings.length>0||village.toys.some(p=>p.mode)||village.cheer>0||village.rise>0&&village.rise<1||Math.abs(village.wind)>1||Math.abs(village.goal-village.swim)>1||village.stray.some(s=>Math.abs(s[0])>1)||Math.abs(village.dusk-village.duskTo)>.01)}
 // Playtime: carry a guide, throw them, and they walk home. Pull the sun down for night.
 Object.assign(village,{dt:1,clock:0,dusk:0,duskTo:0,grab:null,dragged:false,rub:0,invited:false,yelp:document.createElement('div'),yelpFor:-1,yelpLeft:0,
 toys:guild.map(()=>({mode:'',x:0,y:0,vx:0,vy:0,turn:0,spin:0,wait:0,floor:0,hx:0,hy:0,dizzy:0,cool:0}))})
@@ -181,7 +181,8 @@ const lifted=['Whoa! Who’s on watch?','I can see the castle!','Careful, I’m 
 const puppet=document.createElement('canvas');puppet.width=puppet.height=72
 const puppetPen=puppet.getContext('2d')
 const lampPosts=[16,102,180,254,347,414,497,584]
-village.tick=function(){const now=performance.now();this.dt=Math.min(2.5,(now-(this.clock||now))/40);this.clock=now;this.dusk+=(this.duskTo-this.dusk)*Math.min(1,.11*this.dt);if(watching||quiet)for(const p of this.toys){p.mode='';p.knocked=false}}
+village.tick=function(){const now=performance.now();this.dt=Math.min(2.5,(now-(this.clock||now))/40);this.clock=now;this.dusk+=(this.duskTo-this.dusk)*Math.min(1,.07*this.dt);if(watching||quiet)for(const p of this.toys){p.mode='';p.knocked=false}
+evening()}
 function shout(j,line,time=48){const v=village;if(!v.yelp.isConnected)$('cast').append(v.yelp);v.yelp.textContent=line;v.yelp.hidden=false;v.yelpFor=j;v.yelpLeft=time}
 function sunDrop(){return c===ctx?village.dusk*62:0}
 function gaze(x){return c===ctx&&village.x>=0?village.x>x+7?2:village.x<x-7?0:1:0}
@@ -193,7 +194,7 @@ if(v.x>=0&&d<42){s[0]+=a/d*6*v.dt;s[1]+=b/d*4*v.dt}else{s[0]*=1-.03*v.dt;s[1]*=1
 s[1]=Math.max(6-y,Math.min(74-y,s[1]));return [x+s[0],y+s[1]]}
 function leafy(x,y){return y<52&&(x<112||x>488)||y>92&&y<124&&!houseAt(x,y)&&!onWater(x,y)&&(x<200||x>400)}
 function shake(x,y){for(let i=0;i<26;i++)toss(x+dice(26,-26),y+dice(12,-10),dice(.7,-.7),dice(.4,-.5),70+dice(30),['#ff9fb4','#ffc7ac','#ffe0d2'][i%3],{fall:.012,sway:true});fx('paper')}
-function applause(){village.cheer=40;village.toys.forEach((p,j)=>{if(!p.mode)for(let i=0;i<4;i++)toss(p.hx+dice(6,-6),p.hy-30,dice(1,-1),dice(-1,-2),30,['#ffd36e','#94f2d4','#ff9fc4','#d9a5ff'][i],{fall:.07})});tone(6)}
+function applause(){village.cheer=40;village.toys.forEach((p,j)=>{if(!p.mode)for(let i=0;i<4;i++)toss(p.hx+dice(6,-6),p.hy-30,dice(1,-1),dice(-1,-2),30,['#ffd36e','#94f2d4','#ff9fc4','#d9a5ff'][i],{fall:.07})});hear('cheer')}
 function walls(p){const s=sky.getBoundingClientRect(),r=$('scene').getBoundingClientRect(),k=600/s.width;p.low=Math.min(p.x,Math.max(14,(r.left-s.left)*k+12));p.high=Math.max(p.x,Math.min(586,(r.right-s.left)*k-12))}
 function dust(x,y,n){for(let i=0;i<n;i++)toss(x+dice(8,-8),y,dice(1.5,-1.5),dice(-.2,-1),15,'#f7dcae',{fall:.05})}
 function hearts(x,y){toss(x+dice(9,-9),y-30,dice(.3,-.3),-.9,32,'#ff7f9f',{fall:-.004,heart:true})}
@@ -206,7 +207,7 @@ if(Math.abs(x-p.x)<16&&Math.abs(y-p.y)<25){launch(k,x,y,p.vx*.65,-2.6-Math.abs(p
 function touchdown(j,p){
 if(onWater(p.x,p.y)){splash(p.x,p.y);p.mode='rest';p.wait=26;p.turn=0;p.dizzy=0;shout(j,'Splash! Hello, Byte.');return}
 const hard=p.vy
-if(hard>1.9){p.vy=-hard*.46;p.vx*=.72;p.spin*=.55;dust(p.x,p.floor,Math.min(9,Math.round(hard*1.5)));fx('tick');return}
+if(hard>1.9){p.vy=-hard*.46;p.vx*=.72;p.spin*=.55;dust(p.x,p.floor,Math.min(9,Math.round(hard*1.5)));hear('land');return}
 Object.assign(p,{mode:'rest',vx:0,vy:0,turn:0,wait:p.dizzy?52:18});dust(p.x,p.floor,3);if(p.dizzy){shout(j,landing[j],56);applause()}}
 function carried(j,hx,hy){
 const p=village.toys[j],dt=village.dt;p.hx=hx;p.hy=hy;p.cool=Math.max(0,p.cool-dt)
@@ -234,17 +235,20 @@ if(v.yelpLeft<=0||v.yelpFor<0)v.yelp.hidden=true
 else{const p=v.toys[v.yelpFor],x=p.mode?p.x:p.hx,y=p.mode?p.y:p.hy;v.yelp.style.left=Math.max(12,Math.min(88,x/6))+'%';v.yelp.style.top=Math.max(14,(y-37)/2.2)+'%'}}
 function nightfall(t){
 const k=village.dusk;if(k<.02||watching)return
+sunset(k)
 c.save();c.globalCompositeOperation='multiply';c.fillStyle='rgba(66,58,150,'+.84*k+')';c.fillRect(0,0,600,220);c.restore()
 c.save();c.globalAlpha=k
 for(let i=0;i<54;i++){const x=(i*137+31)%600,y=(i*53+7)%66,on=Math.sin(t*1.3+i*2.1);if(i%9===0&&on>-.2)star(x,y,'#fff6d8');else rect(x,y,1,1,on>0?'#fff3d6':'#b9b2e6')}
-const up=34+(1-k)*44;oval(262,up,17,17,'#fff6cf');oval(269,up-4,14,14,'#3b356e')
-c.globalCompositeOperation='lighter';lamp(262,up,64,'150,150,255',.26)
-for(const x of lampPosts){const f=1+.08*Math.sin(t*7+x);lamp(x,118,34*f,'255,176,84',.62);rect(x-2,115,5,6,'#fff3c4')}
+const up=34+(1-k)*44,moon=k*Math.max(0,(k-.6)/.4);c.globalAlpha=moon;oval(262,up,17,17,'#fff6cf');oval(269,up-4,14,14,'#3b356e')
+c.globalCompositeOperation='lighter';lamp(262,up,64,'150,150,255',.26);c.globalAlpha=k
+lampPosts.forEach((x,i)=>{const lit=lampLit(k,i);if(lit)lamp(x,118,(34+3*Math.sin(t*7+x))*lit,'255,176,84',.62*lit),rect(x-2,115,5,6,'#fff3c4')})
 for(let j=1;j<7;j++)lamp(spots[j],step(j)-12,40,'255,160,76',.36)
-for(let i=0;i<26;i++)rect(250+i*47%22+Math.sin(t+i)*4,90+i*5%30,3+i%6,1,'#8f95ff88')
-c.restore()}
+c.globalAlpha=moon;for(let i=0;i<26;i++)rect(250+i*47%22+Math.sin(t+i)*4,90+i*5%30,3+i%6,1,'#8f95ff88')
+c.restore();lanternSky(t,k)}
 function overSun(x,y){return village.duskTo<.5?Math.hypot(x-300,y-46-village.dusk*62)<30:Math.hypot(x-262,y-34)<21}
-function hint(e,x,y){const v=village;if(v.grab||e.target!==sky||!overSun(x,y))return false;if(!v.sign.isConnected)$('cast').append(v.sign);v.sign.hidden=false;v.sign.textContent=v.duskTo<.5?'Pull me down ↓':'Bring back the sun ↑';v.sign.style.left=(v.duskTo<.5?300:262)/6+'%';v.sign.style.top=(v.duskTo<.5?94:74)/2.2+'%';sky.style.cursor='grab';return true}
+function hint(e,x,y){const v=village;v.over=!v.grab&&e.target===sky?lanternAt(x,y):-1;if(v.grab||e.target!==sky||v.over<0&&!overSun(x,y))return false;if(!v.sign.isConnected)$('cast').append(v.sign);v.sign.hidden=false
+if(v.over>=0){const l=v.lanterns[v.over],row=rows[l.row];v.sign.textContent=row.repo+' · '+row.id+' →';v.sign.style.left=Math.max(14,Math.min(86,l.x/6))+'%';v.sign.style.top=(l.y<30?l.y+27:l.y-8)/2.2+'%';sky.style.cursor='pointer';return true}
+v.sign.textContent=v.duskTo<.5?'Pull me down ↓':'Bring back the sun ↑';v.sign.style.left=(v.duskTo<.5?300:262)/6+'%';v.sign.style.top=(v.duskTo<.5?94:74)/2.2+'%';sky.style.cursor='grab';return true}
 $('scene').addEventListener('pointermove',e=>{
 if(quiet||watching)return
 const v=village,[x,y]=track(e),b=e.target.closest?.('.person');hint(e,x,y)
@@ -259,10 +263,10 @@ if(v.dragged&&g.sun)v.duskTo=Math.max(0,Math.min(1,g.from?1-(108-y)/62:(y-46)/52
 function letGo(e){
 const v=village,g=v.grab;if(!g||e.pointerId!==g.id)return
 v.grab=null;setTimeout(()=>{v.dragged=false},0)
-if(g.sun){v.duskTo=v.dragged?v.duskTo>.45?1:0:g.from?0:1;v.dragged=true;tone(v.duskTo?1:6);return}
+if(g.sun){v.duskTo=v.dragged?v.duskTo>.45?1:0:g.from?0:1;v.dragged=true;hear(v.duskTo?'night':'day');return}
 g.button.classList.remove('carried');if(!v.dragged)return
 const last=g.trail.at(-1),old=g.trail.find(a=>last[0]-a[0]<110)||last,ms=Math.max(16,last[0]-old[0]),p=v.toys[g.j]
-launch(g.j,p.x,p.y,(last[1]-old[1])/ms*40,(last[2]-old[2])/ms*40);if(p.dizzy)shout(g.j,'Wheee!',30)}
+launch(g.j,p.x,p.y,(last[1]-old[1])/ms*40,(last[2]-old[2])/ms*40);if(p.dizzy){shout(g.j,'Wheee!',30);hear('throw')}}
 sky.addEventListener('touchstart',e=>{const [x,y]=track(e.touches[0]);if(!quiet&&!watching&&overSun(x,y))e.preventDefault()},{passive:false})
 addEventListener('pointerup',letGo);addEventListener('pointercancel',letGo)
 $('scene').addEventListener('click',e=>{if(village.dragged){village.dragged=false;e.stopPropagation();e.preventDefault()}},true)

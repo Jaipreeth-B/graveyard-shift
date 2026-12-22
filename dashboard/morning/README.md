@@ -8,6 +8,7 @@
 2. Open **Galaxy of Projects** and choose **Nisha’s Pick**. Open one of the 22 OpenType fixes that were turned down at the same spot to see why. The causes may differ.
 3. Try **Would you ship it?** and compare your review with each recorded decision.
 4. Press **Save for later** on a fix and open **Saved** to download the handover. Open **Midnight Times** for a one-page PDF.
+5. Pull the sun down in the village. One lantern rises for each proven fix, and each lantern opens its proof.
 
 **Night rewind** follows timestamps in the selected shift. Characters, dialogue, sound and lighting illustrate the records. The recovery tower plays separate recorded drills. The XML example and the report challenge operate on illustrations and synthetic copies. Quiz cases drawn from another shift are labeled. Sound starts off. Reduced motion pauses autoplay.
 
