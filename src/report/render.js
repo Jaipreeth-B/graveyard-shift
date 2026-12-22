@@ -272,10 +272,10 @@ export function renderReport(facts, opts = {}) {
         return `The crew tried ${a.tried} issues the forecast called ${kind}: ${a.proven} proven, ${a.refused} refused, ${a.notFinished} not finished.`;
       };
       out.push('', '## Forecast against result', '');
-      out.push(`Measured at ${time(forecast.measuredAt)} (IST): ${forecast.openIssues} open issues; ${forecast.counts.provable} provable, ${forecast.counts.weak} weak, ${forecast.counts.impossible} impossible. Impossible issues were left alone because no fake bug can be planted on those lines.`);
+      out.push(`Measured at ${forecast.measuredAt.slice(0, 10)} ${time(forecast.measuredAt)} (IST): ${forecast.openIssues} issues in the queue; ${forecast.counts.provable} provable, ${forecast.counts.weak} weak, ${forecast.counts.impossible} impossible. Impossible issues were left alone because no fake bug can be planted on those lines. Issues refused on earlier nights are not counted.`);
       if (forecast.accuracy.provable.tried > 0) out.push(accuracy('provable'));
       if (forecast.accuracy.weak.tried > 0) out.push(accuracy('weak'));
-      if (forecast.accuracy.unknown.tried > 0) out.push(`${forecast.accuracy.unknown.tried} tried issues had no forecast.`);
+      if (forecast.accuracy.unknown.tried > 0) out.push(`${plural(forecast.accuracy.unknown.tried, 'tried issue', 'tried issues')} had no forecast.`);
       out.push('', '| Target | Provable | Weak | Impossible | Tried | Proven |', '|---|---:|---:|---:|---:|---:|');
       for (const target of forecast.targets) out.push(`| ${cell(target.name)} | ${target.provable} | ${target.weak} | ${target.impossible} | ${target.tried} | ${target.proven} |`);
       if (forecast.provableRefused.length) {

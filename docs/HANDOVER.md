@@ -107,6 +107,8 @@ Earlier failed/stopped runs are kept honestly in `runs/` (nights 1–3 on Dec 18
 
 **Before the Dec 21 main night (qualification-critical)**
 
+- Before the daytime shift preparation, run `node bin/forecast.js`; never run it while a shift is running.
+
 1. **Wire in dayjs as the 2nd target** — without it the main night cannot show a ≥ 6h log: validator.js ran out of allowed issues at 3h06. Steps:
    - Fork dayjs → `MohanaKrishna090033/dayjs`; SonarQube project (manual, public, long-lived branch regex `(master|night-shift/.*)` or the dev branch name, automatic analysis off); create `night-shift/staging`; operator installs deps + Jest + `@stryker-mutator/jest-runner`; check SonarQube actually flags enough allowed-rule issues on staging first.
    - Make the crew config multi-target: Scout moves to target 2 when target 1 has no allowed issues left; the shift ledger records which target each fix belongs to. Env keys for the second target sit next to the first (no secrets in `night.env`).

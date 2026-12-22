@@ -4,6 +4,8 @@ Deadline-aware proof limits now stop new work before the handover reserve, prese
 
 ## 2026-12-22
 
+Of 148 untried issues, 84 were on lines where no fake bug can be planted, so every try there was wasted. Added the forecast tool, two forecast passes, the forecast-against-result report section, and a clearer `isNaN` rule for Tirion. Tests, the 80% bar, the rule that no fake bug may survive on the changed line, and SonarQube checks did not change. (written by Tirion)
+
 Fixed keep-alive and shift-lock PID reuse by checking crew command identity, and reset the supervisor crash-loop duplicate limit after recorded fix progress. (written by Tirion)
 
 Added Luxon as the 8th target (reserve capacity for the qualifying night). Tests and Stryker pin TZ=America/New_York because Luxon's suite assumes that zone. Qualification on crew 636e397: baseline 1222/1222, 50 eligible S7773 findings, about 21 with direct mutants on the flagged line; one Luna fix (src/impl/digits.js:51) proven and landed on fork staging 9a10321. Lines without direct mutants are expected to be refused by the direct-mutant gate.

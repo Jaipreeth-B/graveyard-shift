@@ -651,11 +651,11 @@ export async function factCheck(reportMarkdown, shiftDir, options = {}) {
       const a = f.accuracy[kind];
       return `The crew tried ${a.tried} issues the forecast called ${kind}: ${a.proven} proven, ${a.refused} refused, ${a.notFinished} not finished.`;
     };
-    compare('printed report: forecast measured line', reportMarkdown.includes(`Measured at ${f.measuredAt.slice(11, 19)} (IST): ${f.openIssues} open issues; ${f.counts.provable} provable, ${f.counts.weak} weak, ${f.counts.impossible} impossible.`), true);
+    compare('printed report: forecast measured line', reportMarkdown.includes(`Measured at ${f.measuredAt.slice(0, 10)} ${f.measuredAt.slice(11, 19)} (IST): ${f.openIssues} issues in the queue; ${f.counts.provable} provable, ${f.counts.weak} weak, ${f.counts.impossible} impossible. Impossible issues were left alone because no fake bug can be planted on those lines. Issues refused on earlier nights are not counted.`), true);
     const accuracyLines = [];
     if (f.accuracy.provable.tried > 0) accuracyLines.push(accuracy('provable'));
     if (f.accuracy.weak.tried > 0) accuracyLines.push(accuracy('weak'));
-    if (f.accuracy.unknown.tried > 0) accuracyLines.push(`${f.accuracy.unknown.tried} tried issues had no forecast.`);
+    if (f.accuracy.unknown.tried > 0) accuracyLines.push(`${f.accuracy.unknown.tried === 1 ? '1 tried issue' : `${f.accuracy.unknown.tried} tried issues`} had no forecast.`);
     compare('printed report: forecast accuracy lines', accuracyLines.every((line) => reportMarkdown.includes(line)), true);
     for (const target of f.targets) compare(`printed report: forecast target ${target.name}`, reportMarkdown.includes(`| ${target.name} | ${target.provable} | ${target.weak} | ${target.impossible} | ${target.tried} | ${target.proven} |`), true);
     compare('printed report: forecast disclaimer', reportMarkdown.includes('The forecast only chooses the order of work; every fix still had to pass the full proof.'), true);

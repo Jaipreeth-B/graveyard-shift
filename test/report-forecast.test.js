@@ -61,7 +61,9 @@ test('the forecast section counts provable, weak, impossible, unknown, proven an
     assert.match(md, /3 provable, 1 weak, 1 impossible/);
     assert.match(md, /The crew tried 2 issues the forecast called provable: 1 proven, 1 refused, 0 not finished\./);
     assert.match(md, /The crew tried 1 issues the forecast called weak: 0 proven, 1 refused, 0 not finished\./);
-    assert.match(md, /1 tried issues had no forecast\./);
+    assert.match(md, /1 tried issue had no forecast\./);
+    assert.match(md, /Measured at 2026-12-22 12:12:34 \(IST\): 5 issues in the queue; 3 provable, 1 weak, 1 impossible\./);
+    assert.match(md, /Issues refused on earlier nights are not counted\./);
     assert.match(md, /\| a \| 2 \| 1 \| 1 \| 3 \| 1 \|/);
     assert.match(md, /\| b \| 1 \| 0 \| 0 \| 1 \| 0 \|/);
   } finally { await f.cleanup(); }
@@ -92,7 +94,7 @@ test('a changed number in the forecast section fails the fact check', async () =
     const pass = await factCheck(md, f.dir, { config });
     assert.equal(pass.passed, true);
     for (const edited of [
-      md.replace('5 open issues', '9 open issues'),
+      md.replace('5 issues in the queue', '9 issues in the queue'),
       md.replace('| a | 2 | 1 | 1 | 3 | 1 |', '| a | 9 | 1 | 1 | 2 | 1 |'),
       md.replace('"provable":3', '"provable":9'),
     ]) assert.equal((await factCheck(edited, f.dir, { config })).passed, false);
