@@ -50,7 +50,7 @@ test('loadConfig() applies defaults and freezes', () => {
   assert.equal(c.targetRepo, 'MohanaKrishna090033/validator.js');
   assert.equal(c.targetMainBranch, 'master');
   assert.equal(c.openPr, true);
-  assert.equal(c.targets.length, 9);
+  assert.equal(c.targets.length, 10);
   assert.equal(c.targets[0].key, 'mohanakrishna090033_validator-night-shift');
   assert.equal(c.targets[0].dir, '/home/x/ns-work/validator.js');
   assert.ok(Object.isFrozen(c));
@@ -117,7 +117,7 @@ test('TARGETS_JSON inline array and file path both parse', async () => {
 
 test('unset TARGETS_JSON uses config/targets.json if present', () => {
   const c = loadConfig({ HOME: '/home/x' });
-  assert.equal(c.targets.length, 9);
+  assert.equal(c.targets.length, 10);
   assert.equal(c.targets[0].key, c.targetProjectKey);
   assert.equal(c.targets[0].dir, c.targetDir);
   assert.equal(c.targets[0].stagingBranch, c.stagingBranch);
@@ -187,7 +187,7 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   const c = loadConfig({ TARGETS_JSON: targetsFile, HOME: '/home/x' });
   const byName = Object.fromEntries(c.targets.map((t) => [t.name, t]));
 
-  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs', 'mathjs', 'PapaParse', 'moment', 'luxon', 'formulajs']);
+  assert.deepEqual(c.targets.map((t) => t.name), ['validator.js', 'opentype.js', 'exceljs', 'dayjs', 'mathjs', 'PapaParse', 'moment', 'luxon', 'formulajs', 'geodesy']);
 
   const opentype = byName['opentype.js'];
   assert.equal(opentype.dir, '/home/x/ns-work/opentype.js');
@@ -258,6 +258,23 @@ test('targets file wires opentype.js and exceljs with custom allowedPaths and pe
   assert.deepEqual(formulajs.allowedRules, ['javascript:S7773']);
   assert.equal(isPathAllowed('src/index.js', formulajs), true);
   assert.equal(isPathAllowed('test/index.test.js', formulajs), false);
+
+  const geodesy = byName.geodesy;
+  assert.equal(geodesy.dir, '/home/x/ns-work/geodesy');
+  assert.equal(geodesy.key, 'mohanakrishna090033_geodesy-night-shift');
+  assert.equal(geodesy.repo, 'MohanaKrishna090033/geodesy');
+  assert.equal(geodesy.stagingBranch, 'night-shift/staging');
+  assert.equal(geodesy.mainBranch, 'master');
+  assert.equal(geodesy.strykerConfigPath.endsWith('config/stryker.geodesy.cjs'), true);
+  assert.deepEqual(geodesy.testCommand, ['node_modules/.bin/mocha', '--exit', 'test/*.js']);
+  assert.deepEqual(geodesy.coverageCommand, ['node_modules/.bin/c8', '--reporter=lcovonly', '--include', '*.js', 'node_modules/.bin/mocha', '--exit', 'test/*.js']);
+  assert.equal(geodesy.sonarTests, 'test');
+  assert.deepEqual(geodesy.allowedPaths, geodesy.sonarSources.split(','));
+  assert.deepEqual(geodesy.allowedRules, ['javascript:S7773']);
+  assert.equal(isPathAllowed('dms.js', geodesy), true);
+  assert.equal(isPathAllowed('test/dms-tests.js', geodesy), false);
+  assert.equal(isPathAllowed('package.json', geodesy), false);
+
   assert.equal(isPathAllowed('src/index.js', exceljs), false);
   assert.equal(isPathAllowed('package.json', exceljs), false);
 
@@ -314,6 +331,15 @@ test('formulajs Stryker config uses the Mocha runner and per-test coverage', () 
   assert.equal(stryker.testRunner, 'mocha');
   assert.equal(stryker.coverageAnalysis, 'perTest');
   assert.deepEqual(stryker.mochaOptions.spec, ['test/**/*.js']);
+});
+
+test('geodesy Stryker config uses the Mocha runner and per-test coverage', () => {
+  const require = createRequire(import.meta.url);
+  const configPath = new URL('../config/stryker.geodesy.cjs', import.meta.url);
+  const stryker = require(fileURLToPath(configPath));
+  assert.equal(stryker.testRunner, 'mocha');
+  assert.equal(stryker.coverageAnalysis, 'perTest');
+  assert.deepEqual(stryker.mochaOptions.spec, ['test/*.js']);
 });
 
 test('TARGETS_JSON entry without sonarSources/sonarTests defaults to src/test', () => {
