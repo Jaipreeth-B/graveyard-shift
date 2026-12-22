@@ -178,7 +178,13 @@ export function buildTirionPrompt(issue, notes = [], repairInstruction = '', tes
 
   parts.push('');
   parts.push('Rules:');
+  if (issue.rule === 'javascript:S7773' && /\b(isNaN|isFinite)\b/.test(issue.message ?? '')) {
+    parts.push('- Global isNaN(x) and isFinite(x) convert x to a number first; Number.isNaN and Number.isFinite do not. To keep behaviour identical write Number.isNaN(Number(x)) or Number.isFinite(Number(x)), unless the code just above makes it certain that x is already a number.');
+  }
   parts.push(`- Change only the file ${issue.file}, and only the lines needed to resolve this issue.`);
+  if (issue.rule === 'javascript:S7773') {
+    parts.push(`- Make only the change that the message above asks for, and only on line ${issue.line}. Other kinds of problem on this line, and the same problem on other lines, have their own ticket: leave them exactly as they are.`);
+  }
   parts.push('- Keep behaviour identical: no refactoring, renaming, reformatting or unrelated fixes.');
   parts.push('- Do not edit tests, configuration, package manifests, lockfiles or dependencies.');
   parts.push('- Do not install anything.');

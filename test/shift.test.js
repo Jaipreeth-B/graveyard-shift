@@ -6,6 +6,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
+import { collectFacts } from '../src/report/facts.js';
+import { factCheck } from '../src/report/fact-check.js';
+import { renderReport } from '../src/report/render.js';
 import { openRunDir } from '../src/run/run-dir.js';
 import { addRefusal, readRefuseList, refusedKeys } from '../src/shift/refuse-list.js';
 import { fullProofDuration, projectProofTiming } from '../src/shift/proof-timing.js';
@@ -75,6 +78,7 @@ function fakeRunOneFix(pool, plan) {
     if (deps.countTirion && deps.surgeon) await deps.surgeon({ issue, config });
     const step = queue.shift() ?? 'proven';
     if (step === 'throw') throw new Error('Omega exploded');
+    if (typeof step === 'string' && step.startsWith('throw:')) throw new Error(step.slice(6));
     if (step === 'fail') return { status: 'failed', runId, state: rd.readState(), workflowStatus: 'failed' };
     if (step === 'gaveup') {
       rd.saveStep('surgeon_fix', { ok: false, reason: 'change too big', tirion: { status: 'refused', usd: 0.1, provider: 'main', model: 'claude-opus-5-5' } });
@@ -355,6 +359,161 @@ test('a missing fix step with a no-model error stops the shift as quota exhausti
     const result = await runShift({ config, deps: deps({ run }), shiftId: SHIFT_ID, options: { stagingScan: false } });
     assert.equal(result.stopReason, 'no model available for configured provider');
     assert.equal(result.counts.crewErrors, 0);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a lost connection resumes the same fix and counts no crew error', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw:fetch failed', 'proven']);
+    const now = clock();
+    const result = await runShift({
+      config,
+      deps: deps({ run, now, sonarIsUp: async () => true, sleep: async (ms) => now.advance(ms) }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false },
+    });
+    assert.deepEqual(run.calls.map((call) => call.runId), ['fix-01', 'fix-01', 'fix-02']);
+    assert.equal(result.counts.crewErrors, 0);
+    assert.equal(result.counts.proven, 1);
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.deepEqual(ledger.connectionWaits.map(({ fix, seconds, back }) => ({ fix, seconds, back })), [{ fix: 'fix-01', seconds: 10, back: true }]);
+    const events = await readLines(join(shiftDir, 'log.jsonl'));
+    assert.equal(events.filter((entry) => entry.event === 'shift.connection_lost').length, 1);
+    assert.equal(events.filter((entry) => entry.event === 'shift.connection_back').length, 1);
+    assert.equal(events.some((entry) => entry.event === 'shift.crew_error'), false);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('three lost connections in a row do not stop the shift', async () => {
+  const { runsDir, config } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw:fetch failed', 'throw:fetch failed', 'throw:fetch failed', 'proven']);
+    const now = clock();
+    const result = await runShift({
+      config,
+      deps: deps({ run, now, sonarIsUp: async () => true, sleep: async (ms) => now.advance(ms) }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false },
+    });
+    assert.notEqual(result.stopReason, '3 crew errors in a row');
+    assert.equal(result.counts.crewErrors, 0);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a fix that loses the connection more than 5 times becomes a normal crew error', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw:fetch failed', 'throw:fetch failed', 'throw:fetch failed', 'throw:fetch failed', 'throw:fetch failed', 'throw:fetch failed', 'throw:fetch failed', 'proven']);
+    const now = clock();
+    const result = await runShift({
+      config,
+      deps: deps({ run, now, sonarIsUp: async () => true, sleep: async (ms) => now.advance(ms) }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false },
+    });
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(ledger.connectionWaits.filter((entry) => entry.fix === 'fix-01').length, 5);
+    assert.equal(ledger.attempts['fix-01'], 2);
+    assert.equal(ledger.fixes.find((fix) => fix.runId === 'fix-01').outcome, 'crew_error');
+    assert.equal(run.calls.at(-1).runId, 'fix-02');
+    assert.equal(result.counts.crewErrors, 2);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('an ordinary crew error with SonarQube up is counted as before', async () => {
+  const { runsDir, config } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw', 'proven']);
+    const now = clock();
+    const result = await runShift({
+      config,
+      deps: deps({ run, now, sonarIsUp: async () => true, sleep: async (ms) => now.advance(ms) }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false },
+    });
+    assert.deepEqual(run.calls.map((call) => call.runId), ['fix-01', 'fix-01', 'fix-02']);
+    assert.equal(result.counts.crewErrors, 1);
+    assert.equal(result.counts.proven, 1);
+    assert.equal((await readJson(join(runsDir, SHIFT_ID, 'shift.json'))).connectionWaits.length, 0);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a connection that never returns still ends with a report on time', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw:fetch failed', 'throw:fetch failed']);
+    const now = clock();
+    let reports = 0;
+    const result = await runShift({
+      config,
+      deps: deps({ run, now, sonarIsUp: async () => false, sleep: async (ms) => now.advance(ms), report: async () => { reports++; } }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false, hours: 1 },
+    });
+    const ledger = await readJson(join(shiftDir, 'shift.json'));
+    assert.equal(result.status, 'finished');
+    assert.ok(now().getTime() <= Date.parse(ledger.deadline));
+    assert.equal(ledger.connectionWaits[0].back, false);
+    assert.equal(reports, 1);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('a restart while waiting resumes the same fix and keeps the count', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const now = clock();
+    const firstRun = fakeRunOneFix(ISSUES.slice(0, 1), ['throw:fetch failed']);
+    await assert.rejects(runShift({
+      config,
+      deps: deps({ run: firstRun, now, sonarIsUp: async () => true, sleep: async () => { throw new Error('killed process'); } }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false },
+    }), /killed process/);
+    const secondRun = fakeRunOneFix(ISSUES.slice(0, 1), ['proven']);
+    await runShift({
+      config,
+      deps: deps({ run: secondRun, now, sonarIsUp: async () => true, sleep: async (ms) => now.advance(ms) }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false },
+    });
+    assert.equal(secondRun.calls[0].runId, 'fix-01');
+    assert.equal(secondRun.calls.some((call) => call.runId === 'fix-02'), true);
+    assert.equal((await readJson(join(shiftDir, 'shift.json'))).connectionWaits.length, 1);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
+});
+
+test('the incident timeline shows the lost and returned connection and the fact check passes', async () => {
+  const { runsDir, config, shiftDir } = await setup();
+  try {
+    const run = fakeRunOneFix(ISSUES.slice(0, 1), ['throw:fetch failed', 'refused']);
+    const now = clock();
+    await runShift({
+      config,
+      deps: deps({ run, now, sonarIsUp: async () => true, sleep: async (ms) => now.advance(ms), report: false }),
+      shiftId: SHIFT_ID,
+      options: { stagingScan: false },
+    });
+    const facts = await collectFacts(shiftDir);
+    const markdown = renderReport(facts);
+    assert.match(markdown, /Connection lost on fix-01/);
+    assert.match(markdown, /Connection is back after 10 s/);
+    const checked = await factCheck(markdown, shiftDir);
+    assert.equal(checked.passed, true, JSON.stringify(checked));
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }

@@ -141,6 +141,8 @@ When one target has no issues left, the shift automatically moves to the next ta
    - The morning report appears in `runs/<shift>/report.md`.
    - The handover PR appears on GitHub target repo (`MohanaKrishna090033/validator.js`).
 
+   Before a shift, run `node bin/forecast.js` in the daytime. It plants fake bugs in today's code and sees whether each project's own tests catch them. The Scout works on provable issues first, weak ones last, and leaves impossible ones alone. The forecast never replaces the proof; the morning report shows forecast against result.
+
 Hard caps protect the night:
 - **Allowed paths**: `src/` only (never `test/`, config, lockfiles, manifests or `.github/`).
 - **Tirion call cap**: 230 calls per shift.

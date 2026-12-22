@@ -4,9 +4,17 @@ Deadline-aware proof limits now stop new work before the handover reserve, prese
 
 ## 2026-12-22
 
+Shifts now wait for SonarQube to reconnect before counting a connection failure as a crew error. The wait leaves enough time for the morning report, resumes the same checkpoint when the connection returns, and records the lost and returned connection in the incident timeline. (written by Tirion)
+
+Surgeon now tells Tirion to make only the change that the message asks for, and only on the flagged line. Other kinds of problem on that line, and the same problem on other lines, have their own ticket: leave them exactly as they are. (written by Tirion)
+
+Of 148 untried issues, 84 were on lines where no fake bug can be planted, so every try there was wasted. Added the forecast tool, two forecast passes, the forecast-against-result report section, and a clearer `isNaN` rule for Tirion. Tests, the 80% bar, the rule that no fake bug may survive on the changed line, and SonarQube checks did not change. (written by Tirion)
+
 Fixed keep-alive and shift-lock PID reuse by checking crew command identity, and reset the supervisor crash-loop duplicate limit after recorded fix progress. (written by Tirion)
 
 Added Luxon as the 8th target (reserve capacity for the qualifying night). Tests and Stryker pin TZ=America/New_York because Luxon's suite assumes that zone. Qualification on crew 636e397: baseline 1222/1222, 50 eligible S7773 findings, about 21 with direct mutants on the flagged line; one Luna fix (src/impl/digits.js:51) proven and landed on fork staging 9a10321. Lines without direct mutants are expected to be refused by the direct-mutant gate.
+
+FormulaJS added because a daytime forecast (Stryker on the unchanged code, judged with the Prover's own rules) found 45 of 94 candidate lines provable; baseline 572/572 tests; in throwaway copies Luna fixed 3 sample lines, each with 572/572 tests and every planted bug on the changed line caught. Nothing landed on the fork yet. (written by Tirion)
 
 On 2026-12-22, Surgeon falsely classified ordinary Tirion result JSON containing numbers such as `429` as a provider limit and stopped when the fallback profile matched the main provider. Limit detection now checks only provider-error fields and requires real limit phrasing, preserving matching evidence in the same-profile fallback reason.
 

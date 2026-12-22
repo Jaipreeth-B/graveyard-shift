@@ -5,15 +5,17 @@ import { fileURLToPath } from 'node:url';
 import { defaultGit, surgeon as realSurgeon } from '../crew/surgeon.js';
 import { spawnExec as realSpawnExec } from '../crew/prover.js';
 import { runScan as realRunScan } from '../sonar/scan.js';
-import { assertRunId, istIso, openRunDir } from '../run/run-dir.js';
+import { assertRunId, istIso, openRunDir, writeAtomicDurable } from '../run/run-dir.js';
 import { runOneFix as realRunOneFix, STEP_IDS } from '../workflow/one-fix.js';
 import { writeShiftReport } from '../report/report.js';
-import { addRefusal, readJsonFile, refusedKeys, writeJsonFileAtomic } from './refuse-list.js';
+import { addRefusal, readJsonFile, readRefuseList, writeJsonFileAtomic } from './refuse-list.js';
+import { excludedKeys, loadForecast, retryKeys } from './forecast.js';
 import { openCrewMemory } from '../crew/memory.js';
 import { policyKeyFor, sourceRevisionFor } from '../config.js';
 import { failureSummary, runDrill as realRunDrill } from '../drill/drill.js';
 import { fullProofDuration, projectProofTiming, REPORT_RESERVE_SECONDS } from './proof-timing.js';
 import { isPidAlive } from './process-identity.js';
+import { isConnectionError, waitForConnection } from './connection.js';
 
 export const DEFAULT_OPTIONS = Object.freeze({ hours: 6.5, maxFixes: null, retryRefused: false, stagingScan: true, drill: 'full' });
 export const MAX_CREW_ERRORS_IN_A_ROW = 3;
@@ -249,7 +251,7 @@ export function adaptiveScoutObservation({ runsDir, issue, history = null, now =
  * Runs (or resumes) one night shift: many crash-safe fixes in <runsDir>/<shiftId>/fix-NN, a ledger (shift.json),
  * a shared refuse-list, a pid lock and a deadline fixed at the first start.
  * @param {{config: object, deps?: {runOneFix?: Function, scan?: Function, git?: Function, now?: () => Date,
- *   onLog?: Function, token?: string, sonarClient?: object, mcpReader?: object, pid?: number,
+ *   onLog?: Function, token?: string, sonarClient?: object, sonarIsUp?: () => Promise<boolean>, sleep?: (ms: number) => Promise<void>, mcpReader?: object, pid?: number,
  *   isPidAlive?: (pid: number) => boolean, report?: Function|false, gh?: Function, runOmega?: Function}, shiftId: string,
  *   options?: {hours?: number, maxFixes?: number|null, retryRefused?: boolean, stagingScan?: boolean}}} args
  *   Other deps are passed through to runOneFix (scout, surgeon, prove, land, ...).
@@ -266,6 +268,8 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     onLog,
     token,
     sonarClient,
+    sonarIsUp,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     pid = process.pid,
     isPidAlive: alive = isPidAlive,
     report = writeShiftReport,
@@ -279,6 +283,8 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     return { status: 'already-finished', counts: done?.counts ?? null, stopReason: done?.stopReason ?? null };
   }
   mkdirSync(dir, { recursive: true });
+  const forecastPath = join(dir, 'forecast.json');
+  const sharedForecastPath = join(config.runsDir, 'forecast.json');
   const log = (event, message, details) => shift.log('shift', event, message, details);
 
   // Lock: one crew per shift.
@@ -313,6 +319,13 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
     }
     log('shift.resumed', message, { fix: pendingId, deadline: ledger.deadline });
   } else {
+    try {
+      if (!existsSync(forecastPath) && existsSync(sharedForecastPath)) {
+        writeAtomicDurable(forecastPath, readFileSync(sharedForecastPath, 'utf8'));
+      }
+    } catch {
+      // Loading below records the unavailable forecast without affecting the shift.
+    }
     const start = now();
     const opts = { ...DEFAULT_OPTIONS, ...Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined)) };
     const policyTargets = Object.fromEntries((config.targets ?? []).map((target) => [target.name, {
@@ -344,14 +357,42 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       tirionCalls: 0,
       spendUsd: 0,
       fallbackSpendUsd: 0,
+      forecastPass: 1,
       provider: 'main',
       attempts: {},
+      connectionWaits: [],
       fixes: [],
     };
     saveLedger();
     log('shift.started', `Shift ${shiftId} started; deadline ${ledger.deadline}`, { deadline: ledger.deadline, options: opts });
   }
+  const loadedForecast = loadForecast(forecastPath);
+  const forecast = loadedForecast?.forecast ?? null;
   const opts = ledger.options;
+  if (loadedForecast?.forecast) {
+    const counts = { provable: 0, weak: 0, impossible: 0, total: 0, targets: {} };
+    for (const [targetName, target] of Object.entries(loadedForecast.forecast.targets)) {
+      const targetCounts = { provable: 0, weak: 0, impossible: 0, total: 0 };
+      for (const issue of Object.values(target?.issues ?? {})) {
+        if (Object.hasOwn(targetCounts, issue?.verdict)) {
+          targetCounts[issue.verdict]++;
+          counts[issue.verdict]++;
+          counts.total++;
+          targetCounts.total++;
+        }
+      }
+      counts.targets[targetName] = targetCounts;
+    }
+    if (!ledger.forecastLogged) {
+      log('shift.forecast', 'Using forecast snapshot', { counts, measuredAt: loadedForecast.forecast.measuredAt });
+      ledger.forecastLogged = true;
+      saveLedger();
+    }
+  } else if (!ledger.forecastLogged) {
+    log('shift.forecast', `No usable forecast${loadedForecast?.reason ? `: ${loadedForecast.reason}` : ''}`);
+    ledger.forecastLogged = true;
+    saveLedger();
+  }
 
   // Clock-in: scan staging so issues fixed in earlier shifts show as closed (first start only).
   const targets = config.targets && config.targets.length
@@ -535,8 +576,9 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
         try { return [JSON.parse(l)]; } catch { return []; }
       })
     : [];
+  const currentPass = ledger.forecastPass ?? 1;
   const exhaustedTargetNames = new Set(
-    shiftLogForResume.filter((l) => l.event === 'shift.target_exhausted' && l.target).map((l) => l.target)
+    shiftLogForResume.filter((l) => l.event === 'shift.target_exhausted' && l.target && (l.pass ?? 1) === currentPass).map((l) => l.target)
   );
   const deferredTargetNames = new Set(
     shiftLogForResume.filter((l) => l.event === 'shift.target_deferred' && l.target).map((l) => l.target)
@@ -553,6 +595,14 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       if (!exhaustedTargetNames.has(name) && !deferredTargetNames.has(name)) return index;
     }
     return -1;
+  };
+  const switchForecastPassIfNeeded = () => {
+    if (!forecast || (ledger.forecastPass ?? 1) !== 1) return -1;
+    ledger.forecastPass = 2;
+    saveLedger();
+    log('shift.forecast_pass', 'Forecast pass 1 exhausted; starting pass 2', { pass: 2 });
+    exhaustedTargetNames.clear();
+    return nextAvailableTargetIndex(0);
   };
   targetIndex = nextAvailableTargetIndex(targetIndex);
 
@@ -580,8 +630,11 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       if (stopReason) break;
 
       if (targetIndex < 0) {
-        stopReason = 'no issues left';
-        break;
+        targetIndex = switchForecastPassIfNeeded();
+        if (targetIndex < 0) {
+          stopReason = 'no issues left';
+          break;
+        }
       }
       activeTarget = targets[targetIndex];
       activeTargetConfig = configForTarget(config, activeTarget);
@@ -597,8 +650,11 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
           deferredTargetNames.add(activeTarget.name);
           targetIndex = nextAvailableTargetIndex((targetIndex + 1) % targets.length);
           if (targetIndex < 0) {
-            stopReason = 'all targets deferred by proof timing';
-            break;
+            targetIndex = switchForecastPassIfNeeded();
+            if (targetIndex < 0) {
+              stopReason = 'all targets deferred by proof timing';
+              break;
+            }
           }
           continue;
         }
@@ -615,9 +671,17 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       recordDeadlineCrewError({ n, runId, target: activeTarget.name, issue, reason });
       break;
     }
+    const refuseList = readRefuseList(config.runsDir).issues;
+    const forecastRetries = new Set(forecast ? retryKeys(forecast, activeTarget.name) : []);
+    const measuredAt = forecast ? Date.parse(forecast.targets?.[activeTarget.name]?.measuredAt ?? forecast.measuredAt) : Number.NaN;
+    const refused = opts.retryRefused
+      ? []
+      : Object.keys(refuseList).filter((key) => !(forecastRetries.has(key) && Number.isFinite(measuredAt) && Date.parse(refuseList[key]?.refusedAt) < measuredAt));
+    const forecastExcluded = forecast ? excludedKeys(forecast, activeTarget.name, ledger.forecastPass ?? 1) : [];
     const exclude = [...new Set([
-      ...(opts.retryRefused ? [] : refusedKeys(config.runsDir)),
+      ...refused,
       ...(opts.retryRefused ? [] : (activeTarget.priorRefusalKeys ?? [])),
+      ...forecastExcluded,
       ...ledger.fixes.map((f) => f.issueKey).filter(Boolean),
     ])];
     const journal = join(dir, runId, 'journal');
@@ -738,6 +802,27 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       const diagnostic = fixStep?.evidence?.diagnostic;
       const errMessage = error || fixStep?.reason || 'Surgeon infrastructure error';
       const loggedErrMessage = diagnostic && !String(errMessage).includes(diagnostic) ? `${errMessage} (diagnostic: ${diagnostic})` : errMessage;
+      const connectionWaits = Array.isArray(ledger.connectionWaits) ? ledger.connectionWaits : (ledger.connectionWaits = []);
+      const waitsForFix = connectionWaits.filter((entry) => entry.fix === runId).length;
+      if (sonarIsUp && waitsForFix < 5 && (isConnectionError(errMessage) || !(await sonarIsUp()))) {
+        const waitEntry = { fix: runId, at: istIso(now()), seconds: null, back: false };
+        connectionWaits.push(waitEntry);
+        saveLedger();
+        log('shift.connection_lost', `Connection lost on ${runId}: ${loggedErrMessage}; waiting, then ${runId} resumes`, { fix: runId, reason: loggedErrMessage });
+        const waited = await waitForConnection({
+          isUp: sonarIsUp,
+          sleep,
+          now,
+          giveUpAt: new Date(Date.parse(ledger.deadline) - REPORT_RESERVE_SECONDS * 1000),
+        });
+        waitEntry.seconds = waited.seconds;
+        waitEntry.back = waited.back;
+        saveLedger();
+        if (waited.back) {
+          log('shift.connection_back', `Connection is back after ${waited.seconds} s; resuming ${runId}`, { fix: runId, seconds: waited.seconds });
+          continue;
+        }
+      }
       const attempt = (attempts.get(runId) ?? 0) + 1;
       attempts.set(runId, attempt);
       ledger.attempts[runId] = attempt;
@@ -783,9 +868,15 @@ export async function runShift({ config, deps = {}, shiftId, options = {} }) {
       log('shift.target_exhausted', `Target ${activeTarget.name} has no open in-scope issues (${checkedCount} checked)`, {
         target: activeTarget.name,
         checked: checkedCount,
+        pass: ledger.forecastPass ?? 1,
       });
       exhaustedTargetNames.add(activeTarget.name);
       targetIndex = nextAvailableTargetIndex((targetIndex + 1) % targets.length);
+      if (targetIndex >= 0) {
+        rmSync(join(dir, runId), { recursive: true, force: true });
+        continue;
+      }
+      targetIndex = switchForecastPassIfNeeded();
       if (targetIndex >= 0) {
         rmSync(join(dir, runId), { recursive: true, force: true });
         continue;

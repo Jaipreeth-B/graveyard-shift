@@ -43,6 +43,24 @@ function fakeRunner(edit, stdout = JSON.stringify({ outcome: { status: 'success'
 
 const sandbox = { mode: 'local' };
 
+test('S7773 numeric predicate guidance is added only for isNaN and isFinite messages', () => {
+  const numeric = buildTirionPrompt({ ...issue, message: 'Do not use isNaN here.' });
+  assert.match(numeric, /Global isNaN\(x\) and isFinite\(x\)/);
+  const unrelated = buildTirionPrompt(issue);
+  assert.doesNotMatch(unrelated, /Global isNaN\(x\) and isFinite\(x\)/);
+  assert.doesNotMatch(buildTirionPrompt({ ...issue, rule: 'javascript:S1234', message: 'Use isNaN.' }), /Global isNaN\(x\)/);
+});
+
+test('the S7773 prompt keeps the fix on the issue line', () => {
+  const prompt = buildTirionPrompt(issue);
+  assert.match(prompt, /Make only the change that the message above asks for, and only on line 3\. Other kinds of problem on this line, and the same problem on other lines, have their own ticket: leave them exactly as they are\./);
+});
+
+test('other rules do not get the one-line rule', () => {
+  const prompt = buildTirionPrompt({ ...issue, rule: 'javascript:S1234' });
+  assert.doesNotMatch(prompt, /have their own ticket/);
+});
+
 test('surgeon commits a one-file fix on the fix branch', async () => {
   const { dir, git, config } = await makeRepo();
   try {
