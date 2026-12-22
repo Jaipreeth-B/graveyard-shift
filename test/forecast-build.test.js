@@ -154,6 +154,33 @@ test('a full run without the expected mutant leaves the issue out', async () => 
   assert.equal('I1' in out.issues, false);
 });
 
+test('an issue line whose mutants all crash the tests is impossible', async () => {
+  const crashing = report([mutant('RuntimeError', 2), mutant('CompileError', 2), mutant('Killed', 1)]);
+  const out = await runCase({ discovered: [mutant('Killed', 2), mutant('Killed', 2)], lineReport: crashing, fullReport: crashing });
+  assert.equal(out.issues.I1.verdict, 'impossible');
+  assert.equal(out.issues.I1.reason, 'every planted bug on the issue line crashes the tests, so none can be scored');
+  assert.equal(out.issues.I1.changedLine.total, 0);
+});
+
+test('a crashing mutant next to a killed one does not make the line impossible', async () => {
+  const mixed = report([mutant('RuntimeError', 2), mutant('Killed', 2), mutant('Killed', 1)]);
+  const out = await runCase({ discovered: [mutant('Killed', 2), mutant('Killed', 2)], lineReport: mixed, fullReport: mixed });
+  assert.equal(out.issues.I1.verdict, 'provable');
+});
+
+test('a mutant missing from the report still leaves the issue unknown', async () => {
+  const line = report([mutant('RuntimeError', 2), mutant('CompileError', 2)]);
+  const missingOne = await runCase({ discovered: [mutant('Killed', 2), mutant('Killed', 2)], lineReport: line, fullReport: report([mutant('RuntimeError', 2)]) });
+  const missingBoth = await runCase({ discovered: [mutant('Killed', 2), mutant('Killed', 2)], lineReport: line, fullReport: report([mutant('Killed', 1)]) });
+  assert.equal('I1' in missingOne.issues, false);
+  assert.equal('I1' in missingBoth.issues, false);
+});
+
+test('the Prover also refuses a line whose mutants all crash', async () => {
+  const actual = await realProveMutation(report([mutant('RuntimeError', 2), mutant('Killed', 1)]));
+  assert.equal(actual.failedAt, 'mutation');
+});
+
 test('two issues on one line are sent once and both judged', async () => {
   const issues = [{ key: 'I1', rule: 'javascript:S7773', file: 'src/a.js', line: 2, status: 'OPEN' }, { key: 'I2', rule: 'javascript:S7773', file: 'src/a.js', line: 2, status: 'OPEN' }];
   const out = await runCase({ issues, discovered: [mutant('Killed', 2)], lineReport: report([mutant('Killed', 2)]), fullReport: report([mutant('Killed', 2)]) });
