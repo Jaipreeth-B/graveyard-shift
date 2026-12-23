@@ -16,7 +16,7 @@ Built for the Night Shift hackathon (Sonar + Future AGI).
 
 ## Dashboard
 
-**[Morning Gathering](docs/morning.html)** · Download the HTML and open it offline to explore the December 19 shift. Watch the recap, see why each fix passed or not in Galaxy of Projects, and save your own list. [Refresh with local data](dashboard/morning/README.md).
+**[Morning Gathering](docs/morning.html)** · Download the HTML and open it offline to explore the December 22 and December 19 shifts. Watch the recap, see why each fix passed or not in Galaxy of Projects, and save your own list. [Refresh with local data](dashboard/morning/README.md).
 
 Build with `node dashboard/build.cjs`; view the [village dashboard](docs/village.html).
 

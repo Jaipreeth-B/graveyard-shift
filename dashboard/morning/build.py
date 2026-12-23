@@ -4,7 +4,8 @@ from pathlib import Path
 from datetime import datetime
 here=Path(__file__).resolve().parent
 demo=sys.argv[1:]==['--demo']
-root=here.parents[1] if demo else Path(os.getenv('GUILD_ROOT',here.parents[1]))
+save=sys.argv[1:]==['--save-edits']
+root=here.parents[1] if demo or save else Path(os.getenv('GUILD_ROOT',here.parents[1]))
 runs=root/'runs'
 def read(p):
     try: return json.loads(p.read_text())
@@ -22,15 +23,29 @@ def events(p,fix='',warnings=None):
             except (ValueError,KeyError,TypeError):
                 if warnings is not None: warnings.append('Unreadable event in '+str(p.relative_to(runs)))
     return out
+saved={}
+if demo:saved=read(here/'edits.json')
 def patch(repo,sha):
     example=here/'validator-example.diff'
     if repo=='validator.js' and sha=='7a1d757a9eabc24d2b1bb8ecbffda5118b5ab6d9' and example.exists():
         return example.read_text()
-    if demo:return ''
+    if demo:return saved.get(sha,'')
     if not re.fullmatch(r'[\w.-]+',repo) or repo in ('.','..') or not re.fullmatch('[a-f0-9]{40}',sha):return ''
     try:
         return subprocess.check_output(['git','--no-optional-locks','-C',str(Path.home()/'ns-work'/repo),'show','--no-textconv','--no-ext-diff','--format=','-U2',sha,'--'],stderr=subprocess.DEVNULL,timeout=3,env={**os.environ,'GIT_NO_LAZY_FETCH':'1'}).decode(errors='replace')[:5000]
     except (OSError,subprocess.SubprocessError):return ''
+def teamwork(p,ev):
+    e=[x for x in ev if x[1]=='report.teamwork']
+    if not e:return None
+    m=re.search(r'(PASS|FAIL): ([\w/]+), score ([\d.]+)',e[-1][2])
+    report=p/'report.md'
+    k=re.search(r'Teamwork check per fix: ready on (\d+) of (\d+)',report.read_text(errors='replace') if report.exists() else '')
+    trace=[x for x in read(p/'trace.json') or [] if isinstance(x,dict)]
+    tasks=[(x.get('data') or {}).get('task') or {} for x in trace if x.get('kind')=='agent.task.delegated']
+    who=lambda q,s:(q.get(s) or {}).get('id')
+    return dict(said=e[-1][2],status=m and m[2],score=m and float(m[3]),ready=k and int(k[1]),total=k and int(k[2]),
+        handed=sum(who(q,'from')=='scout' and who(q,'to')=='surgeon' for q in tasks),
+        failed=sum(x.get('kind')=='subagent.failed' for x in trace))
 def load(p):
     s=read(p/'shift.json')
     d=read(p/'done.json')
@@ -78,14 +93,15 @@ def load(p):
         if counts.get('crewErrorFixes' if key=='crew_error' else key,0)!=sum(r['status']==key for r in rows):w.append('Check ledger totals · '+key)
     if counts.get('tried')!=len(rows):w.append('Attempt count differs from ledger')
     if not d.get('finishedAt'):w.append('No final receipt. Partial snapshot only.')
-    return dict(id=p.name,start=s['startedAt'],finish=d.get('finishedAt'),stop=d.get('stopReason'),counts=counts,policy=s.get('policy',{}).get('version'),calls=s.get('tirionCalls'),warnings=w,events=ev,rows=rows)
+    return dict(id=p.name,start=s['startedAt'],finish=d.get('finishedAt'),stop=d.get('stopReason'),counts=counts,policy=s.get('policy',{}).get('version'),calls=s.get('tirionCalls'),team=teamwork(p,ev),warnings=w,events=ev,rows=rows)
 folders=sorted(p for p in runs.glob('*-shift') if re.fullmatch(r'\d{4}-\d\d-\d\dT\d{4}-shift',p.name) and (p/'shift.json').exists())
 old=runs/'2026-12-19T1623-shift'
 selected=next((p for p in reversed(folders) if p.name>='2026-12-22T2000-shift' and read(p/'shift.json').get('options',{}).get('hours',0)>=6),old)
-if demo:
-    if old not in folders:raise ValueError('Missing historical demo shift')
-    folders=[old]
-    selected=old
+if demo or save:
+    # The public page shows the two full nights and needs nothing outside this repository.
+    selected=runs/'2026-12-22T2200-shift'
+    if not {old,selected}<=set(folders):raise ValueError('Missing a public shift')
+    folders=[old,selected]
 elif len(sys.argv)>1:selected=next(p for p in folders if p.name==sys.argv[1])
 if selected not in folders: selected=folders[-1]
 data=dict(selected=selected.name,shifts=[load(p) for p in folders if p>=old or p==selected],forecast={} if demo else read(runs/'forecast.json').get('targets',{}),drills=[])
@@ -94,6 +110,11 @@ for p in sorted((runs/'replay-evidence').glob('*')):
     if r.get('interrupted'):data['drills'].append(dict(**pick(r,'mode killObserved recoveryDrillOk pushes receipts surgeonExecutions remoteSha stagingCommit'),events=events(p/'log.jsonl')))
 cpal=read(runs/'2026-12-21T-offline-cpal/opentype-cpal-two-revisions.json')
 data['cpal']=pick(cpal,'kind generatedAt rawPointers historicalLimitations')
+if save:
+    edits={r['sha']:r['diff'] for s in data['shifts'] for r in s['rows'] if r['diff']}
+    (here/'edits.json').write_text(json.dumps(edits,indent=0,sort_keys=True)+'\n')
+    print('Saved',len(edits),'edits')
+    sys.exit()
 def clean(s):
     return re.sub(r'(?i)(?:bearer\s+|gh[pousr]_|github_pat_|sk-|squ_|(?:token|password|api_key)=)[a-z0-9._/-]{8,}','[redacted]',s).replace('/home/krish/','~/')
 html=(here/'index.html').read_text()
