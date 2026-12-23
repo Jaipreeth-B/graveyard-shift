@@ -244,4 +244,4 @@ Tirion is the main tool: it wrote the crew, and it writes every overnight fix. S
 Other AI tools we used:
 
 - **GPT (Astra 6.3)** designed and wrote the [Morning Gathering](docs/morning.html) page.
-- **Claude Code** helped plan, review and test the work. It also reworked the Morning Gathering page, partly with Tirion (plainer words, the interactive village and the sounds), and updated this README.
+- **Claude Code** helped plan, review and test the work. It also reworked the Morning Gathering page, partly with Tirion (plainer words, the interactive village, the sounds and the Midnight Times front page), edited the demo video and updated this README.
