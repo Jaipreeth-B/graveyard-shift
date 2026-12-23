@@ -13,7 +13,7 @@ A human approves staging into main. The crew never merges to main, and it never 
 
 Built for the Night Shift hackathon (Sonar + Future AGI).
 
-## Judges, start here
+## New here? Start here
 
 | What to see | Where |
 |---|---|
