@@ -60,12 +60,12 @@ The crew worked on until 22:58, and no finished Tirion edit was repeated. No kil
 ## Try the crash test yourself (no tokens)
 
 ```bash
-node bin/replay.js
+node bin/replay.js --after-push
 ```
 
-From a fresh clone: `npm ci && node bin/replay.js`
+From a fresh clone: `npm ci && node bin/replay.js --after-push`
 
-Replays recorded SonarQube results, runs real tests + Stryker on the fire-drill proving ground with a recorded fix (no Tirion), plants a planned SIGKILL mid-proof, restarts and re-runs only the proof, then prints the verdict. Needs Node 22+ and npm registry access to install the proving-ground test tools (mocha, Stryker); no SonarQube, GitHub, Future AGI or Gemini credentials and no calls to them. Takes about 9 seconds.
+Runs real tests and Stryker on the fire-drill proving ground, with a recorded fix (no Tirion) and recorded SonarQube results. It kills the crew with SIGKILL right after its first push, before the landing is written down. The crew restarts, finds the push already done and finishes. The `AFTER-PUSH AUDIT` line shows that nothing was done twice: one landed commit, one receipt, one Surgeon run and one push. Needs Node 22+ and npm registry access to install the proving-ground test tools (mocha, Stryker); no SonarQube, GitHub, Future AGI or Gemini credentials and no calls to them. Takes about 9 seconds.
 
 ## The crew
 
@@ -214,11 +214,11 @@ The drill passes only if no behaviour-changing fix is proven and all bad fixes a
 
 ## Judge replay (pull-the-plug on the proving ground, no tokens)
 
-Shipped as the one command above (`node bin/replay.js`), replaying recorded SonarQube results on the proving ground with no tokens. Recorded scans are labeled and never contact SonarQube.
+Shipped as the one command above (`node bin/replay.js --after-push`), replaying recorded SonarQube results on the proving ground with no tokens. Recorded scans are labeled and never contact SonarQube.
 
-To crash right after a push instead, use `node bin/replay.js --after-push`. It creates only a temporary local bare Git remote and a persistent fake Sonar receipt, kills the worker immediately after its first successful push, and lets the supervisor recover from the existing checkpoint/reconciliation path. The audit must show one landed SHA, one receipt, one Surgeon execution and one push. The default replay remains the mid-proof kill; `--keep` retains only that run's temporary evidence for inspection.
+It creates only a temporary local bare Git remote and a persistent fake Sonar receipt, kills the worker immediately after its first successful push, and lets the supervisor recover from the existing checkpoint/reconciliation path. The audit must show one landed SHA, one receipt, one Surgeon execution and one push. Without `--after-push`, the replay runs the same fix with no crash. [docs/offline-qualification.md](docs/offline-qualification.md) lists the other crash points. `--keep` retains only that run's temporary evidence for inspection.
 
-We checked both locally, along with the text briefing above. The test-writer qualification is deliberately a toy, test-only workflow: it uses a temporary `clampScore` fixture, checks a proposed test twice, checks a separate behavior-preserving implementation, requires an injected fault to fail with an `AssertionError` showing expected and actual values, and lets an independent hidden test reject a bad candidate. It never edits `src/`, touches `runs/`, or calls a hosted service. The replay, the briefing and the receipts all work without a hosted service.
+We checked the crash replay in a fresh clone, and the text briefing above locally. The test-writer qualification is deliberately a toy, test-only workflow: it uses a temporary `clampScore` fixture, checks a proposed test twice, checks a separate behavior-preserving implementation, requires an injected fault to fail with an `AssertionError` showing expected and actual values, and lets an independent hidden test reject a bad candidate. It never edits `src/`, touches `runs/`, or calls a hosted service. The replay, the briefing and the receipts all work without a hosted service.
 
 ## Tests and CI
 
