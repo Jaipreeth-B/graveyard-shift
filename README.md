@@ -13,6 +13,18 @@ A human approves staging into main. The crew never merges to main, and it never 
 
 Built for the Night Shift hackathon (Sonar + Future AGI).
 
+## Judges, start here
+
+| What to see | Where |
+|---|---|
+| The whole story in 3 minutes | [Play the demo video](https://mohanakrishna090033.github.io/graveyard-shift/demo.mp4) |
+| What the crew did overnight | [Open the morning report](https://mohanakrishna090033.github.io/graveyard-shift/morning.html) |
+| 6 h 20 min with nobody touching it | [Read the December 22 log](runs/2026-12-22T2200-shift/log.jsonl) |
+| The quality gate on main | [Open SonarQube Cloud](https://sonarcloud.io/summary/overall?id=MohanaKrishna090033_graveyard-shift&branch=main) |
+| Pull the plug yourself, about 10 seconds after installing | `npm ci && node bin/replay.js --after-push` |
+
+Nothing here needs a sign-in or a token.
+
 ## Watch the demo
 
 [![Watch the demo video](docs/demo-poster.jpg)](https://mohanakrishna090033.github.io/graveyard-shift/demo.mp4)
