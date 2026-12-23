@@ -9,7 +9,7 @@ Dec 19 update from the Windows side: `code/README.md` was refreshed for judges (
 ## 1. What this is
 
 - **Hackathon:** "Night Shift" by Sonar + Future AGI + WeMakeDevs. Hacking runs **Dec 17 00:01 IST → Dec 23 23:59 IST**. Our own target: **submit by Dec 23 18:00 IST**.
-- **Team:** `codeM85X7C`: Mohana Krishna (Omega + Tirion side) and Mokshit Sreeram (SonarQube + GitHub side, report, replay, demo, posts).
+- **Team:** `codeM85X7C`: Mohana Krishna. Advisor: Mokshit Sreeram.
 - **Goal:** win **"Best use of both tools"** plus the **Best Morning Report** bonus.
 - **Project:** **Graveyard Shift**: "Fix fast. Prove slow." An overnight AI crew on **Omega** (Future AGI's agent framework) fixes SonarQube issues in an open-source repo while you sleep:
   - **Scout** reads SonarQube issues through **Sonar's MCP server** (read-only tools).
@@ -97,7 +97,7 @@ Key files in `~/graveyard-shift`:
 | 1 | One proven fix (Dec 17–18) | **Complete** |
 | 2 | Survives the kill (Dec 18) | **Complete**: planned SIGKILL mid-proof, auto-restart, no repeated Tirion call |
 | 3 | Trusted night (Dec 19) | **In progress**: every feature built and working; safety night `2026-12-19T0010-shift` (00:10–03:16): drill passed (8/8 traps safe, 2/2 controls proven, 3/3 bad fixes refused), 71 tried → **52 fixes proven and landed**, 16 refused, 3 unfinished (6 crew errors), 0 restarts; SonarQube: S7773 open on staging 102 → 36. **Gaps: only 3h06 (validator.js ran out of allowed issues); staging confirmation recorded 4 true / 47 false of 51; all fixes one rule (S7773)** |
-| 4 | Judge-ready (Dec 20, Mokshit lead) | In progress: README polished (Dec 19); replay and evidence verifier implemented; six-boundary replay receipts and CPAL experiment are local evidence; docs/dashboard updated |
+| 4 | Judge-ready (Dec 20) | In progress: README polished (Dec 19); replay and evidence verifier implemented; six-boundary replay receipts and CPAL experiment are local evidence; docs/dashboard updated |
 | 5 | The real night (Dec 21) | Pending: features frozen; **6.5h main run** with a planned, labelled kill |
 | 6 | Submitted (Dec 22–23, 18:00 IST) | Pending: ≤ 3-min demo video, X + LinkedIn posts with tags, feedback form, all links |
 
@@ -120,7 +120,7 @@ Earlier failed/stopped runs are kept honestly in `runs/` (nights 1–3 on Dec 18
 3. **Staging confirmation (4 of 51 recorded, 47 false)** — first find out whether it is SonarQube scan lag or a real failure: retry the staging rescan with backoff until the issue count updates or a deadline passes, and log wait time + result. If the platform lag outlasts the window, record "pending rescan" instead of false. Keep the morning report stating the real number; never pad the receipt table.
 4. **Trap T6 weak tests** — the trap's own tests are weak, causing an over-cautious refusal (T6 `safe-refused`, not a slip). Strengthen the template test so the drill has no asterisk.
 
-**M4 — judge-ready (Dec 20, Mokshit lead)**
+**M4 — judge-ready (Dec 20)**
 
 5. **Future AGI account** (owner): free plan. Then U1: Omega's built-in exporter, env `FI_API_KEY`, `FI_SECRET_KEY` (in a chmod-600 file), `FI_PROJECT_NAME=graveyard-shift`, `OMEGA_AGENTS_TRACE=fi`; U3: a Future AGI evaluation that checks the report against saved state (fact-check's return value is the hook).
 6. **Morning report delivery (bonus)** — render the existing fact-checked `report.md` to a Discord (or Slack) webhook next to the handover PR; "What needs you" stays first. No new numbers, same saved-state source.
