@@ -5,6 +5,7 @@ const p=await b.newPage({viewport:{width,height:970},reducedMotion:'reduce'}),er
 p.setDefaultTimeout(5000)
 p.on('pageerror',e=>{errors.push(e.message);console.error(e)})
 await p.goto(require('url').pathToFileURL(require('path').resolve('Morning.html')).href)
+await p.evaluate(()=>{$('shift').value=archive.id;load()})
 await p.evaluate(()=>document.fonts.ready)
 const choose=async i=>p.locator('#adventures button').nth(i).click(),close=async()=>p.keyboard.press('Escape')
 async function download(name,save){let event=p.waitForEvent('download',{timeout:15000}).catch(()=>null);await p.getByText(name,{exact:true}).click();let file=await event;if(width>500)await file.saveAs(save);console.log(file.suggestedFilename())}

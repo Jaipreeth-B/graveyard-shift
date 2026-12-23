@@ -5,6 +5,7 @@ const p=await b.newPage({viewport:{width,height:1020},reducedMotion:'reduce'}),e
 p.setDefaultTimeout(5000)
 p.on('pageerror',e=>{errors.push(e.message);console.error(e)})
 await p.goto(require('url').pathToFileURL(require('path').resolve('Morning.html')).href)
+await p.evaluate(()=>{$('shift').value=archive.id;load()})
 await p.evaluate(()=>document.fonts.ready)
 await p.locator('#adventures button').nth(3).click()
 if(width!==760)await p.locator('dialog').screenshot({path:'Galaxy'+width+'.png'})
