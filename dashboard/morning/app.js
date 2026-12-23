@@ -34,7 +34,7 @@ $('steps').innerHTML=(stack.length?btn('← Back','back()'):'')+(tour?btn(j===6?
 if(!box.open)box.showModal();box.scrollTop=0;init?.();decorate(j,title)
 }
 function back(){const x=stack.pop();current=null;if(x.title==='The night in 42 seconds'){recap(filmIndex,true);return}show(x.j,x.title,x.html,x.init)}
-function count(n,word){return n+' '+word+(n===1?'':'s')}
+function count(n,word,many){return n+' '+(n===1?word:many||word+'s')}
 function nightName(r){return new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Kolkata'}).format(new Date(r.start)).replace(',',' ·')}
 function stopText(){return run.stop==='deadline passed'?'Time was up':run.stop==='report reserve reached'?'Stopped on time to write the report':run.stop||'Not finished yet'}
 function handover(j){
