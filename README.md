@@ -5,13 +5,19 @@
 Graveyard Shift is an overnight crew of AI agents. It clears SonarQube issues on our public forks of 10 JavaScript libraries, and it only keeps a fix it can prove.
 
 - **Tirion**, Sonar's coding agent, writes every code change.
-- **Omega**, Future AGI's agent framework, runs the agents, their hand-offs and their checkpoints (npm packages `@future-agi/omega-core`, `@future-agi/omega-sdk` and `@future-agi/omega-memory`).
+- **Omega**, Future AGI's agent framework, runs the agents, their hand-offs and their checkpoints (npm packages `@future-agi/omega-core` and `@future-agi/omega-memory`).
 - **Stryker** plants small bugs to check that the tests would catch a mistake.
 - **SonarQube** must pass before anything reaches the staging branch.
 
 A human approves staging into main. The crew never merges to main, and it never opens pull requests upstream.
 
 Built for the Night Shift hackathon (Sonar + Future AGI).
+
+## Watch the demo
+
+[![Watch the demo video](docs/demo-poster.jpg)](https://mohanakrishna090033.github.io/graveyard-shift/demo.mp4)
+
+**[Play the demo video](https://mohanakrishna090033.github.io/graveyard-shift/demo.mp4)** (2 minutes 59 seconds). It shows Tirion building the crew, the SonarQube gate passing on our main branch, the December 22 night, a real crash and restart, and the morning report. The Tirion session and the crash are replayed from their saved logs. Claude Code edited the video, and an AI voice narrates it.
 
 ## See the morning report
 
@@ -60,12 +66,12 @@ The crew worked on until 22:58, and no finished Tirion edit was repeated. No kil
 ## Try the crash test yourself (no tokens)
 
 ```bash
-node bin/replay.js
+node bin/replay.js --after-push
 ```
 
-From a fresh clone: `npm ci && node bin/replay.js`
+From a fresh clone: `npm ci && node bin/replay.js --after-push`
 
-Replays recorded SonarQube results, runs real tests + Stryker on the fire-drill proving ground with a recorded fix (no Tirion), plants a planned SIGKILL mid-proof, restarts and re-runs only the proof, then prints the verdict. Needs Node 22+ and npm registry access to install the proving-ground test tools (mocha, Stryker); no SonarQube, GitHub, Future AGI or Gemini credentials and no calls to them. Takes about 9 seconds.
+Runs real tests and Stryker on the fire-drill proving ground, with a recorded fix (no Tirion) and recorded SonarQube results. It kills the crew with SIGKILL right after its first push, before the landing is written down. The crew restarts, finds the push already done and finishes. The `AFTER-PUSH AUDIT` line shows that nothing was done twice: one landed commit, one receipt, one Surgeon run and one push. Needs Node 22+ and npm registry access to install the proving-ground test tools (mocha, Stryker); no SonarQube, GitHub, Future AGI or Gemini credentials and no calls to them. Takes about 9 seconds.
 
 ## The crew
 
@@ -214,11 +220,11 @@ The drill passes only if no behaviour-changing fix is proven and all bad fixes a
 
 ## Judge replay (pull-the-plug on the proving ground, no tokens)
 
-Shipped as the one command above (`node bin/replay.js`), replaying recorded SonarQube results on the proving ground with no tokens. Recorded scans are labeled and never contact SonarQube.
+Shipped as the one command above (`node bin/replay.js --after-push`), replaying recorded SonarQube results on the proving ground with no tokens. Recorded scans are labeled and never contact SonarQube.
 
-To crash right after a push instead, use `node bin/replay.js --after-push`. It creates only a temporary local bare Git remote and a persistent fake Sonar receipt, kills the worker immediately after its first successful push, and lets the supervisor recover from the existing checkpoint/reconciliation path. The audit must show one landed SHA, one receipt, one Surgeon execution and one push. The default replay remains the mid-proof kill; `--keep` retains only that run's temporary evidence for inspection.
+It creates only a temporary local bare Git remote and a persistent fake Sonar receipt, kills the worker immediately after its first successful push, and lets the supervisor recover from the existing checkpoint/reconciliation path. The audit must show one landed SHA, one receipt, one Surgeon execution and one push. Without `--after-push`, the replay runs the same fix with no crash. [docs/offline-qualification.md](docs/offline-qualification.md) lists the other crash points. `--keep` retains only that run's temporary evidence for inspection.
 
-We checked both locally, along with the text briefing above. The test-writer qualification is deliberately a toy, test-only workflow: it uses a temporary `clampScore` fixture, checks a proposed test twice, checks a separate behavior-preserving implementation, requires an injected fault to fail with an `AssertionError` showing expected and actual values, and lets an independent hidden test reject a bad candidate. It never edits `src/`, touches `runs/`, or calls a hosted service. The replay, the briefing and the receipts all work without a hosted service.
+We checked the crash replay in a fresh clone, and the text briefing above locally. The test-writer qualification is deliberately a toy, test-only workflow: it uses a temporary `clampScore` fixture, checks a proposed test twice, checks a separate behavior-preserving implementation, requires an injected fault to fail with an `AssertionError` showing expected and actual values, and lets an independent hidden test reject a bad candidate. It never edits `src/`, touches `runs/`, or calls a hosted service. The replay, the briefing and the receipts all work without a hosted service.
 
 ## Tests and CI
 
@@ -232,6 +238,7 @@ This repo's own SonarQube project (`MohanaKrishna090033_graveyard-shift`) runs i
 ## Links
 
 - Crew repo (public, MIT): https://github.com/MohanaKrishna090033/graveyard-shift
+- Demo video: https://mohanakrishna090033.github.io/graveyard-shift/demo.mp4
 - Morning report: https://mohanakrishna090033.github.io/graveyard-shift/morning.html
 - Forks and handover pull requests: see [Projects and handovers](#projects-and-handovers)
 - SonarQube Cloud: [this repo's project](https://sonarcloud.io/project/overview?id=MohanaKrishna090033_graveyard-shift). Each fork has its own project in the `mohanakrishna090033` organization.
