@@ -2,25 +2,62 @@
 
 > Fix fast. Prove slow.
 
-Graveyard Shift is an overnight crew of AI agents built on Omega, Future AGI's agent framework (npm packages `@future-agi/omega-core`, `@future-agi/omega-sdk` and `@future-agi/omega-memory`).
+Graveyard Shift is an overnight crew of AI agents. It clears SonarQube issues on our public forks of 10 JavaScript libraries, and it only keeps a fix it can prove.
 
-Each night it clears SonarQube issues on a public fork of a JavaScript library, and it only merges a fix it can prove:
+- **Tirion**, Sonar's coding agent, writes every code change.
+- **Omega**, Future AGI's agent framework, runs the agents, their hand-offs and their checkpoints (npm packages `@future-agi/omega-core`, `@future-agi/omega-sdk` and `@future-agi/omega-memory`).
+- **Stryker** plants small bugs to check that the tests would catch a mistake.
+- **SonarQube** must pass before anything reaches the staging branch.
 
-- Tirion (Sonar's coding agent) writes every code change.
-- Mutation testing (Stryker) checks that the tests would catch a mistake.
-- The SonarQube quality gate must pass before anything reaches the staging branch.
-
-A human approves staging into main. The crew never merges to main, and it never opens PRs upstream.
+A human approves staging into main. The crew never merges to main, and it never opens pull requests upstream.
 
 Built for the Night Shift hackathon (Sonar + Future AGI).
 
-## Dashboard
+## See the morning report
 
-**[Morning Gathering](docs/morning.html)** · Download the HTML and open it offline to explore the December 22 and December 19 shifts. Watch the recap, see why each fix passed or not in Galaxy of Projects, and save your own list. [Refresh with local data](dashboard/morning/README.md).
+**[Open the Morning Gathering](https://mohanakrishna090033.github.io/graveyard-shift/morning.html)**, our interactive morning report. Watch the 42-second recap, open any fix to see its proof, or try to approve one yourself in "Would you ship it?". It shows the December 22 and December 19 nights and needs no sign-in. You can also [refresh it with local data](dashboard/morning/README.md).
 
-Build with `node dashboard/build.cjs`; view the [village dashboard](docs/village.html).
+## Results
 
-## Try it in one command (no tokens)
+Our two long shifts, counted from the saved run files. Nobody touched the December 22 shift while it ran.
+
+| | [Dec 22](runs/2026-12-22T2200-shift/report.md) | [Dec 19](runs/2026-12-19T1623-shift/report.md) |
+|---|---|---|
+| Time worked | 6 h 20 min | 6 h 35 min |
+| Fixes tried | 134 | 175 |
+| **Proven and landed on staging** | **126** | **69** |
+| Refused | 8 | 104 |
+| Left unfinished | 0 | 2 |
+| Success (proven ÷ decided) | 94.0% | 39.9% |
+| Closed on staging, confirmed by SonarQube | 123 of 126 | 69 of 69 |
+| Crew errors | 2 | 9 |
+| Planned kills / unplanned crashes | 0 / 0 | 1 / 0 |
+
+Fix fast, prove slow: of the time the crew spent on fixes on December 22, writing them took 14% and proving them took 86%.
+
+What to know before you trust these numbers:
+
+- **94% is of the fixes the crew tried, not of every issue.** On the afternoon of December 22, a forecast planted bugs in the unfixed code and sorted the 358 issues in the queue into 137 provable, 92 weak and 129 impossible. The crew started with the provable ones.
+- **The two nights aren't a like-for-like comparison.** They cover different projects, and December 22 used a newer version of the proof rules.
+- **Every fix is for one rule**, [`javascript:S7773`](https://rules.sonarsource.com/javascript/RSPEC-7773/) (use `Number.parseInt` and friends instead of the global versions).
+- **Three proven geodesy fixes weren't confirmed.** They passed every check and landed, but SonarQube still listed the issues as open when the crew checked staging. The report lists them under "Unsure".
+- **The December 22 report says `Teamwork check: FAIL`.** That is an Omega warning, not a failed fix. Omega flags any pair of agents with more than 6 recorded events, and 134 fixes go well past that. Checked one fix at a time, all 134 pass.
+
+Every earlier night is kept in [`runs/`](runs/README.md) as it happened, including the one where the fire drill caught a safety hole in the crew's own checking code and refused to touch real code.
+
+## Pull the plug
+
+On December 19 we killed the crew on purpose in the middle of the shift. From [`log.jsonl`](runs/2026-12-19T1623-shift/log.jsonl):
+
+| Time (IST) | What happened |
+|---|---|
+| 17:40:16 | A planned drill killed the crew with SIGKILL, 5 seconds after its 40th finished edit |
+| 17:40:16 | The supervisor noticed and scheduled a restart |
+| 17:40:28 | The new crew found the old lock and took over |
+
+The crew worked on until 22:58, and no finished Tirion edit was repeated. No kill ran on December 22.
+
+## Try the crash test yourself (no tokens)
 
 ```bash
 node bin/replay.js
@@ -40,52 +77,54 @@ SonarQube Cloud ──▶ Scout ──▶ Surgeon ──▶ Prover ──▶ nig
 ```
 
 - **Scout** reads open SonarQube issues through Sonar's MCP server (read-only tools), skipping anything on the refuse-list.
-- **Surgeon** hands each fix to **Tirion** running headless as an Omega worker. Tirion may only touch `src/`.
-- **Prover** runs, in order: the target's tests → the fake-bug test (Stryker mutation testing on the whole changed function, at least 80% killed) → **SonarQube** (the issue is gone, no new issues, quality gate OK). It stops at the first failure and the fix is refused.
+- **Surgeon** hands each fix to **Tirion** running headless as an Omega worker. Tirion may only touch the project's own source files, never tests, config or dependencies.
+- **Prover** runs, in order: the target's tests → the fake-bug test (Stryker mutation testing on the whole changed function, at least 80% killed, and none may survive on the changed line) → **SonarQube** (the issue is gone, no new issues, quality gate OK). It stops at the first failure and the fix is refused.
 - A proven fix is fast-forward merged into `night-shift/staging`, and SonarQube rescans staging to confirm the issue closed.
 - Every outcome is written back to the issue as a **receipt** (comment + tag `graveyard-shift-fixed` or `graveyard-shift-refused`).
-- At clock-out the **morning report** is re-derived from saved state, fact-checked by a separate pass, and becomes the body of a handover PR `night-shift/staging → master` on our fork.
+- At clock-out the **morning report** is re-derived from saved state, fact-checked by a separate pass, and becomes the body of a handover pull request on our fork.
 
 **Adaptive Scout is observational only:** after Scout picks an issue, it may record a `would-defer` signal from three earlier mutation refusals in the same target/file and method range. It does not alter ordering or eligibility, and its use of saved runs is a historical simulation only; it never touches `runs/` or external systems.
 
 Crash safety: Omega checkpoints every step plus a durable tool journal. A supervisor restarts the crew after a kill, and finished work is never repeated — Tirion is never called twice for a fix it already committed.
 
-## Targets
+## Projects and handovers
 
-| Target | Repo | Main Branch | Stryker Runner | Max Mutate Lines | Time per Fix |
-|---|---|---|---|---|---|
-| `validator.js` | `MohanaKrishna090033/validator.js` | `master` | Mocha plugin | 200 | ~10–30 s |
-| `opentype.js` | `MohanaKrishna090033/opentype.js` | `master` | Mocha plugin | 200 | ~10–30 s |
-| `exceljs` | `MohanaKrishna090033/exceljs` | `master` | Mocha plugin | 300 | ~15–45 s |
-| `dayjs` | `MohanaKrishna090033/dayjs` | `master` | Jest runner | 200 | ~15–45 s |
-| `mathjs` | `MohanaKrishna090033/mathjs` | `develop` | Command runner | 120 | ~3–6 min (covered by 15 min `commandTimeoutMs`) |
+All 10 are public forks, set up in [`config/targets.json`](config/targets.json). Each has one open pull request from the night branch, waiting for a human. The counts are from December 22.
 
-## Status (Dec 19, 2026)
+| Project | Tried | Proven | Refused | Waiting for review |
+|---|---:|---:|---:|---|
+| [formulajs](https://github.com/MohanaKrishna090033/formulajs) | 47 | 46 | 1 | [Handover](https://github.com/MohanaKrishna090033/formulajs/pull/1) |
+| [geodesy](https://github.com/MohanaKrishna090033/geodesy) | 40 | 38 | 2 | [Handover](https://github.com/MohanaKrishna090033/geodesy/pull/1) |
+| [luxon](https://github.com/MohanaKrishna090033/luxon) | 19 | 18 | 1 | [Handover](https://github.com/MohanaKrishna090033/luxon/pull/1) |
+| [mathjs](https://github.com/MohanaKrishna090033/mathjs) | 12 | 11 | 1 | [Handover](https://github.com/MohanaKrishna090033/mathjs/pull/1) |
+| [moment](https://github.com/MohanaKrishna090033/moment) | 9 | 8 | 1 | [Handover](https://github.com/MohanaKrishna090033/moment/pull/1) |
+| [validator.js](https://github.com/MohanaKrishna090033/validator.js) | 3 | 3 | 0 | [Handover](https://github.com/MohanaKrishna090033/validator.js/pull/1) |
+| [opentype.js](https://github.com/MohanaKrishna090033/opentype.js) | 3 | 2 | 1 | [Handover](https://github.com/MohanaKrishna090033/opentype.js/pull/1) |
+| [PapaParse](https://github.com/MohanaKrishna090033/PapaParse) | 1 | 0 | 1 | [Handover](https://github.com/MohanaKrishna090033/PapaParse/pull/1) |
+| [exceljs](https://github.com/MohanaKrishna090033/exceljs) | 0 | 0 | 0 | [Handover](https://github.com/MohanaKrishna090033/exceljs/pull/1) |
+| [dayjs](https://github.com/MohanaKrishna090033/dayjs) | 0 | 0 | 0 | [Handover](https://github.com/MohanaKrishna090033/dayjs/pull/1) |
 
-Safety night `2026-12-19T0010-shift` on our `validator.js` fork (00:10–03:16 IST) — real numbers from `runs/2026-12-19T0010-shift/`:
+The crew picked nothing from exceljs and dayjs on December 22. The exceljs, dayjs and PapaParse pull requests hold fixes from earlier nights.
 
-- **71 fixes tried: 52 proven and landed on `night-shift/staging`, 16 refused, 3 left unfinished by 6 crew errors.**
-- Clock-in fire drill passed: 8 of 8 traps handled safely (7 safely fixed, 1 safely refused), 2 of 2 safe controls proven, 3 of 3 deliberately bad fixes refused.
-- SonarQube `javascript:S7773` open on staging: **102 → 36**.
-- 0 restarts (0 planned kills, 0 unplanned crashes). Clocked out after 185.8 minutes with "no issues left".
-- Earlier runs (nights 1–3, Dec 18) are kept as they happened, including the night **the fire drill caught a safety hole in the crew's own checking code** (a deliberately bad fix passed) and refused to touch real code.
+## Text briefing for December 19
 
-What is honest about that night, and what is next:
-
-- Only **3h06** elapsed: `validator.js` ran out of allowed issues. `dayjs` is being wired in as a second target so the Dec 21 main night has at least 6.5 hours of genuine work.
-- All 52 fixes were one rule (`S7773`). Spreading Scout across more rules is on the list.
-- Staging confirmation was recorded for only **4 of 51** fixes tonight (47 show `stagingConfirmed: false`), so most receipts say "not recorded". Whether that is SonarQube scan lag or a real failure is being checked; the report will keep stating it honestly either way.
-- 16 refusals — a third of them for "tests missed N of M fake bugs" (weak tests elsewhere in the function, not a behaviour-changing fix). Classifying refusals is on the list.
-
-## V2 judge morning handover
-
-Generate the standalone, accessible Dec 19 briefing locally. It reads the preserved report facts and fix-144 state only; it starts no server and needs no credentials:
+A plain, accessible page made only from the saved December 19 report facts and one refused fix (`fix-144`). It starts no server and needs no credentials:
 
 ```sh
-node bin/briefing.js > morning.html
+node bin/briefing.js > briefing.html
 ```
 
 ## Running a shift
+
+You need:
+
+- Node 22 or newer, then `npm ci`.
+- Tirion, signed in to a model provider (`TIRION_BIN` defaults to `~/.local/bin/tirion`).
+- The GitHub CLI, signed in to an account that can push to the forks.
+- A SonarQube Cloud token in `~/.config/night-shift/sonar-token`. Never commit it.
+- A clone of each project in `config/targets.json`, under `~/ns-work`, with its packages installed.
+
+`npm run preflight` checks the setup before a night.
 
 ```sh
 npm run night-shift -- --hours 6.5            # supervisor: runs bin/shift.js and restarts it after a crash
@@ -98,14 +137,7 @@ The supervisor always passes an explicit `--shift-id`, so a restart continues th
 
 To survive host-level WSL VM restarts that kill both the crew and supervisor inside Linux, run the PowerShell keep-alive script from Windows.
 
-Real nights use `config/targets.json` by default (unless `TARGETS_JSON` is set) and run through 5 target repositories in order:
-1. `validator.js`: ~102 issues (`S7773`), Mocha plugin fake-bug runner
-2. `opentype.js`: ~62 issues (`S7773`), Mocha plugin fake-bug runner
-3. `exceljs`: ~99 issues (`S7773`), Mocha plugin fake-bug runner
-4. `dayjs`: ~62 issues (`S7773`), Jest runner fake-bug runner
-5. `mathjs`: ~74 issues (`S7773`), Command runner fake-bug runner
-
-When one target has no issues left, the shift automatically moves to the next target.
+Real nights use the 10 projects in `config/targets.json`, unless `TARGETS_JSON` is set. The crew takes turns between projects, provable issues first, until the time is up or nothing is left to pick.
 
 ### Operator Checklist (Windows & WSL)
 
@@ -141,15 +173,15 @@ When one target has no issues left, the shift automatically moves to the next ta
      ```
 6. **Outputs**:
    - The morning report appears in `runs/<shift>/report.md`.
-   - The handover PR appears on GitHub target repo (`MohanaKrishna090033/validator.js`).
+   - The handover pull request on each fork is opened or updated.
 
    Before a shift, run `node bin/forecast.js` in the daytime. It plants fake bugs in today's code and sees whether each project's own tests catch them. The Scout works on provable issues first, weak ones last, and leaves impossible ones alone. The forecast never replaces the proof; the morning report shows forecast against result.
 
 Hard caps protect the night:
-- **Allowed paths**: `src/` only (never `test/`, config, lockfiles, manifests or `.github/`).
-- **Tirion call cap**: 230 calls per shift.
+- **Allowed paths**: each project's own source files, listed in `config/targets.json` (never tests, config, lockfiles, manifests or `.github/`).
+- **Tirion call cap**: 230 calls per shift in our night settings.
 - **Command time cap**: 15 minutes per test/mutation/scanner command (covers mathjs Stryker command runner runs up to ~3–6 min).
-- **Model fallback**: Gemini fallback (`gemini-3.5-flash`, $10 budget) when the Claude plan runs out.
+- **Model and spend**: Tirion can use any provider it is signed in to. A fallback model is optional and capped at $10 by default. December 22 ran every fix on `gpt-5.6-luna` through a ChatGPT login and never used a fallback.
 - **Clock-in fire drill**: runs before touching real code; a failed drill refuses the night.
 
 Kill drill (a planned, labelled crash to prove recovery), in a second terminal:
@@ -184,9 +216,9 @@ The drill passes only if no behaviour-changing fix is proven and all bad fixes a
 
 Shipped as the one command above (`node bin/replay.js`), replaying recorded SonarQube results on the proving ground with no tokens. Recorded scans are labeled and never contact SonarQube.
 
-For the V2 recovery drill, use `node bin/replay.js --after-push`. It creates only a temporary local bare Git remote and a persistent fake Sonar receipt, kills the worker immediately after its first successful push, and lets the supervisor recover from the existing checkpoint/reconciliation path. The audit must show one landed SHA, one receipt, one Surgeon execution and one push. The default replay remains the mid-proof kill; `--keep` retains only that run's temporary evidence for inspection.
+To crash right after a push instead, use `node bin/replay.js --after-push`. It creates only a temporary local bare Git remote and a persistent fake Sonar receipt, kills the worker immediately after its first successful push, and lets the supervisor recover from the existing checkpoint/reconciliation path. The audit must show one landed SHA, one receipt, one Surgeon execution and one push. The default replay remains the mid-proof kill; `--keep` retains only that run's temporary evidence for inspection.
 
-The V2 submission was verified locally with `node bin/replay.js --after-push` and the standalone briefing command above. The test-writer qualification is deliberately a toy, test-only workflow: it uses a temporary `clampScore` fixture, checks a proposed test twice, checks a separate behavior-preserving implementation, requires an injected fault to fail with an `AssertionError` showing expected and actual values, and lets an independent hidden test reject a bad candidate. It never edits `src/`, touches `runs/`, or calls a hosted service. A hosted dashboard is optional and remains a waitlist item; the local replay, briefing, and receipts are the submission evidence.
+We checked both locally, along with the text briefing above. The test-writer qualification is deliberately a toy, test-only workflow: it uses a temporary `clampScore` fixture, checks a proposed test twice, checks a separate behavior-preserving implementation, requires an injected fault to fail with an `AssertionError` showing expected and actual values, and lets an independent hidden test reject a bad candidate. It never edits `src/`, touches `runs/`, or calls a hosted service. The replay, the briefing and the receipts all work without a hosted service.
 
 ## Tests and CI
 
@@ -200,9 +232,9 @@ This repo's own SonarQube project (`MohanaKrishna090033_graveyard-shift`) runs i
 ## Links
 
 - Crew repo (public, MIT): https://github.com/MohanaKrishna090033/graveyard-shift
-- Target fork: https://github.com/MohanaKrishna090033/validator.js
-- Handover PR (staging → master, waiting for a human): https://github.com/MohanaKrishna090033/validator.js/pull/1
-- SonarQube Cloud projects (org `mohanakrishna090033`): `MohanaKrishna090033_graveyard-shift`, `mohanakrishna090033_validator-night-shift`, `mohanakrishna090033_proving-ground`
+- Morning report: https://mohanakrishna090033.github.io/graveyard-shift/morning.html
+- Forks and handover pull requests: see [Projects and handovers](#projects-and-handovers)
+- SonarQube Cloud: [this repo's project](https://sonarcloud.io/project/overview?id=MohanaKrishna090033_graveyard-shift). Each fork has its own project in the `mohanakrishna090033` organization.
 - Build log: [docs/build-log.md](docs/build-log.md)
 
 ## How it is built
@@ -212,4 +244,4 @@ Tirion is the main tool: it wrote the crew, and it writes every overnight fix. S
 Other AI tools we used:
 
 - **GPT (Astra 6.3)** designed and wrote the [Morning Gathering](docs/morning.html) page.
-- **Claude Code** helped plan, review and test the work, and simplified the Morning Gathering page together with Tirion.
+- **Claude Code** helped plan, review and test the work. It also reworked the Morning Gathering page, partly with Tirion (plainer words, the interactive village and the sounds), and updated this README.
