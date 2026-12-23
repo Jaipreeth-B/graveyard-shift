@@ -736,6 +736,15 @@ test('land refuses when the ff-only merge fails, and redacts errors', async () =
   assert.doesNotMatch(receiptFailure.receipt.reason, /secret-token/);
 });
 
+test('land says why a proven fix could not be landed', async () => {
+  const { config } = await setup();
+  const g = fakeGit();
+  const moved = (args) => (args[0] === 'rev-parse' && args[1] === 'night-shift/staging' ? 'moved999\n' : g.git(args));
+  const out = await land({ verdict: provenVerdict, fix, issue, config, sonarClient: fakeSonar(), git: moved });
+  assert.equal(out.landed, false);
+  assert.equal(out.refusal, `merge — staging moved from captured baseline ${fix.baseCommit}`);
+});
+
 test('land after a crash skips the merge, push and receipt that were already done', async () => {
   const config = loadConfig({ HOME: '/home/x' });
   const staging = config.stagingBranch;

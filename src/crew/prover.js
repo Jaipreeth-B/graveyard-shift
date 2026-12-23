@@ -895,13 +895,16 @@ export async function land({
     });
   const staging = config.stagingBranch;
   let landed = false;
+  let refusal = null;
   let preserveFixBranch = false;
   let stagingCommit = null;
   const skipped = { merge: null, push: null, receipt: false };
   let stagingConfirm = { scanned: false, issueClosed: null, seconds: 0, reason: 'not landed' };
+  // Why a proven fix was still not landed, for the report; the verdict only explains failed proofs.
+  const mergeRefusal = () => (v.proven && !landed && refusal ? { refusal: redact(refusal, token) } : {});
   try {
     await run(['checkout', staging]);
-    let refusal = v.proven ? null : `${v.failedAt} — ${v.reason}`;
+    refusal = v.proven ? null : `${v.failedAt} — ${v.reason}`;
     if (v.infra) {
       return {
         landed: false,
@@ -1006,7 +1009,7 @@ export async function land({
       if (receiptError) {
         const reason = redact(receiptError?.message ?? receiptError, token);
         onLog?.('land.receipt_failed', `Could not write ${landed ? 'landing' : 'refusal'} receipt: ${reason}`, { reason, landed });
-        return { landed, stagingCommit, skipped, stagingConfirm, receipt: { written: false, reason } };
+        return { landed, stagingCommit, skipped, stagingConfirm, ...mergeRefusal(), receipt: { written: false, reason } };
       }
     }
   } catch (err) {
@@ -1020,7 +1023,7 @@ export async function land({
       onLog?.('land.cleanup_failed', `Could not delete SonarQube fix branch: ${redact(err?.message ?? err, token)}`, { reason: redact(err?.message ?? err, token) });
     }
   }
-  return { landed, stagingCommit, skipped, stagingConfirm };
+  return { landed, stagingCommit, skipped, stagingConfirm, ...mergeRefusal() };
 }
 
 function withTag(tags, tag) {

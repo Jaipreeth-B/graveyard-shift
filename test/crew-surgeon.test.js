@@ -535,6 +535,35 @@ test('surgeon retries once on fallback after provider limit, records provider/mo
   }
 });
 
+test('the fallback model starts from clean code, not from the first model\'s half-done edit', async () => {
+  const { dir, git, config } = await makeRepo();
+  try {
+    const file = join(dir, 'src/a.js');
+    let calls = 0;
+    let fallbackSaw = null;
+    const runner = {
+      async run() {
+        calls++;
+        const text = await readFile(file, 'utf8');
+        if (calls === 1) {
+          await writeFile(file, text.replace('const b = 2;', 'const b = 999;'));
+          return { status: 'failed', exitCode: 1, stderr: 'rate limit 429', stdout: '' };
+        }
+        fallbackSaw = text;
+        await writeFile(file, text.replace('parseInt(x)', 'Number.parseInt(x)'));
+        return { status: 'completed', exitCode: 0, stdout: JSON.stringify({ outcome: { status: 'success' } }) };
+      },
+    };
+    const out = await surgeon({ issue, config, git, runner, sandbox });
+    assert.equal(out.ok, true, out.reason);
+    assert.doesNotMatch(fallbackSaw, /999/);
+    assert.deepEqual(out.changedRanges, [[3, 3]]);
+    assert.doesNotMatch(git(['show', `${out.commit}:src/a.js`]), /999/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('identical fallback quota stops with an explicit no model available reason', async () => {
   const { dir, git, config } = await makeRepo();
   try {

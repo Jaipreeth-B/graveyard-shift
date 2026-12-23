@@ -391,7 +391,7 @@ export function createOneFixWorkflow({ config, deps = {}, rerunProof = false }) 
     const landing = await land({ verdict, fix, issue, config, sonarClient, git, afterPush, onLog: (event, message, details) => rd.log('prover', event, message, details), ...(token ? { token } : {}) });
     const outcome = landing.landed ? 'proven' : 'refused';
     const failedAt = landing.landed ? null : (verdict.failedAt ?? 'merge');
-    const reason = landing.landed || !verdict.proven ? verdict.reason : 'fast-forward merge into staging failed';
+    const reason = landing.landed || !verdict.proven ? verdict.reason : (landing.refusal ?? 'fast-forward merge into staging failed');
     sendMessage(rd, {
       from: ACTORS.prover,
       to: ACTORS.scout,

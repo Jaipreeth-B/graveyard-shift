@@ -533,6 +533,9 @@ export async function surgeon({ issue, config, git, runner, trace, sandbox, prov
       currentProvider = 'fallback';
       currentProfile = config.tirionFallbackProfile;
       currentModel = config.tirionFallbackModel;
+      // The first model may have stopped halfway through an edit; the fallback starts from clean code.
+      resetLeftovers(run, config, branch);
+      run(['checkout', '-B', branch, config.stagingBranch]);
       ({ res: result, parsed: out, err: tirionRunError } = await executeRun(currentProfile, currentModel));
       isLimit = hasLimit();
       providerEvidence = limitEvidence();
