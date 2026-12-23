@@ -40,7 +40,7 @@ What to know before you trust these numbers:
 - **94% is of the fixes the crew tried, not of every issue.** On the afternoon of December 22, a forecast planted bugs in the unfixed code and sorted the 358 issues in the queue into 137 provable, 92 weak and 129 impossible. The crew started with the provable ones.
 - **The two nights aren't a like-for-like comparison.** They cover different projects, and December 22 used a newer version of the proof rules.
 - **Every fix is for one rule**, [`javascript:S7773`](https://rules.sonarsource.com/javascript/RSPEC-7773/) (use `Number.parseInt` and friends instead of the global versions).
-- **Three proven geodesy fixes weren't confirmed.** They passed every check and landed, but SonarQube still listed the issues as open when the crew checked staging. The report lists them under "Unsure".
+- **Three proven geodesy fixes weren't confirmed.** The report lists them under "Unsure". Later scans in the saved files show what happened. `fix-87` and `fix-113` did close their issues; each closed two at once, and the crew's own check misread that. `fix-109` edited line 365 instead of line 364, so it closed a neighbouring issue and the one it was asked to fix is still open. Both checks are now fixed, and the Prover refuses a fix like `fix-109`.
 - **The December 22 report says `Teamwork check: FAIL`.** That is an Omega warning, not a failed fix. Omega flags any pair of agents with more than 6 recorded events, and 134 fixes go well past that. Checked one fix at a time, all 134 pass.
 
 Every earlier night is kept in [`runs/`](runs/README.md) as it happened, including the one where the fire drill caught a safety hole in the crew's own checking code and refused to touch real code.
@@ -65,7 +65,7 @@ node bin/replay.js
 
 From a fresh clone: `npm ci && node bin/replay.js`
 
-Replays recorded SonarQube results, runs real tests + Stryker on the fire-drill proving ground with a recorded fix (no Tirion), plants a planned SIGKILL mid-proof, restarts and re-runs only the proof, then prints the verdict. Needs Node 22+ and npm registry access to install the proving-ground test tools (mocha, Stryker); no SonarQube, GitHub, Future AGI or Gemini credentials and no calls to them. Takes about 9 seconds.
+Replays recorded SonarQube results, runs real tests + Stryker on the fire-drill proving ground with a recorded fix (no Tirion), plants a planned SIGKILL mid-proof, restarts and re-runs only the proof, then prints the verdict. Needs Node 22+ and npm registry access to install the proving-ground test tools (mocha, Stryker); no SonarQube, GitHub, Future AGI or Gemini credentials and no calls to them. Takes about 15 seconds.
 
 ## The crew
 
@@ -76,14 +76,14 @@ SonarQube Cloud ──▶ Scout ──▶ Surgeon ──▶ Prover ──▶ nig
                                            → SonarQube gate)
 ```
 
-- **Scout** reads open SonarQube issues through Sonar's MCP server (read-only tools), skipping anything on the refuse-list.
+- **Scout** reads open SonarQube issues through Sonar's MCP server (read-only tools), plus the Web API when a project has more than the 500 issues one MCP call returns, skipping anything on the refuse-list.
 - **Surgeon** hands each fix to **Tirion** running headless as an Omega worker. Tirion may only touch the project's own source files, never tests, config or dependencies.
-- **Prover** runs, in order: the target's tests → the fake-bug test (Stryker mutation testing on the whole changed function, at least 80% killed, and none may survive on the changed line) → **SonarQube** (the issue is gone, no new issues, quality gate OK). It stops at the first failure and the fix is refused.
+- **Prover** runs, in order: the target's tests → the fake-bug test (Stryker mutation testing on the whole changed function, at least 80% killed, and none may survive on the changed line) → **SonarQube** (the picked issue itself is gone, no new issues, quality gate OK). It stops at the first failure and the fix is refused.
 - A proven fix is fast-forward merged into `night-shift/staging`, and SonarQube rescans staging to confirm the issue closed.
-- Every outcome is written back to the issue as a **receipt** (comment + tag `graveyard-shift-fixed` or `graveyard-shift-refused`).
+- Every fix the Prover decides on is written back to the issue as a **receipt** (comment + tag `graveyard-shift-fixed` or `graveyard-shift-refused`).
 - At clock-out the **morning report** is re-derived from saved state, fact-checked by a separate pass, and becomes the body of a handover pull request on our fork.
 
-**Adaptive Scout is observational only:** after Scout picks an issue, it may record a `would-defer` signal from three earlier mutation refusals in the same target/file and method range. It does not alter ordering or eligibility, and its use of saved runs is a historical simulation only; it never touches `runs/` or external systems.
+**Adaptive Scout only observes by default:** after Scout picks an issue, it may record a `would-defer` signal from three earlier mutation refusals in the same target/file and method range. That signal does not change the order of work. With `--adaptive-scout` it does: Scout moves those issues to the back of the queue and skips a project when its usual proof time no longer fits the night. `scripts/tonight.sh` always turns it on. Neither long night above used it.
 
 Crash safety: Omega checkpoints every step plus a durable tool journal. A supervisor restarts the crew after a kill, and finished work is never repeated — Tirion is never called twice for a fix it already committed.
 
@@ -124,14 +124,18 @@ You need:
 - A SonarQube Cloud token in `~/.config/night-shift/sonar-token`. Never commit it.
 - A clone of each project in `config/targets.json`, under `~/ns-work`, with its packages installed.
 
-`npm run preflight` checks the setup before a night.
+`npm run preflight` checks the setup before a night. It does not read `night.env`, and it expects the model we used on December 22, so pass both:
+
+```sh
+TIRION_BUILD_PROVIDER_PROFILE=openai-codex TIRION_MODEL=gpt-5.6-luna npm run preflight
+```
 
 ```sh
 npm run night-shift -- --hours 6.5            # supervisor: runs bin/shift.js and restarts it after a crash
 npm run night-shift -- --shift-id 2026-12-18T2300-shift --max-fixes 5 --no-staging-scan
 ```
 
-The supervisor always passes an explicit `--shift-id`, so a restart continues the same shift: an unfinished fix resumes from its last finished step and the deadline never moves. Stop it with Ctrl-C (it does not restart then). Options: `--hours`, `--max-fixes`, `--retry-refused` (try issues refused in earlier shifts again), `--no-staging-scan` (skip the clock-in scan of staging), `--drill full|quick|off` (control the clock-in fire drill). `npm run shift` runs one crew without the supervisor.
+The supervisor always passes an explicit `--shift-id`, so a restart continues the same shift: an unfinished fix resumes from its last finished step and the deadline never moves. Stop it with Ctrl-C (it does not restart then). Options: `--hours`, `--max-fixes`, `--retry-refused` (try issues refused in earlier shifts again), `--adaptive-scout` (put issues in often-refused code last), `--no-staging-scan` (skip the clock-in scan of staging), `--drill full|quick|off` (control the clock-in fire drill). `npm run shift` runs one crew without the supervisor.
 
 ## Running the real night
 
