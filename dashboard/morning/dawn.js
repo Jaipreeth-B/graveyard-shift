@@ -18,7 +18,7 @@ show(6,'Saved for later',factStrip()+'<h3>Saved fixes · '+p.length+'</h3>'+(p.l
 }
 function saveNote(){
 let m=summary(run)
-let lines=['# Morning Gathering · '+run.id,'','Start '+run.start+' / End '+(run.finish||'No final receipt'),run.stop||'Partial snapshot','Policy '+(run.policy||'version unavailable'),m.p+' proven, '+m.h+' refused, '+m.u+' other attempts. Success '+m.rate+' (proven / decisions).', 'Error events '+m.errors,'',run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check',...run.warnings,'','## Pinned for review']
+let lines=['# Morning Gathering · '+run.id,'','Start '+run.start+' / End '+(run.finish||'No final receipt'),run.stop||'Partial snapshot','Policy '+(run.policy||'version unavailable'),m.p+' proven, '+m.h+' refused, '+m.u+' other attempts. Success '+m.rate+' (proven / decisions).', 'Error events '+m.errors,'',run.events.filter(e=>e[1]==='report.fact_check').at(-1)?.[2]||'No saved report check',...(run.team?[run.team.said+(run.team.total?' ('+run.team.ready+' of '+run.team.total+' fixes passed one by one)':'')]:[]),...run.warnings,'','## Pinned for review']
 for(let i of marks(pins)){
 const r=rows[i];lines.push('- [ ] '+r.id+' / '+r.repo+' / '+r.issue.file+'#'+r.issue.line+' · '+r.status,'  '+r.reason,'  '+(r.land.stagingCommit||'No staging commit recorded'),'  '+run.id+'/'+r.id+'/state.json')}
 if(!marks(pins).size)lines.push('No personal pins')

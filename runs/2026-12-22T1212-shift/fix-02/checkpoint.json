@@ -1,0 +1,848 @@
+{
+  "workflowRunId": "workflow_run_73d2e6f4-fb83-4693-99bd-4cd4340b669e",
+  "checkpoint": {
+    "id": "workflow_checkpoint_aa7c7ebc-6a5d-4ada-bb8f-1b975b5fb58f",
+    "phase": "finished",
+    "superstep": 5,
+    "createdAt": "2026-12-22T06:55:09.736Z",
+    "completedNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "scheduledNodeIds": [
+      "input",
+      "scout_pick",
+      "surgeon_fix",
+      "prover_prove",
+      "prover_land",
+      "final"
+    ],
+    "matchedEdgeIds": [
+      "input-scout-pick",
+      "scout-pick-surgeon-fix",
+      "surgeon-fix-prover-prove",
+      "prover-prove-prover-land",
+      "prover-land-final"
+    ],
+    "nextNodeIds": [],
+    "state": {
+      "input": {
+        "runId": "fix-02"
+      },
+      "nodes": {
+        "input": {
+          "runId": "fix-02"
+        },
+        "scout_pick": {
+          "id": "tool_call_0668e7e2-fde2-4407-80cc-d0a12373d174",
+          "name": "scout_pick",
+          "ok": true,
+          "content": {
+            "issue": {
+              "key": "AaKNymLai3wRhyAgsxAT",
+              "rule": "javascript:S7773",
+              "file": "src/function/special/erf.js",
+              "line": 125,
+              "message": "Prefer `Number.parseInt` over `parseInt`."
+            },
+            "source": "mcp",
+            "candidates": 57,
+            "totalChecked": 466,
+            "recalledMemories": 0,
+            "memoryPicks": 20,
+            "sourceRevision": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+            "policyKey": "{\"allowedPaths\":[\"src/\"],\"allowedRules\":[\"javascript:S7773\"]}",
+            "target": "mathjs",
+            "coverage": "available",
+            "coverageEvidence": {
+              "fileCoveragePercent": 100,
+              "uncoveredLines": []
+            }
+          },
+          "metadata": {
+            "durationMs": 9135,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "surgeon_fix": {
+          "id": "tool_call_bf20ee33-8323-4cc5-b479-5c0f409f7450",
+          "name": "surgeon_fix",
+          "ok": true,
+          "content": {
+            "ok": true,
+            "branch": "night-shift/fix-hyAgsxAT",
+            "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+            "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+            "file": "src/function/special/erf.js",
+            "changedRanges": [
+              [
+                125,
+                125
+              ]
+            ],
+            "changedRange": [
+              125,
+              125
+            ],
+            "linesChanged": 2,
+            "tirion": {
+              "status": "completed",
+              "usd": 0.001419,
+              "seconds": 22.274,
+              "provider": "openai-codex",
+              "providerRole": "main",
+              "model": "gpt-5.6-luna",
+              "calls": 1,
+              "totalUsd": 0.001419,
+              "attempts": [
+                {
+                  "status": "completed",
+                  "usd": 0.001419,
+                  "provider": "main",
+                  "model": "gpt-5.6-luna"
+                }
+              ]
+            },
+            "taskId": "task_a56287d4-ecf7-48a2-8d41-e10ba393b8f3"
+          },
+          "metadata": {
+            "durationMs": 22414,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_prove": {
+          "id": "tool_call_0d129801-3ae2-4f4e-b234-d3616f79d456",
+          "name": "prover_prove",
+          "ok": true,
+          "content": {
+            "proven": false,
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived",
+            "evidence": {
+              "git": {
+                "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+                "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+                "changedRanges": [
+                  [
+                    125,
+                    125
+                  ]
+                ],
+                "changedRange": [
+                  125,
+                  125
+                ],
+                "linesChanged": 2
+              },
+              "tests": {
+                "exitCode": 0,
+                "seconds": 13.2,
+                "passing": 6723
+              },
+              "mutation": {
+                "mutate": "src/function/special/erf.js:113-128",
+                "scope": "method",
+                "killed": 28,
+                "testKills": 27,
+                "timeouts": 1,
+                "survived": 1,
+                "noCoverage": 0,
+                "total": 29,
+                "score": 0.9655172413793104,
+                "seconds": 17.3,
+                "attempts": 1,
+                "survivors": [
+                  {
+                    "file": "src/function/special/erf.js",
+                    "line": 125,
+                    "replacement": "y / 16"
+                  }
+                ],
+                "changedLine": {
+                  "total": 2,
+                  "killed": 1,
+                  "survived": 1,
+                  "noCoverage": 0
+                }
+              },
+              "sonar": null
+            },
+            "startedAt": "2026-12-22T06:54:35.684Z",
+            "finishedAt": "2026-12-22T06:55:06.202Z",
+            "commitIdentity": {
+              "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+              "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "branch": "night-shift/fix-hyAgsxAT"
+            }
+          },
+          "metadata": {
+            "durationMs": 30534,
+            "annotations": {
+              "idempotent": true
+            }
+          }
+        },
+        "prover_land": {
+          "id": "tool_call_85624b7e-c035-41e9-b400-a88847419268",
+          "name": "prover_land",
+          "ok": true,
+          "content": {
+            "landed": false,
+            "stagingCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          },
+          "metadata": {
+            "durationMs": 3491
+          }
+        },
+        "final": {
+          "landed": false,
+          "stagingCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+          "skipped": {
+            "merge": null,
+            "push": null,
+            "receipt": false
+          },
+          "stagingConfirm": {
+            "scanned": false,
+            "issueClosed": null,
+            "seconds": 0,
+            "reason": "not landed"
+          },
+          "outcome": "refused",
+          "failedAt": "mutation",
+          "reason": "a fake bug on the changed line itself survived"
+        }
+      },
+      "steps": [
+        {
+          "nodeId": "input",
+          "kind": "input",
+          "status": "succeeded",
+          "superstep": 0,
+          "startedAt": "2026-12-22T06:54:04.107Z",
+          "endedAt": "2026-12-22T06:54:04.107Z",
+          "input": {
+            "runId": "fix-02"
+          },
+          "output": {
+            "runId": "fix-02"
+          }
+        },
+        {
+          "nodeId": "scout_pick",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 1,
+          "startedAt": "2026-12-22T06:54:04.110Z",
+          "endedAt": "2026-12-22T06:54:13.253Z",
+          "input": {
+            "runId": "fix-02"
+          },
+          "output": {
+            "id": "tool_call_0668e7e2-fde2-4407-80cc-d0a12373d174",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNymLai3wRhyAgsxAT",
+                "rule": "javascript:S7773",
+                "file": "src/function/special/erf.js",
+                "line": 125,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 57,
+              "totalChecked": 466,
+              "recalledMemories": 0,
+              "memoryPicks": 20,
+              "sourceRevision": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "policyKey": "{\"allowedPaths\":[\"src/\"],\"allowedRules\":[\"javascript:S7773\"]}",
+              "target": "mathjs",
+              "coverage": "available",
+              "coverageEvidence": {
+                "fileCoveragePercent": 100,
+                "uncoveredLines": []
+              }
+            },
+            "metadata": {
+              "durationMs": 9135,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_0668e7e2-fde2-4407-80cc-d0a12373d174",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNymLai3wRhyAgsxAT",
+                "rule": "javascript:S7773",
+                "file": "src/function/special/erf.js",
+                "line": 125,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 57,
+              "totalChecked": 466,
+              "recalledMemories": 0,
+              "memoryPicks": 20,
+              "sourceRevision": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "policyKey": "{\"allowedPaths\":[\"src/\"],\"allowedRules\":[\"javascript:S7773\"]}",
+              "target": "mathjs",
+              "coverage": "available",
+              "coverageEvidence": {
+                "fileCoveragePercent": 100,
+                "uncoveredLines": []
+              }
+            },
+            "metadata": {
+              "durationMs": 9135,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "surgeon_fix",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 2,
+          "startedAt": "2026-12-22T06:54:13.257Z",
+          "endedAt": "2026-12-22T06:54:35.677Z",
+          "input": {
+            "id": "tool_call_0668e7e2-fde2-4407-80cc-d0a12373d174",
+            "name": "scout_pick",
+            "ok": true,
+            "content": {
+              "issue": {
+                "key": "AaKNymLai3wRhyAgsxAT",
+                "rule": "javascript:S7773",
+                "file": "src/function/special/erf.js",
+                "line": 125,
+                "message": "Prefer `Number.parseInt` over `parseInt`."
+              },
+              "source": "mcp",
+              "candidates": 57,
+              "totalChecked": 466,
+              "recalledMemories": 0,
+              "memoryPicks": 20,
+              "sourceRevision": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "policyKey": "{\"allowedPaths\":[\"src/\"],\"allowedRules\":[\"javascript:S7773\"]}",
+              "target": "mathjs",
+              "coverage": "available",
+              "coverageEvidence": {
+                "fileCoveragePercent": 100,
+                "uncoveredLines": []
+              }
+            },
+            "metadata": {
+              "durationMs": 9135,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_bf20ee33-8323-4cc5-b479-5c0f409f7450",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-hyAgsxAT",
+              "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+              "file": "src/function/special/erf.js",
+              "changedRanges": [
+                [
+                  125,
+                  125
+                ]
+              ],
+              "changedRange": [
+                125,
+                125
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.001419,
+                "seconds": 22.274,
+                "provider": "openai-codex",
+                "providerRole": "main",
+                "model": "gpt-5.6-luna",
+                "calls": 1,
+                "totalUsd": 0.001419,
+                "attempts": [
+                  {
+                    "status": "completed",
+                    "usd": 0.001419,
+                    "provider": "main",
+                    "model": "gpt-5.6-luna"
+                  }
+                ]
+              },
+              "taskId": "task_a56287d4-ecf7-48a2-8d41-e10ba393b8f3"
+            },
+            "metadata": {
+              "durationMs": 22414,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_bf20ee33-8323-4cc5-b479-5c0f409f7450",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-hyAgsxAT",
+              "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+              "file": "src/function/special/erf.js",
+              "changedRanges": [
+                [
+                  125,
+                  125
+                ]
+              ],
+              "changedRange": [
+                125,
+                125
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.001419,
+                "seconds": 22.274,
+                "provider": "openai-codex",
+                "providerRole": "main",
+                "model": "gpt-5.6-luna",
+                "calls": 1,
+                "totalUsd": 0.001419,
+                "attempts": [
+                  {
+                    "status": "completed",
+                    "usd": 0.001419,
+                    "provider": "main",
+                    "model": "gpt-5.6-luna"
+                  }
+                ]
+              },
+              "taskId": "task_a56287d4-ecf7-48a2-8d41-e10ba393b8f3"
+            },
+            "metadata": {
+              "durationMs": 22414,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_prove",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 3,
+          "startedAt": "2026-12-22T06:54:35.681Z",
+          "endedAt": "2026-12-22T06:55:06.228Z",
+          "input": {
+            "id": "tool_call_bf20ee33-8323-4cc5-b479-5c0f409f7450",
+            "name": "surgeon_fix",
+            "ok": true,
+            "content": {
+              "ok": true,
+              "branch": "night-shift/fix-hyAgsxAT",
+              "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+              "file": "src/function/special/erf.js",
+              "changedRanges": [
+                [
+                  125,
+                  125
+                ]
+              ],
+              "changedRange": [
+                125,
+                125
+              ],
+              "linesChanged": 2,
+              "tirion": {
+                "status": "completed",
+                "usd": 0.001419,
+                "seconds": 22.274,
+                "provider": "openai-codex",
+                "providerRole": "main",
+                "model": "gpt-5.6-luna",
+                "calls": 1,
+                "totalUsd": 0.001419,
+                "attempts": [
+                  {
+                    "status": "completed",
+                    "usd": 0.001419,
+                    "provider": "main",
+                    "model": "gpt-5.6-luna"
+                  }
+                ]
+              },
+              "taskId": "task_a56287d4-ecf7-48a2-8d41-e10ba393b8f3"
+            },
+            "metadata": {
+              "durationMs": 22414,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_0d129801-3ae2-4f4e-b234-d3616f79d456",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "git": {
+                  "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+                  "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+                  "changedRanges": [
+                    [
+                      125,
+                      125
+                    ]
+                  ],
+                  "changedRange": [
+                    125,
+                    125
+                  ],
+                  "linesChanged": 2
+                },
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 13.2,
+                  "passing": 6723
+                },
+                "mutation": {
+                  "mutate": "src/function/special/erf.js:113-128",
+                  "scope": "method",
+                  "killed": 28,
+                  "testKills": 27,
+                  "timeouts": 1,
+                  "survived": 1,
+                  "noCoverage": 0,
+                  "total": 29,
+                  "score": 0.9655172413793104,
+                  "seconds": 17.3,
+                  "attempts": 1,
+                  "survivors": [
+                    {
+                      "file": "src/function/special/erf.js",
+                      "line": 125,
+                      "replacement": "y / 16"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 2,
+                    "killed": 1,
+                    "survived": 1,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-22T06:54:35.684Z",
+              "finishedAt": "2026-12-22T06:55:06.202Z",
+              "commitIdentity": {
+                "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+                "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+                "branch": "night-shift/fix-hyAgsxAT"
+              }
+            },
+            "metadata": {
+              "durationMs": 30534,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_0d129801-3ae2-4f4e-b234-d3616f79d456",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "git": {
+                  "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+                  "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+                  "changedRanges": [
+                    [
+                      125,
+                      125
+                    ]
+                  ],
+                  "changedRange": [
+                    125,
+                    125
+                  ],
+                  "linesChanged": 2
+                },
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 13.2,
+                  "passing": 6723
+                },
+                "mutation": {
+                  "mutate": "src/function/special/erf.js:113-128",
+                  "scope": "method",
+                  "killed": 28,
+                  "testKills": 27,
+                  "timeouts": 1,
+                  "survived": 1,
+                  "noCoverage": 0,
+                  "total": 29,
+                  "score": 0.9655172413793104,
+                  "seconds": 17.3,
+                  "attempts": 1,
+                  "survivors": [
+                    {
+                      "file": "src/function/special/erf.js",
+                      "line": 125,
+                      "replacement": "y / 16"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 2,
+                    "killed": 1,
+                    "survived": 1,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-22T06:54:35.684Z",
+              "finishedAt": "2026-12-22T06:55:06.202Z",
+              "commitIdentity": {
+                "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+                "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+                "branch": "night-shift/fix-hyAgsxAT"
+              }
+            },
+            "metadata": {
+              "durationMs": 30534,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          }
+        },
+        {
+          "nodeId": "prover_land",
+          "kind": "tool",
+          "status": "succeeded",
+          "superstep": 4,
+          "startedAt": "2026-12-22T06:55:06.231Z",
+          "endedAt": "2026-12-22T06:55:09.728Z",
+          "input": {
+            "id": "tool_call_0d129801-3ae2-4f4e-b234-d3616f79d456",
+            "name": "prover_prove",
+            "ok": true,
+            "content": {
+              "proven": false,
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived",
+              "evidence": {
+                "git": {
+                  "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+                  "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+                  "changedRanges": [
+                    [
+                      125,
+                      125
+                    ]
+                  ],
+                  "changedRange": [
+                    125,
+                    125
+                  ],
+                  "linesChanged": 2
+                },
+                "tests": {
+                  "exitCode": 0,
+                  "seconds": 13.2,
+                  "passing": 6723
+                },
+                "mutation": {
+                  "mutate": "src/function/special/erf.js:113-128",
+                  "scope": "method",
+                  "killed": 28,
+                  "testKills": 27,
+                  "timeouts": 1,
+                  "survived": 1,
+                  "noCoverage": 0,
+                  "total": 29,
+                  "score": 0.9655172413793104,
+                  "seconds": 17.3,
+                  "attempts": 1,
+                  "survivors": [
+                    {
+                      "file": "src/function/special/erf.js",
+                      "line": 125,
+                      "replacement": "y / 16"
+                    }
+                  ],
+                  "changedLine": {
+                    "total": 2,
+                    "killed": 1,
+                    "survived": 1,
+                    "noCoverage": 0
+                  }
+                },
+                "sonar": null
+              },
+              "startedAt": "2026-12-22T06:54:35.684Z",
+              "finishedAt": "2026-12-22T06:55:06.202Z",
+              "commitIdentity": {
+                "commit": "1e2e127ea76aaf4dbda8d537b3978618a58574e8",
+                "baseCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+                "branch": "night-shift/fix-hyAgsxAT"
+              }
+            },
+            "metadata": {
+              "durationMs": 30534,
+              "annotations": {
+                "idempotent": true
+              }
+            }
+          },
+          "output": {
+            "id": "tool_call_85624b7e-c035-41e9-b400-a88847419268",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived"
+            },
+            "metadata": {
+              "durationMs": 3491
+            }
+          },
+          "toolResult": {
+            "id": "tool_call_85624b7e-c035-41e9-b400-a88847419268",
+            "name": "prover_land",
+            "ok": true,
+            "content": {
+              "landed": false,
+              "stagingCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+              "skipped": {
+                "merge": null,
+                "push": null,
+                "receipt": false
+              },
+              "stagingConfirm": {
+                "scanned": false,
+                "issueClosed": null,
+                "seconds": 0,
+                "reason": "not landed"
+              },
+              "outcome": "refused",
+              "failedAt": "mutation",
+              "reason": "a fake bug on the changed line itself survived"
+            },
+            "metadata": {
+              "durationMs": 3491
+            }
+          }
+        },
+        {
+          "nodeId": "final",
+          "kind": "output",
+          "status": "succeeded",
+          "superstep": 5,
+          "startedAt": "2026-12-22T06:55:09.732Z",
+          "endedAt": "2026-12-22T06:55:09.732Z",
+          "input": {
+            "landed": false,
+            "stagingCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          },
+          "output": {
+            "landed": false,
+            "stagingCommit": "001317050ffc0a6be229c19cf06e176c30ac86e6",
+            "skipped": {
+              "merge": null,
+              "push": null,
+              "receipt": false
+            },
+            "stagingConfirm": {
+              "scanned": false,
+              "issueClosed": null,
+              "seconds": 0,
+              "reason": "not landed"
+            },
+            "outcome": "refused",
+            "failedAt": "mutation",
+            "reason": "a fake bug on the changed line itself survived"
+          }
+        }
+      ],
+      "toolJournalRunId": "workflow_lineage_6f876260-3d6e-4c4b-9559-e660c081d3a3"
+    },
+    "graphFingerprint": "a346aad0a34dc7b93082d8b8b48d73822826f07fcddfe82b70ec00edfe7b2808"
+  }
+}

@@ -6,6 +6,7 @@ p.setDefaultTimeout(5000)
 let errors=[]
 p.on('pageerror',e=>errors.push(e.message))
 await p.goto(require('url').pathToFileURL(require('path').resolve('Morning.html')).href)
+await p.evaluate(()=>{$('shift').value=archive.id;load()})
 await p.click('#skip')
 await p.waitForTimeout(600)
 await p.screenshot({path:'Preview.png',fullPage:true})
