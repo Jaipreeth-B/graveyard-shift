@@ -13,6 +13,12 @@ A human approves staging into main. The crew never merges to main, and it never 
 
 Built for the Night Shift hackathon (Sonar + Future AGI).
 
+## Watch the demo
+
+[![Watch the demo video](docs/demo-poster.jpg)](https://mohanakrishna090033.github.io/graveyard-shift/demo.mp4)
+
+**[Play the demo video](https://mohanakrishna090033.github.io/graveyard-shift/demo.mp4)** (2 minutes 59 seconds). It shows Tirion building the crew, the SonarQube gate passing on our main branch, the December 22 night, a real crash and restart, and the morning report. The Tirion session and the crash are replayed from their saved logs.
+
 ## See the morning report
 
 **[Open the Morning Gathering](https://mohanakrishna090033.github.io/graveyard-shift/morning.html)**, our interactive morning report. Watch the 42-second recap, open any fix to see its proof, or try to approve one yourself in "Would you ship it?". It shows the December 22 and December 19 nights and needs no sign-in. You can also [refresh it with local data](dashboard/morning/README.md).
@@ -232,6 +238,7 @@ This repo's own SonarQube project (`MohanaKrishna090033_graveyard-shift`) runs i
 ## Links
 
 - Crew repo (public, MIT): https://github.com/MohanaKrishna090033/graveyard-shift
+- Demo video: https://mohanakrishna090033.github.io/graveyard-shift/demo.mp4
 - Morning report: https://mohanakrishna090033.github.io/graveyard-shift/morning.html
 - Forks and handover pull requests: see [Projects and handovers](#projects-and-handovers)
 - SonarQube Cloud: [this repo's project](https://sonarcloud.io/project/overview?id=MohanaKrishna090033_graveyard-shift). Each fork has its own project in the `mohanakrishna090033` organization.
@@ -244,4 +251,5 @@ Tirion is the main tool: it wrote the crew, and it writes every overnight fix. S
 Other AI tools we used:
 
 - **GPT (Astra 6.3)** designed and wrote the [Morning Gathering](docs/morning.html) page.
-- **Claude Code** helped plan, review and test the work. It also reworked the Morning Gathering page, partly with Tirion (plainer words, the interactive village and the sounds), and updated this README.
+- **Claude Code** helped plan, review and test the work. It also reworked the Morning Gathering page, partly with Tirion (plainer words, the interactive village and the sounds), edited the demo video, and updated this README.
+- An **AI voice** narrates the demo video.
