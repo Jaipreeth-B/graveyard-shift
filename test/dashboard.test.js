@@ -46,6 +46,24 @@ test('dashboard preserves null elapsed time and renders recorded mutation facts'
   assert.doesNotMatch(html, /1 execution failures/);
 });
 
+test('dashboard recommends an action for the stage that failed and links replay evidence from the shift folder', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'gs-dashboard-actions-'));
+  const shiftId = 'action-shift';
+  await mkdir(join(root, 'runs', shiftId), { recursive: true });
+  await mkdir(join(root, 'runs', 'replay-evidence', 'after-push'), { recursive: true });
+  await writeFile(join(root, 'runs', 'replay-evidence', 'after-push', 'receipt.json'), '{}');
+  const fix = (n, failedAt, reason) => ({ runId: `fix-0${n}`, target: 't', outcome: 'refused', failedAt, reason, issue: { file: `src/${n}.js` } });
+  await writeFile(join(root, 'runs', shiftId, 'report-facts.json'), JSON.stringify({ facts: { counts: {}, fixes: [
+    fix(1, 'mutation', 'a fake bug on the changed line itself survived'), fix(2, 'tests', 'tests failed (exit 1)'), fix(3, 'sonar', 'quality gate ERROR'),
+  ] } }));
+  const html = generateDashboard({ root, shiftId });
+  assert.match(html, /Strengthen coverage for the changed behavior/);
+  assert.match(html, /Repair the failing tests/);
+  assert.match(html, /Resolve the recorded Sonar issue/);
+  // night-shift.js saves this page as runs/<shift>/dashboard.html
+  assert.match(html, /href="\.\.\/replay-evidence\/after-push\/receipt\.json"/);
+});
+
 test('dashboard reads a custom runsDir and keeps state links relative to the dashboard', async () => {
   const root = await mkdtemp(join(tmpdir(), 'gs-dashboard-custom-'));
   const runsDir = join(root, 'saved-runs');

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs (or resumes) one night shift: many crash-safe fixes, a refuse-list and a fixed deadline.
 // Usage: node bin/shift.js [--shift-id ID] [--hours 6.5] [--max-fixes N] [--retry-refused] [--no-staging-scan]
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig, readToken } from '../src/config.js';
 import { createSonarClient } from '../src/sonar/client.js';
@@ -9,7 +9,7 @@ import { createSonarMcpReader } from '../src/crew/scout.js';
 import { openRunDir } from '../src/run/run-dir.js';
 import { parseShiftArgs } from '../src/shift/args.js';
 import { createSonarProbe } from '../src/shift/connection.js';
-import { runShift, ShiftLockedError } from '../src/shift/shift.js';
+import { isPidAlive, runShift, ShiftLockedError } from '../src/shift/shift.js';
 import { LOCKED_EXIT_CODE } from '../src/shift/supervisor.js';
 
 const printLine = (entry) => console.log(`${entry.at.slice(11, 19)} ${entry.role.padEnd(7)} ${entry.message}`);
@@ -23,6 +23,10 @@ async function main() {
     return 0;
   }
   mkdirSync(shift.paths.dir, { recursive: true });
+  // Check the lock before writing worker.pid, so the file keeps naming the crew that is really running.
+  const lockPath = join(shift.paths.dir, 'lock');
+  const holder = existsSync(lockPath) ? Number.parseInt(readFileSync(lockPath, 'utf8').trim(), 10) : null;
+  if (holder !== process.pid && isPidAlive(holder, 'bin/shift.js', shiftId)) throw new ShiftLockedError(holder);
   writeFileSync(join(shift.paths.dir, 'worker.pid'), `${process.pid}\n`);
 
   const token = readToken(config);

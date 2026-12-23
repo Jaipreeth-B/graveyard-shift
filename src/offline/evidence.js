@@ -182,6 +182,33 @@ function actualRunEvidence(state, log, pointer) {
   };
 }
 
+/**
+ * Restarts, split into planned kills and unplanned crashes. Counted here, not with classifyKills in
+ * src/report/facts.js, so the check stays independent and light. A crew error is handled, not a crash.
+ */
+function countRestarts(shiftLog) {
+  const counts = { restarts: 0, plannedKills: 0, unplannedCrashes: 0 };
+  let killsWaiting = 0;
+  let supervisorRestarted = false;
+  const restart = (planned) => {
+    counts.restarts += 1;
+    if (planned) killsWaiting -= 1;
+    counts[planned ? 'plannedKills' : 'unplannedCrashes'] += 1;
+  };
+  for (const event of shiftLog ?? []) {
+    if (event?.event === 'drill.kill') killsWaiting += 1;
+    else if (event?.event === 'supervisor.restart') {
+      restart(event.signal === 'SIGKILL' && killsWaiting > 0);
+      supervisorRestarted = true;
+    } else if (event?.event === 'shift.stale_lock') {
+      // Without a supervisor restart first, the whole crew went down and was started again from outside.
+      if (!supervisorRestarted) restart(killsWaiting > 0);
+      supervisorRestarted = false;
+    }
+  }
+  return counts;
+}
+
 function deriveRunMetrics(states, shiftLog) {
   const records = states.map(({ state }) => state);
   const tried = records.filter((s) => s?.steps?.scout_pick?.issue).length;
@@ -189,10 +216,7 @@ function deriveRunMetrics(states, shiftLog) {
   const proven = landings.filter((s) => s.outcome === 'proven').length;
   const refused = landings.filter((s) => s.outcome === 'refused').length;
   const crewErrors = landings.filter((s) => s.crewError === true).length + records.filter((s) => s?.crewError === true).length;
-  const restarts = (shiftLog ?? []).filter((e) => e?.event === 'supervisor.restart' || e?.event === 'shift.resumed').length;
-  const plannedKills = (shiftLog ?? []).filter((e) => e?.event === 'drill.kill').length;
-  const unplannedCrashes = (shiftLog ?? []).filter((e) => /(?:^|\.)(?:unplanned_crash|crash|crew_error)$/i.test(String(e?.event ?? ''))).length;
-  return { tried, proven, refused, crewErrors, restarts, plannedKills, unplannedCrashes };
+  return { tried, proven, refused, crewErrors, ...countRestarts(shiftLog) };
 }
 
 /**
@@ -241,7 +265,7 @@ export function validateReceipt(receipt, expected = {}) {
 }
 
 function trustedPath(file, roots) {
-  if (typeof file !== 'string' || !file || file.includes('\\0')) return null;
+  if (typeof file !== 'string' || !file || file.includes('\0')) return null;
   const absolute = resolve(file);
   for (const root of roots) {
     const base = resolve(root);

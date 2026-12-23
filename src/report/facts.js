@@ -152,7 +152,7 @@ export function classifyKills(shiftLog) {
     else if (line.event === 'supervisor.restart') {
       restarts.push(line);
       sawSupervisorRestart = true;
-      if (pendingDrillKill > 0) {
+      if (line.signal === 'SIGKILL' && pendingDrillKill > 0) {
         pendingDrillKill -= 1;
         planned.push(line);
       } else {
@@ -596,7 +596,8 @@ export async function collectFacts(shiftDir, options = {}) {
 
   const shiftResumedFixes = new Set(shiftLog.filter((l) => l.event === 'shift.resumed' && l.fix).map((l) => l.fix));
   const restartTirionRepeated = fixes.filter((f) => shiftResumedFixes.has(f.runId) && !f.reused && f.surgeonCalls > 1).length;
-  const crewErrorRetries = fixes.filter((f) => f.surgeonCalls > 1 && (!shiftResumedFixes.has(f.runId) || !f.reused)).length;
+  // A fix redone after a restart is already in restartTirionRepeated; the fact-check counts it the same way.
+  const crewErrorRetries = fixes.filter((f) => f.surgeonCalls > 1 && !shiftResumedFixes.has(f.runId)).length;
 
   const memoryCountersResult = memoryCounters(fixes, shiftLog, fixLogs);
   const { recalled: memoryRecalled, picks: memoryPicks } = memoryCountersResult;

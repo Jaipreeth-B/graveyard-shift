@@ -63,7 +63,7 @@ function recoveryLab(root) {
     try {
       const receipt = readJson(path);
       const verified = receipt.successfulLanding === true && receipt.killObserved === true && receipt.recoveryDrillOk === true;
-      return { mode, status: verified ? 'verified' : 'unverified', reason: verified ? 'interrupted run recovered and landed once' : 'receipt is incomplete or failed', evidence: `runs/replay-evidence/${mode}/receipt.json` };
+      return { mode, status: verified ? 'verified' : 'unverified', reason: verified ? 'interrupted run recovered and landed once' : 'receipt is incomplete or failed', evidence: `../replay-evidence/${mode}/receipt.json` };
     } catch { return { mode, status: 'unknown', reason: 'receipt is unreadable' }; }
   });
 }
@@ -97,12 +97,12 @@ function card(fix, shiftId) {
 function actionGroups(fixes) {
   const groups = new Map();
   for (const fix of fixes.filter((item) => statusFor(item) !== 'Staged for review' && statusFor(item) !== 'Execution failure')) {
-    const key = [fix.target ?? 'unknown target', fix.changedFile ?? fix.issue?.file ?? 'unknown file', fix.reason ?? 'proof refused'].join('\u0000');
-    const group = groups.get(key) ?? { target: fix.target, file: fix.changedFile ?? fix.issue?.file, reason: fix.reason, ids: [] };
+    const key = [fix.target ?? 'unknown target', fix.changedFile ?? fix.issue?.file ?? 'unknown file', fix.failedAt ?? '', fix.reason ?? 'proof refused'].join('\u0000');
+    const group = groups.get(key) ?? { target: fix.target, file: fix.changedFile ?? fix.issue?.file, reason: fix.reason, failedAt: fix.failedAt, ids: [] };
     group.ids.push(fix.runId ?? `fix-${fix.n ?? '?'}`);
     groups.set(key, group);
   }
-  return [...groups.values()].map((group) => `<article class="action"><strong>${display(group.target)} · ${display(group.file)}</strong><p>${display(group.reason)}</p><p><b>Action:</b> ${display(recommendation({ failedAt: group.reason?.includes('mutation') ? 'mutation' : null }))}</p><p class="ids"><b>IDs:</b> ${group.ids.map(escapeHtml).join(', ')}</p></article>`).join('');
+  return [...groups.values()].map((group) => `<article class="action"><strong>${display(group.target)} · ${display(group.file)}</strong><p>${display(group.reason)}</p><p><b>Action:</b> ${display(recommendation(group))}</p><p class="ids"><b>IDs:</b> ${group.ids.map(escapeHtml).join(', ')}</p></article>`).join('');
 }
 
 function targetBars(targets) {

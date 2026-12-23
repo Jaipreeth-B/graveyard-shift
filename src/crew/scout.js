@@ -14,6 +14,8 @@ export const SONAR_MCP_READ_ONLY_TOOLS = Object.freeze([
 
 const ALLOWED = new Set(SONAR_MCP_READ_ONLY_TOOLS);
 const MAX_FALLBACK_REASON = 300;
+/** The most issues one MCP call returns; a full page can mean there are more. */
+const MCP_PAGE_SIZE = 500;
 
 function redact(text, token) {
   const s = String(text ?? '');
@@ -60,7 +62,7 @@ async function issuesFromMcp(mcpReader, config) {
   const result = await mcpReader.callTool('search_sonar_issues_in_projects', {
     projectKeys: [config.targetProjectKey],
     branch: config.stagingBranch,
-    pageSize: 500,
+    pageSize: MCP_PAGE_SIZE,
   });
   const text = result?.content?.[0]?.text;
   if (result?.isError) throw new Error(`Sonar MCP error: ${text ?? 'unknown'}`);
@@ -82,6 +84,18 @@ async function issuesFromMcp(mcpReader, config) {
   }));
 }
 
+/** Adds the issues a full MCP page left out, from the paged Web API. Keeps the MCP page when the API is down. */
+async function topUpFullPage(raw, sonarClient, config) {
+  if (raw.length < MCP_PAGE_SIZE || typeof sonarClient?.searchIssues !== 'function') return raw;
+  try {
+    const all = await sonarClient.searchIssues({ projectKey: config.targetProjectKey, branch: config.stagingBranch });
+    const seen = new Set(raw.map((i) => i.key));
+    return [...raw, ...all.filter((i) => !seen.has(i.key))];
+  } catch {
+    return raw;
+  }
+}
+
 /**
  * Picks one issue to fix on the staging branch: Sonar MCP first, Web API as fallback.
  * When it falls back, `fallbackReason` holds the MCP error (token redacted, at most 300 chars).
@@ -94,7 +108,7 @@ export async function scout({ config, mcpReader, sonarClient, exclude = [], toke
   let source = 'mcp';
   let fallbackReason;
   try {
-    raw = await issuesFromMcp(mcpReader, config);
+    raw = await topUpFullPage(await issuesFromMcp(mcpReader, config), sonarClient, config);
   } catch (err) {
     source = 'api';
     fallbackReason = redact(err?.message ?? err, token).slice(0, MAX_FALLBACK_REASON);

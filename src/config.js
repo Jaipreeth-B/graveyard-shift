@@ -26,7 +26,7 @@ export function sourceRevisionFor(config = {}, file = null) {
     const git = config.gitBin || '/usr/bin/git';
     const commit = execFileSync(git, ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
     if (!file) return commit || null;
-    const blob = execFileSync(git, ['rev-parse', `HEAD:${String(file).replaceAll('\\\\', '/')}`], { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
+    const blob = execFileSync(git, ['rev-parse', `HEAD:${String(file).replaceAll('\\', '/')}`], { cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
     return commit && blob ? `${commit}:${blob}` : (commit || null);
   } catch {
     return null;

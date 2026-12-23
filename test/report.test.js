@@ -110,6 +110,40 @@ test('factCheck PASS on honest report and FAIL when summary or facts block is ed
   }
 });
 
+test('a fix Tirion redid after a restart is counted once, and report and fact-check agree', async () => {
+  const tmp = await mkdtemp(join(tmpdir(), 'gs-report-redo-'));
+  try {
+    const shiftDir = join(tmp, 'shift');
+    mkdirSync(join(shiftDir, 'fix-01'), { recursive: true });
+    const lines = (events) => events.map((e) => `${JSON.stringify({ at: '2026-12-23T01:00:00.000+05:30', ...e })}\n`).join('');
+    writeFileSync(join(shiftDir, 'shift.json'), JSON.stringify({ shiftId: 's1', tirionCalls: 2, spendUsd: 0, fixes: [{ runId: 'fix-01', issueKey: 'k1', outcome: 'refused', failedAt: 'tests' }] }));
+    writeFileSync(join(shiftDir, 'log.jsonl'), lines([
+      { event: 'supervisor.restart', signal: null, code: 1 }, { event: 'shift.stale_lock' }, { event: 'shift.resumed', fix: 'fix-01' },
+    ]));
+    writeFileSync(join(shiftDir, 'fix-01', 'state.json'), JSON.stringify({ runId: 'fix-01', steps: {
+      scout_pick: { issue: { key: 'k1', rule: 'S1', file: 'src/a.js', line: 1 } },
+      surgeon_fix: { ok: true }, prover_land: { outcome: 'refused', failedAt: 'tests' },
+    } }));
+    writeFileSync(join(shiftDir, 'fix-01', 'log.jsonl'), lines([{ event: 'surgeon.started' }, { event: 'surgeon.started' }]));
+    const facts = await collectFacts(shiftDir);
+    assert.equal(facts.counts.restartTirionRepeated, 1);
+    assert.equal(facts.counts.crewErrorRetries, 0);
+    const checked = await factCheck(renderReport(facts), shiftDir);
+    assert.deepEqual(checked.mismatches, []);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('the summary uses "was" for a single retried Tirion run', () => {
+  const summaryOf = (crewErrorRetries) => renderReport({
+    shiftId: 's1', counts: { tried: 1, proven: 1, refused: 0, crewErrors: 1, restarts: 0, plannedKills: 0, unplannedCrashes: 0, crewErrorRetries },
+    fixes: [], incidents: [], rules: [], timeSplit: { fixingSeconds: 0, provingSeconds: 0 }, wallClockSeconds: null,
+  });
+  assert.match(summaryOf(1), /1 Tirion run was retried after crew errors\./);
+  assert.match(summaryOf(2), /2 Tirion runs were retried after crew errors\./);
+});
+
 test('historical run without memory evidence omits inferred memory counts', async () => {
   const tmp = await mkdtemp(join(tmpdir(), 'gs-report-history-'));
   try {

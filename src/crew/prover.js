@@ -539,6 +539,12 @@ export function checkIssueGone(target, fixIssues, stagingIssues, fix = null) {
       }
     }
 
+    // The picked finding itself must be gone: closing a same-message neighbour does not count.
+    const targetListed = target.line !== undefined && stagingTargetIssues.some((i) => i.line === target.line);
+    if (targetListed && !removedLines.includes(target.line)) {
+      return { ok: false, removedCount: 0 };
+    }
+
     let startLine;
     let endLine;
     if (fix && Array.isArray(fix.changedRange)) {
@@ -835,7 +841,7 @@ async function currentTags(sonarClient, issue, branch) {
  * Never throws; a failed or crashed confirmation is recorded with a reason.
  * @returns {Promise<{scanned: boolean, issueClosed: boolean|null, seconds: number, reason?: string}>}
  */
-async function confirmOnStaging({ issue, config, sonarClient, scan, token, preLandingIssues }) {
+async function confirmOnStaging({ issue, fix, config, sonarClient, scan, token, preLandingIssues }) {
   const started = Date.now();
   let scanned = false;
   let secret = token;
@@ -854,7 +860,7 @@ async function confirmOnStaging({ issue, config, sonarClient, scan, token, preLa
     if (!s.ok) return result(null, s.reason);
     scanned = true;
     const stagingIssues = await sonarClient.searchIssues({ projectKey, branch });
-    const closed = isIssueGone(issue, stagingIssues, preLandingIssues);
+    const closed = isIssueGone(issue, stagingIssues, preLandingIssues, fix);
     return closed ? result(true) : result(false, `issue ${issue.rule} is still open on ${branch}`);
   } catch (err) {
     return result(null, `staging confirmation crashed: ${err?.message ?? err}`);
@@ -972,7 +978,7 @@ export async function land({
           }
         }
         stagingConfirm = config.confirmOnStaging
-          ? await confirmOnStaging({ issue, config, sonarClient, scan, token, preLandingIssues })
+          ? await confirmOnStaging({ issue, fix, config, sonarClient, scan, token, preLandingIssues })
           : { scanned: false, issueClosed: null, seconds: 0, reason: 'staging confirmation is off' };
       }
       const text = landed

@@ -119,7 +119,10 @@ test('actual run-shaped evidence is verified from state, JSONL, receipt, and an 
   mkdirSync(fixDir);
   writeFileSync(join(fixDir, 'state.json'), JSON.stringify(state));
   writeFileSync(join(fixDir, 'log.jsonl'), '{"event":"land.landed"}\n');
-  writeFileSync(join(dir, 'shift-log.jsonl'), '{"event":"drill.kill"}\n{"event":"supervisor.restart"}\n');
+  writeFileSync(join(dir, 'shift-log.jsonl'), [
+    // One planned kill as the crew really logs it, plus a handled crew error: neither is an unplanned crash.
+    { event: 'drill.kill' }, { event: 'supervisor.restart', signal: 'SIGKILL' }, { event: 'shift.stale_lock' }, { event: 'shift.resumed' }, { event: 'shift.crew_error' },
+  ].map((e) => `${JSON.stringify(e)}\n`).join(''));
   writeFileSync(join(dir, 'sonar.json'), JSON.stringify({ receipts: [{ key: 'issue-1', text: 'Graveyard Shift receipt: commit fix-1' }] }));
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ runs: [{ runId: 'fix-01', target: 'demo', issue: 'issue-1', baseCommit: 'base-1', commit: 'fix-1', stagingCommit: 'fix-1', analysis: 'analysis-1' }] }));
   const receipt = { schemaVersion: 2, kind: 'offline-qualification-receipt', generatedAt: '2026-01-01T00:00:00.000Z', command: 'actual fixture', evidence: { metrics }, policy: {}, provenance: { manifestPath: join(dir, 'manifest.json') }, rawPointers: ['fix-01/state.json', 'fix-01/log.jsonl', 'shift-log.jsonl', 'sonar.json'], historicalLimitations: [] };

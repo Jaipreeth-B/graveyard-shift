@@ -45,6 +45,25 @@ test('scout picks the first allowed open issue from MCP', async () => {
   });
 });
 
+test('scout tops up a full MCP page from the paged Web API so later issues are not hidden', async () => {
+  // Real case: geodesy had 618 open issues on 2026-12-22 and MCP returned only the first 500.
+  const page = Array.from({ length: 500 }, (_, i) => (
+    { key: `OTHER-${i}`, rule: 'javascript:S1000', component: 'proj:src/a.js', message: 'other', status: 'OPEN', textRange: { startLine: i + 1 } }));
+  const hidden = { key: 'HIDDEN', rule: 'javascript:S7773', file: 'src/z.js', line: 7, message: 'hidden', status: 'OPEN', tags: [] };
+  const queries = [];
+  const sonarClient = { searchIssues: async (q) => { queries.push(q); return [{ key: 'OTHER-0', rule: 'javascript:S1000', file: 'src/a.js', line: 1, status: 'OPEN' }, hidden]; } };
+  const out = await scout({ config, mcpReader: fakeReader(page), sonarClient });
+  assert.equal(out.issue?.key, 'HIDDEN');
+  assert.equal(out.source, 'mcp');
+  assert.equal(out.totalChecked, 501);
+  assert.deepEqual(queries, [{ projectKey: 'proj', branch: 'stage' }]);
+
+  // The Web API being down must not lose the MCP page.
+  const withPick = [...page.slice(1), { ...mcpIssues[0] }];
+  const down = { searchIssues: async () => { throw new Error('down'); } };
+  assert.equal((await scout({ config, mcpReader: fakeReader(withPick), sonarClient: down })).issue.key, 'AAA-zzz-0001');
+});
+
 test('adaptive Scout reorders deferred overlaps after eligible issues and falls back when all defer', async () => {
   const issues = [
     { key: 'DEFER', rule: 'javascript:S7773', component: 'proj:src/a.js', message: 'defer', status: 'OPEN', textRange: { startLine: 2 } },

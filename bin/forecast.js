@@ -324,7 +324,7 @@ export async function buildForecast({ config = loadConfig(), targets = config.ta
       console.log(`${target.name}: ${summarize(result.issues)} (${result.seconds}s)`);
     } catch (error) {
       failed = true;
-      console.error(`${target.name}: forecast failed: ${String(error?.message ?? error).replaceAll(config.token ?? '\0', '***')}`);
+      console.error(`${target.name}: forecast failed: ${String(error?.message ?? error).replaceAll(token || '\0', '***')}`);
     }
   }
   return { output, failed };

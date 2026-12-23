@@ -84,9 +84,9 @@ function summary(facts, opts) {
 
   if (crewErrorRetries > 0) {
     if (c.restarts === 0) {
-      lines.push(`${restartPart} ${plural(crewErrorRetries, 'Tirion run')} were retried after crew errors.`);
+      lines.push(`${restartPart} ${plural(crewErrorRetries, 'Tirion run was', 'Tirion runs were')} retried after crew errors.`);
     } else {
-      lines.push(`${restartPart}; ${plural(crewErrorRetries, 'Tirion run')} were retried after crew errors.`);
+      lines.push(`${restartPart}; ${plural(crewErrorRetries, 'Tirion run was', 'Tirion runs were')} retried after crew errors.`);
     }
   } else {
     lines.push(`${restartPart}.`);

@@ -443,6 +443,17 @@ test('checkIssueGone rules for same-line multi-issues and line ranges', () => {
   assert.equal(resNone.removedCount, 0);
 });
 
+test('checkIssueGone refuses a fix that closed a neighbouring finding instead of the picked one', () => {
+  // Real case: 2026-12-22T2200-shift/fix-109 was asked for line 364 and edited line 365.
+  const at = (line) => ({ rule: 'javascript:S7773', file: 'latlon-spherical.js', line, message: 'Prefer `Number.isNaN` over `isNaN`.' });
+  const staging = [at(364), at(365), at(366)];
+  const neighbour = checkIssueGone(at(364), [at(364), at(366)], staging, { file: 'latlon-spherical.js', changedRange: [365, 365] });
+  assert.deepEqual(neighbour, { ok: false, removedCount: 0 });
+  // Closing the picked finding together with its neighbour is still fine.
+  const both = checkIssueGone(at(364), [at(366)], staging, { file: 'latlon-spherical.js', changedRange: [364, 365] });
+  assert.deepEqual(both, { ok: true, removedCount: 2 });
+});
+
 test('isInfraReason identifies infrastructure failures vs genuine refusals', () => {
   assert.equal(isInfraReason('SonarQube branch scan failed (exit 1)'), true);
   assert.equal(isInfraReason('SonarQube pull-request scan failed (exit 2)'), true);
@@ -857,6 +868,23 @@ test('land confirms closed when 3 identical-message issues on staging before and
   assert.equal(out.stagingConfirm.scanned, true);
   assert.equal(out.stagingConfirm.issueClosed, true);
   assert.match(receiptOf(sonarClient), /confirmed closed on staging/);
+});
+
+test('land confirms closed when one fix closed two findings on neighbouring changed lines', async () => {
+  const { config } = await setup();
+  // Real case: 2026-12-22T2200-shift/fix-87 closed lines 348 and 349, but staging was reported as "still open".
+  const picked = { ...issue, line: 2 };
+  const neighbour = { ...issue, key: 'neighbour', line: 3 };
+  const far = { ...issue, key: 'far', line: 90 };
+  const twoLines = { ...fix, changedRanges: [[2, 3]], changedRange: [2, 3] };
+  const verdict = { ...provenVerdict, evidence: { ...provenVerdict.evidence, sonar: { ...provenVerdict.evidence.sonar, stagingIssues: [picked, neighbour, far] } } };
+  const g = fakeGit();
+  const git = (args) => (args[0] === 'diff' && args[1] === '-U0' ? '@@ -2,2 +2,2 @@\n' : g.git(args));
+  const out = await land({
+    verdict, fix: twoLines, issue: picked, config, sonarClient: fakeSonar({ stagingIssues: [far] }), scan: fakeScan().scan, git, token: TOKEN,
+  });
+  assert.equal(out.landed, true);
+  assert.equal(out.stagingConfirm.issueClosed, true);
 });
 
 test('a crashed staging confirmation is recorded, redacted, and keeps the landing', async () => {
